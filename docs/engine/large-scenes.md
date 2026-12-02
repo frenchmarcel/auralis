@@ -103,7 +103,9 @@ memory.
 
 Each slab keeps a compact layout on its GPU by default. The neighbours of a
 cell are read from an index map of the slab box (4 bytes per box cell),
-not from tables of twelve neighbours (48 bytes per air cell). Only the cells
+not from tables of twelve neighbours (48 bytes per air cell). With the
+fourth-order wall closure, the cells next to a wall read their mirror cells
+from the same map. Only the cells
 next to walls, layers or openings keep their own coefficients. The other
 cells share one row and store a 4-byte row number. The kernels read the same
 numbers in the same order, so the result is identical, bit for bit.

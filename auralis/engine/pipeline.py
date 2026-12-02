@@ -139,8 +139,12 @@ class BakeConfig:
     fdtd_ppw: float = 9.0
     # Fourth-order stencil up to the walls instead of second order within two cells of them:
     # every solid face is a mirror, so a rigid face is an exact image plane and grazing
-    # paths along a wall keep the interior accuracy. Off by default.
-    fdtd_wall_order4: bool = False
+    # paths along a wall keep the interior accuracy, the scheme is reciprocal and conserves
+    # energy. None: on at order 4 with the anisotropic correction or the staircase (open scenes,
+    # RS1, RS5-RS7), off with the default isotropic correction of closed rooms, where it would
+    # lengthen the decay (fdtd.resolve_wall_order4); AURALIS_FDTD_WALL_ORDER4=0 turns it off.
+    # True / False force it.
+    fdtd_wall_order4: Optional[bool] = None
     # Materials given by alpha only get the physical model (porous layer, resistive screen,
     # panel) that reproduces their alpha, for the wave band and the complex reflections
     # (matinfer, applied by project.build_scene). The rays keep the tabulated alpha.
@@ -717,7 +721,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
                             conformal=bool(cfg.fdtd_conformal),
                                 conformal_aniso=bool(cfg.fdtd_conformal_aniso),
                                 align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
-                            ppw=float(cfg.fdtd_ppw), wall_order4=bool(cfg.fdtd_wall_order4),
+                            ppw=float(cfg.fdtd_ppw), wall_order4=cfg.fdtd_wall_order4,
                             src_axis=wave_axis, src_first_order=wave_a,
                             src_surface=source.surface or None)
                     except ValueError as exc:
@@ -734,7 +738,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
                                 conformal=bool(cfg.fdtd_conformal),
                                 conformal_aniso=bool(cfg.fdtd_conformal_aniso),
                                 align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
-                            ppw=float(cfg.fdtd_ppw), wall_order4=bool(cfg.fdtd_wall_order4),
+                            ppw=float(cfg.fdtd_ppw), wall_order4=cfg.fdtd_wall_order4,
                                 src_axis=wave_axis, src_first_order=wave_a,
                                 src_surface=source.surface or None)
                         else:
@@ -1205,7 +1209,7 @@ def precompute_low_bands(scene: SceneData, source: SourceDef,
                                     conformal=bool(cfg.fdtd_conformal),
                                     conformal_aniso=bool(cfg.fdtd_conformal_aniso),
                                     align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
-                        ppw=float(cfg.fdtd_ppw), wall_order4=bool(cfg.fdtd_wall_order4),
+                        ppw=float(cfg.fdtd_ppw), wall_order4=cfg.fdtd_wall_order4,
                                     src_axis=axis, src_first_order=a_bands,
                                     src_surface=source.surface or None)
         return _wave_spectrum(ir_p, source, cfg, fc), info_p

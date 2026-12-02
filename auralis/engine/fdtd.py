@@ -2470,7 +2470,7 @@ def _run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                  src_surface=None,
                  domain_box=None,
                  rcv_patterns=None,
-                 wall_order4: bool = False) -> Tuple[np.ndarray, FdtdInfo]:
+                 wall_order4: Optional[bool] = None) -> Tuple[np.ndarray, FdtdInfo]:
     """Low-band IR (1/d convention) at fs, length round(duration * fs), and an FdtdInfo.
 
     rcv_pos: one position gives (n,), a list gives (n, n_rcv).
@@ -2499,14 +2499,15 @@ def _run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
     +- dx along the axis for the grid dipole, combined per frequency as the two runs of
     src_axis / src_first_order are. The extra probes do not move the domain box. One whose
     cell is not air leaves that receiver omni, with a warning (info.rcv_omni).
-    wall_order4: 4th-order stencil up to the walls (FdtdGrid), order 4 only;
-    AURALIS_FDTD_WALL_ORDER4=1 turns it on too."""
+    wall_order4: 4th-order stencil up to the walls (FdtdGrid), order 4 only. None: on, except
+    with the default isotropic conformal correction or AURALIS_FDTD_WALL_ORDER4=0
+    (resolve_wall_order4)."""
     t0 = time.time()
     if rcv_patterns is not None and (src_axis is not None or src_surface is not None
                                      or transfer_freqs is not None):
         raise ValueError("rcv_patterns: a point source without its own pattern, IRs only")
-    wall_order4 = (bool(wall_order4) or os.environ.get("AURALIS_FDTD_WALL_ORDER4", "0")
-                   == "1") and int(order) == 4
+    wall_order4 = resolve_wall_order4(wall_order4, order,
+                                      isotropic_conformal(conformal, conformal_aniso, domain_box))
     if domain_box is not None:
         lo_b, hi_b = (np.asarray(v, dtype=np.float64) for v in domain_box)
         pts_b = np.vstack([np.asarray(src_pos, np.float64)[None]]
@@ -2889,7 +2890,8 @@ def _run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                 vox, gamma_from_alpha(alpha_low), speed_of_sound, sigma=sigma,
                 gamma_border=g_border, order=order, pml=pml_cfg, phi=phi, face_area_w=face_w,
                 excess_axis=excess_axis, extra_links=sub_links, wall_order4=wall_order4))
-    if wall_order4 and not slab_mode:
+    if wall_order4 and not slab_mode and grid.is4 is not None:
+        # a kept grid handed to its session has no order mask left: said at its first run
         print("[Auralis] 4th-order wall closure: %d cells at order 4 (%d with their own "
               "coefficients), %d at order 2 (absorbing layers, their collar, sponge)"
               % (len(grid.i4) + grid.n_w4, grid.n_w4, len(grid.i2)))
@@ -3156,14 +3158,39 @@ def _run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
     return ir, info
 
 
+def isotropic_conformal(conformal=True, conformal_aniso=False, domain_box=None) -> bool:
+    """Whether a run takes the default (isotropic) conformal correction, by the rule of
+    _run_low_band: on unless AURALIS_FDTD_CONFORMAL=0, anisotropic when asked, when
+    AURALIS_FDTD_CONFORMAL_ANISO=1, or with a domain box (unless that variable is 0)."""
+    on = bool(conformal) and os.environ.get("AURALIS_FDTD_CONFORMAL", "1") != "0"
+    env = os.environ.get("AURALIS_FDTD_CONFORMAL_ANISO")
+    aniso = bool(conformal_aniso) or env == "1" or (domain_box is not None and env != "0")
+    return on and not aniso
+
+
+def resolve_wall_order4(value, order, iso_conformal=False) -> bool:
+    """Whether the 4th-order wall closure runs (order 4 only). True / False as given. None: on,
+    unless AURALIS_FDTD_WALL_ORDER4=0, or the run takes the default isotropic conformal
+    correction: its slow wall layer and the closure together lengthen the decay of a plain
+    low-absorption box (T20 1.36 x the staircase where the converged scheme gives 1.02, against
+    1.08 without the closure), while the closure is exact with the anisotropic correction and
+    the staircase. It makes a rigid face an exact image plane, the scheme reciprocal and its
+    energy conserved; the order-2 wall layers it replaces grow in a lossless room."""
+    if value is None:
+        value = (os.environ.get("AURALIS_FDTD_WALL_ORDER4", "1") != "0"
+                 and not iso_conformal)
+    return bool(value) and int(order) == 4
+
+
 def run_low_band(*args, **kwargs):
-    """The wave band (see _run_low_band, same arguments). With wall_order4 (a keyword argument,
-    or AURALIS_FDTD_WALL_ORDER4=1, order 4 only) the wall filters are fitted against the
-    discrete reflection of that closure."""
+    """The wave band (see _run_low_band, same arguments). With the 4th-order wall closure
+    (resolve_wall_order4) the wall filters are fitted against the discrete reflection of that
+    closure."""
     from .reflection import wall_closure
-    w4 = ((bool(kwargs.get("wall_order4", False))
-           or os.environ.get("AURALIS_FDTD_WALL_ORDER4", "0") == "1")
-          and int(kwargs.get("order", 4)) == 4)
+    w4 = resolve_wall_order4(kwargs.get("wall_order4"), kwargs.get("order", 4),
+                             isotropic_conformal(kwargs.get("conformal", True),
+                                                 kwargs.get("conformal_aniso", False),
+                                                 kwargs.get("domain_box")))
     with wall_closure("order4" if w4 else "order2"):
         return _run_low_band(*args, **kwargs)
 

@@ -102,9 +102,10 @@ def do_one(args, meas, pair):
     dx = args.c / (9.0 * 1.5 * args.fc)
     z_true = float(mic[2])
     ir = info = None
+    src_w, src_dz = R.wave_source_position(src, U7.source_forward(pair), "RS7_SRC_DZ", "rs7")
     for _ in range(6):
         try:
-            ir, info = run_low_band(sc, src, [mic], fs=fs, duration=dur,
+            ir, info = run_low_band(sc, src_w, [mic], fs=fs, duration=dur,
                                     f_cross=args.fc, speed_of_sound=args.c,
                                     engine=args.engine, order=4,
                                     conformal=True, max_cells=args.max_cells)
@@ -130,7 +131,7 @@ def do_one(args, meas, pair):
     rms = float(np.sqrt(np.mean(((ds - ds.mean()) - (dr - dr.mean())) ** 2)))
     np.savez(npz_path(args, pair), grid=grid, tf_sim=ds, tf_ref=dr,
              pearson=r, rms=rms, fc=args.fc, win=args.win, ir_sim=ir,
-             i0_sim=i0s, i0_ref=i0r, fs=fs)
+             i0_sim=i0s, i0_ref=i0r, fs=fs, src_dz=src_dz)
     print("[rs7] %s: [%s] %d cells; Pearson %.3f; RMS %.2f dB (%d pts)"
           % (pair, info.engine, info.n_air, r, rms, len(grid)))
 

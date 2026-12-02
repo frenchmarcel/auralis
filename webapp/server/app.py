@@ -1755,19 +1755,25 @@ def list_heads():
 
 
 @app.get("/api/ambisonic/decoder")
-def ambisonic_decoder(fs: int = 48000, head: str = "model", order: int = 2):
-    """Binaural decoding filters for ambisonics of order 1-5 (ACN/SN3D), head along +x."""
+def ambisonic_decoder(fs: int = 48000, head: str = "model", order: int = 2,
+                      method: str = "magls"):
+    """Binaural decoding filters for ambisonics of order 1-5 (ACN/SN3D), head along +x.
+    method "magls" (default: closer to the head's magnitudes above the order's cutoff, measured
+    1.0-2.5 dB of level error from 2 to 8 kHz at order 2 against 3.5-4.8 dB) or "dual"."""
     if fs not in (44100, 48000):
         raise ValueError("fs must be 44100 or 48000")
     if order not in simlib.AMBI_ORDERS:
         raise ValueError("order must be one of %s" % ", ".join(map(str, simlib.AMBI_ORDERS)))
+    if method not in ("magls", "dual"):
+        raise ValueError("method must be magls or dual")
     path = headlib.hrtf_path(head)
-    key = (fs, head, order)
+    key = (fs, head, order, method)
     if key not in _DECODERS:
         from auralis.engine.ambidecode import decoder_filters
         from auralis.engine.hrtf_sofa import load_hrtf
-        f, lat = decoder_filters(order, fs, hrtf_set=load_hrtf(path, fs))
-        _DECODERS[key] = {"order": order, "fs": fs, "head": head, "n_taps": int(f.shape[-1]),
+        f, lat = decoder_filters(order, fs, hrtf_set=load_hrtf(path, fs), method=method)
+        _DECODERS[key] = {"order": order, "fs": fs, "head": head, "method": method,
+                          "n_taps": int(f.shape[-1]),
                           "latency_samples": int(lat),
                           "convention": "ACN/SN3D, x front, y left, z up",
                           "filters": np.round(f, 7).tolist()}

@@ -703,7 +703,7 @@ def _wave_band_keys(scene, sources, receiver, mc: MotionConfig, durations,
               align_grid=bool(getattr(cfg, "fdtd_align", False)),
               domain_box=getattr(cfg, "fdtd_box", None),
               ppw=float(getattr(cfg, "fdtd_ppw", 9.0)),
-              wall_order4=bool(getattr(cfg, "fdtd_wall_order4", False)))
+              wall_order4=getattr(cfg, "fdtd_wall_order4", None))
     mr = _as_moving_receiver(receiver)
     ms = [_as_moving_source(s) for s in sources]
     pats = [_moving_pattern(m, cfg, fc) for m in ms]

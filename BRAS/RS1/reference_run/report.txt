@@ -1,18 +1,18 @@
 RS1 bench: TF differences between conditions (Pearson, Treble metric)
-scene=data_bras/1 Scene descriptions/RS1 single reflection (infinite plate)  fc=2000.0  window=0.03 s
+scene=data_bras/1 Scene descriptions/RS1 single reflection (infinite plate)  fc=4000.0  window=0.03 s
 
 [Rigid-Absorbing]
 pair        combined        LF        HF    RMS dB
-LS1-MP1        0.689     0.747     0.670      4.92
-LS2-MP1        0.651     0.470     0.690      4.21
-LS3-MP1        0.634     0.772     0.609      3.52
-mean           0.658
+LS1-MP1        0.693     0.797     0.658      5.09
+LS2-MP1        0.616     0.703     0.598      4.62
+LS3-MP1        0.589     0.820     0.534      3.81
+mean           0.632
 
 [Rigid-Diffuse]
 pair        combined        LF        HF    RMS dB
-LS2-MP4        0.668     0.762     0.603      5.46
-LS1-MP1        0.580     0.821     0.405      7.16
-LS2-MP1        0.549     0.659     0.469      6.47
-LS3-MP1        0.247     0.659     0.082      7.80
-mean           0.511
+LS2-MP4        0.404     0.157     0.535      7.09
+LS1-MP1        0.463     0.566     0.408      7.64
+LS2-MP1        0.175    -0.144     0.302      8.40
+LS3-MP1        0.009     0.013     0.008      9.14
+mean           0.263
 

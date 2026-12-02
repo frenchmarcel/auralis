@@ -124,7 +124,10 @@ def _t20(ir, fs):
 
 def test_t20_energy():
     """True V and A make T20 follow the true V/A. Conformal lengthens T20
-    (~ +7.5 %) and stays rotation-invariant."""
+    (~ +7.5 %) and stays rotation-invariant. Second-order wall layers: the
+    lengthening of the default correction is not a converged quantity (1.08
+    here, 1.49 with dx halved), and the 4th-order wall closure moves it too
+    (1.36); test_t20_energy_wall_closure checks the closure."""
     fs = 8000
     res = {}
     for deg in (0.0, 30.0):
@@ -139,7 +142,8 @@ def test_t20_energy():
             # which the closed-room 16 Hz cut reshapes (1.159 against 1.076 with it)
             ir, info = run_low_band(sc, s, r, fs=fs, duration=1.4,
                                     f_cross=423.0, speed_of_sound=C,
-                                    engine="native", conformal=conf, subsonic_hz=0.0)
+                                    engine="native", conformal=conf, subsonic_hz=0.0,
+                                    wall_order4=False)
             res[(deg, conf)] = _t20(ir, fs)
     t_ey = 0.161 * V_TRUE / (-A_TRUE * np.log(1 - 0.12))
     ra = res[(0.0, True)] / res[(0.0, False)]
@@ -152,6 +156,35 @@ def test_t20_energy():
     rey = res[(0.0, True)] / t_ey
     check("T20 conformal / Eyring = %.2f (band [1.08, 1.32])" % rey,
           1.08 < rey < 1.32)
+
+
+def test_t20_energy_wall_closure():
+    """With the 4th-order wall closure, the anisotropic correction makes T20 follow the true
+    V/A: about (V/V_stair) / (A/A_stair) = 1.02 times the staircase (1.03 with dx halved),
+    the same at 30 deg, and the staircase stays where the second-order layers put it."""
+    fs = 8000
+    res = {}
+    t_ey = 0.161 * V_TRUE / (-A_TRUE * np.log(1 - 0.12))
+    for deg, conf in ((0.0, False), (0.0, True), (30.0, True)):
+        sc = _flat_box(0.12)
+        s = np.array([0.55, 0.45, 0.40])
+        r = np.array([2.45, 1.90, 1.70])
+        if deg:
+            sc, R = _rotz(sc, deg)
+            s, r = R @ s, R @ r
+        ir, info = run_low_band(sc, s, r, fs=fs, duration=1.4, f_cross=423.0,
+                                speed_of_sound=C, engine="native", conformal=conf,
+                                conformal_aniso=conf, subsonic_hz=0.0, wall_order4=True)
+        res[(deg, conf)] = _t20(ir, fs)
+    ra = res[(0.0, True)] / res[(0.0, False)]
+    gap = abs(res[(30.0, True)] - res[(0.0, True)]) / max(res[(0.0, True)], res[(30.0, True)])
+    rst = res[(0.0, False)] / t_ey
+    check("closure: T20 anisotropic/staircase (aligned) = %.3f (band [1.0, 1.08])" % ra,
+          1.0 < ra < 1.08)
+    check("closure: T20 anisotropic, rotation spread %.1f %% (< 2 %%)" % (100 * gap),
+          gap < 0.02)
+    check("closure: T20 staircase / Eyring = %.2f (band [1.05, 1.20])" % rst,
+          1.05 < rst < 1.20)
 
 
 def test_stability_rotated():
@@ -244,6 +277,7 @@ if __name__ == "__main__":
     test_1d_end_lumping()
     print("== T20: the energy goal ==")
     test_t20_energy()
+    test_t20_energy_wall_closure()
     print("== stability (30 deg, order 4) ==")
     test_stability_rotated()
     print("== switches and diagnostics ==")

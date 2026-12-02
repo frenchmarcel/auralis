@@ -12,43 +12,58 @@ Pearson correlation with the BRAS measurement over 160-2000 Hz. The simulation
 has two tiers, each with its own grid: low (160-700 Hz) and high
 (700-2000 Hz).
 
-## Result (published configuration, run of 2026-11-06)
+## Result (published configuration, run of 2026-12-02)
 
-Mean: **0.658** for the absorber (Treble publishes 0.63), **0.511** for the
-diffuser. Most of the error is in the high tier of the diffuser.
+Anisotropic conformal correction, as in the other open scenes, on a converged
+grid: low tier fc 1600, high tier fc 4000 (still judged from 160 Hz to 2 kHz),
+factor-3 subgrid in both tiers. 4th-order wall closure (engine default).
 
-| Difference | Pair | Low 160-700 Hz | High 700-2000 Hz | 160-2000 Hz |
-|---|---|---|---|---|
-| Rigid−Absorbing | LS1-MP1 | 0.747 | 0.670 | 0.689 |
-| Rigid−Absorbing | LS2-MP1 | 0.470 | 0.690 | 0.651 |
-| Rigid−Absorbing | LS3-MP1 | 0.772 | 0.609 | 0.634 |
-| Rigid−Diffuse | LS2-MP4 | 0.762 | 0.603 | 0.668 |
-| Rigid−Diffuse | LS1-MP1 | 0.821 | 0.405 | 0.580 |
-| Rigid−Diffuse | LS2-MP1 | 0.659 | 0.469 | 0.549 |
-| Rigid−Diffuse | LS3-MP1 | 0.659 | 0.082 | 0.247 |
+Mean: **0.632** for the absorber (Treble publishes 0.63), **0.263** for the
+diffuser. The diffuser is not reproduced (see below).
 
-The Rockfon wall uses the complex fit of `fdtd.fit_physical_wall`. Older
-figures (0.696 and 0.538, published until 2026-11-05) are wrong. They came
-from a cache made before a fix of the subgrid fallback. With the fix, the low
-tier is identical and the high tier is 0.03-0.06 lower.
+| Difference | Pair | Low 160-700 Hz | High 700-2000 Hz | 160-2000 Hz | previous (2026-11-06) |
+|---|---|---|---|---|---|
+| Rigid−Absorbing | LS1-MP1 | 0.797 | 0.658 | 0.693 | 0.689 |
+| Rigid−Absorbing | LS2-MP1 | 0.703 | 0.598 | 0.616 | 0.651 |
+| Rigid−Absorbing | LS3-MP1 | 0.820 | 0.534 | 0.589 | 0.634 |
+| Rigid−Diffuse | LS2-MP4 | 0.157 | 0.535 | 0.404 | 0.668 |
+| Rigid−Diffuse | LS1-MP1 | 0.566 | 0.408 | 0.463 | 0.580 |
+| Rigid−Diffuse | LS2-MP1 | −0.144 | 0.302 | 0.175 | 0.549 |
+| Rigid−Diffuse | LS3-MP1 | 0.013 | 0.008 | 0.009 | 0.247 |
 
-## The published configuration is not converged
+| Configuration | absorbing | diffuse |
+|---|---|---|
+| **anisotropic, fc 1600 / 4000, wall closure** (published since 2026-12-02) | **0.632** | **0.263** |
+| anisotropic, fc 1600 / 4000, no wall closure | 0.629 | 0.264 |
+| default correction, fc 800 / 2000 (published 2026-11-06 to 2026-12-01) | 0.658 | 0.511 |
+| same, with the wall closure | 0.679 | 0.513 |
 
-The published run puts the low tier at fc 800. Its 2 kHz tier falls back to a
-factor-2 subgrid. Finer grids give other results:
+The previous figures were higher, but they came from a grid that was not
+converged (next section). The Rockfon wall uses the complex fit of
+`fdtd.fit_physical_wall`. Older figures (0.696 and 0.538, published until
+2026-11-05) are wrong. They came from a cache made before a fix of the subgrid
+fallback.
+
+## Why the grid changed
+
+The configuration published until 2026-12-01 put the low tier at fc 800. Its
+2 kHz tier fell back to a factor-2 subgrid. Finer grids gave other results:
 
 - **Setting A**: low tier fc 1600, high tier fc 2000, factor-3 subgrid
   (`AURALIS_SUBGRID_MAX=4000`).
-- **Setting B (converged)**: low tier fc 1600, high tier fc 4000, still judged
-  from 160 Hz to 2 kHz.
+- **Setting B (converged, now published)**: low tier fc 1600, high tier fc
+  4000, still judged from 160 Hz to 2 kHz.
 
 | Correction | A: absorbing / diffuse | B: absorbing / diffuse | Diffuse low tier, fc 800 → 1600 |
 |---|---|---|---|
-| default (published 0.658 / 0.511) | 0.550 / 0.257 | 0.539 / 0.222 | 0.73 → 0.18 |
+| default (published until 2026-12-01: 0.658 / 0.511) | 0.550 / 0.257 | 0.539 / 0.222 | 0.73 → 0.18 |
 | anisotropic | 0.701 / 0.328 | 0.629 / 0.264 | 0.60 → 0.16 |
 | staircase (conformal off) | 0.797 / 0.294 | 0.682 / 0.228 | 0.11 → 0.05 (0.055 at fc 2400) |
 
-- The 0.66-0.82 low tier of the diffuser with the default correction comes
+(These rows are without the wall closure. With it, B anisotropic gives 0.632 /
+0.263.)
+
+- The 0.66-0.82 low tier of the diffuser with the default correction came
   from the coarse grid. Once converged, every correction gives 0.1-0.2 there.
 - The default's 2 kHz tier depends on its subgrid factor. The absorber gives
   0.48-0.53 at factor 3 and 0.61-0.69 at factor 2.
@@ -58,22 +73,22 @@ factor-2 subgrid. Finer grids give other results:
   conditions. None reproduces the diffuser. Its error comes from the slat
   model (hollow MDF profiles) or the measurement, not from the correction.
 
-The published configuration stays until a decision on RS1.
-
 ## Run
 
 1. Data: the scene 01 folder of the BRAS database (DepositOnce), the one with
-   `RIRs/`. The material fit also needs the `_csv/initial_estimates/` of the
-   surfaces (Rockfon).
-2. From that scene folder:
+   `RIRs/`, in `data_bras/`. The material fit also needs the
+   `_csv/initial_estimates/` of the surfaces (Rockfon).
+2. One command replays the published configuration (both differences, 4
+   pairs, 3 conditions, two tiers):
 ```bash
-python3 <repo>/BRAS/RS1/rs1_reflection.py . \
-  --pairs LS2-MP4 LS1-MP1 LS2-MP1 LS3-MP1 \
-  --conditions Rigid Absorbing Diffuse \
-  --two-tier --max-cells 40000000 --margin 1.3 --out out_rs1
+python3 <repo>/BRAS/RS1/run.py --out out_rs1            # 22 runs, up to 215 M cells
+python3 <repo>/BRAS/RS1/run.py --out out_rs1 --quick    # one pair, checks the chain
 ```
-   A GPU is recommended. Each run is a subprocess with an npz cache, so the
-   same command resumes after a crash. Output: `out_rs1/report.txt` and
+   It sets `AURALIS_FDTD_CONFORMAL_ANISO=1` and `AURALIS_SUBGRID_MAX=100000`,
+   and calls `rs1_reflection.py` with `--two-tier --lf-fc 1600 --fc 4000
+   --fmax 2000 --max-cells 2000000000 --margin 1.3`. A large GPU is needed
+   (about 15 min on one B200). Each run is a subprocess with an npz cache, so
+   the same command resumes after a crash. Output: `out_rs1/report.txt` and
    `report.csv` (Pearson and RMS per difference, pair and tier, as for CR2),
    plus the `TF_*` and `DIFF_*` figures (shared `bras_style`).
 3. Add `--report-only` to rebuild the report and figures without computing.
@@ -81,14 +96,15 @@ python3 <repo>/BRAS/RS1/rs1_reflection.py . \
 
 ## Files
 
+- `run.py`: the single entry point (published configuration).
 - `rs1_reflection.py`: the harness. It calls the shared `BRAS/bras_simple.py`.
-- `reference_run/`: the published run (npz cache, report, logs). Replay it
-  with `--out reference_run --report-only`.
+- `reference_run/`: the published run (npz cache, report, log). Replay it
+  with `run.py --out reference_run --report-only`.
 - `figures/`: the figures below.
 
 ## Figures
 
-Illustration (160-660 Hz band, fc=700):
+Published run, pair LS1-MP1, 160 Hz-2 kHz (two tiers stitched at 700 Hz):
 
 ![Rigid TF](figures/TF_Rigid_LS1-MP1.png)
 ![Absorbing TF](figures/TF_Absorbing_LS1-MP1.png)

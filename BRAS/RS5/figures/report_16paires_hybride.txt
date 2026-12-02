@@ -2,20 +2,20 @@ bench RS5 (FDTD+UTD hybrid): windowed TF per pair, sim vs measurement (Pearson)
 fuse_low_high blend, crossover=700 Hz  window=0.03 s  band 160-1500
 
 pair         Pearson    RMS dB
-LS1-MP1        0.486      7.06
-LS1-MP2        0.652      5.67
-LS1-MP3        0.458      4.62
-LS1-MP4        0.138      3.86
-LS2-MP1        0.495      4.62
-LS2-MP2        0.558      6.89
-LS2-MP3        0.476      2.82
-LS2-MP4        0.545      2.22
-LS3-MP1        0.078      4.14
-LS3-MP2        0.623      4.37
-LS3-MP3        0.583      2.07
-LS3-MP4        0.454      1.86
-LS4-MP1        0.686      6.46
-LS4-MP2        0.592      7.24
-LS4-MP3        0.618      7.26
-LS4-MP4        0.576      5.91
-mean           0.501
+LS1-MP1        0.741      4.91
+LS1-MP2        0.711      4.74
+LS1-MP3        0.551      4.23
+LS1-MP4        0.627      2.13
+LS2-MP1        0.638      4.01
+LS2-MP2        0.639      4.30
+LS2-MP3        0.554      2.58
+LS2-MP4        0.669      1.94
+LS3-MP1        0.626      2.40
+LS3-MP2        0.504      4.02
+LS3-MP3        0.621      1.99
+LS3-MP4        0.589      1.65
+LS4-MP1        0.792      5.14
+LS4-MP2        0.569      7.67
+LS4-MP3        0.740      6.01
+LS4-MP4        0.697      5.67
+mean           0.642

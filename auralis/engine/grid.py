@@ -97,7 +97,7 @@ def wave_band_points(scene, source: SourceDef, points, cfg: BakeConfig):
                                 conformal_aniso=bool(cfg.fdtd_conformal_aniso),
                                 align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
                                 ppw=float(cfg.fdtd_ppw),
-                                wall_order4=bool(cfg.fdtd_wall_order4),
+                                wall_order4=cfg.fdtd_wall_order4,
                                 src_axis=axis,
                                 src_first_order=a_bands, missing_rcv_ok=True)
     except (ValueError, RuntimeError) as exc:

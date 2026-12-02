@@ -90,6 +90,10 @@ def main():
                          "narrowband). Applied identically to the "
                          "simulated AND the measured data -- an analysis "
                          "resolution, not a fit.")
+    ap.add_argument("--ff-src-dz", type=float, default=0.0, metavar="M",
+                    help="free-field source moved that far (m) along the loudspeaker "
+                         "vertical, e.g. -0.044 for the Genelec woofer; 0 (default): the "
+                         "BRAS reference point. A check of the reference, not a fit.")
     ap.add_argument("--no-plots", action="store_true")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -121,9 +125,11 @@ def main():
                          humidity_percent=U.HUMID, diffraction=False,
                          fdtd=False, ism_order=1, n_rays=20000,
                          max_time=0.08, normalize=False, seed=1234)
+        ff_src = (np.asarray(meas[pair][0], float)
+                  + args.ff_src_dz * R.loudspeaker_up(U.source_forward(pair)))
         res = bake(floor,
                    SourceDef(name="s",
-                             position=np.asarray(meas[pair][0], float),
+                             position=ff_src,
                              directivity=dirv,
                              forward=U.source_forward(pair)),
                    ReceiverDef(name="r",
@@ -168,9 +174,9 @@ def main():
                         % (r["pair"], r["flo"], r["fhi"], r["raw"], r["il"]))
         lines = ["%s bench: INSERTION LOSS (object vs computed free field)"
                  % args.geom.upper(),
-                 "sim=%s/%s  directivity=%s  band %.0f-%.0f"
+                 "sim=%s/%s  directivity=%s  band %.0f-%.0f  free-field source %+.1f mm"
                  % (args.sim_dir, args.npz_prefix, dj.get("name", "?"),
-                    args.fmin, args.fmax), "",
+                    args.fmin, args.fmax, 1e3 * args.ff_src_dz), "",
                  "%-10s %10s %10s" % ("pair", "raw TF", "InsLoss")]
         for r in rows:
             lines.append("%-10s %10.3f %10.3f"

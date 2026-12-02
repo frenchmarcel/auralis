@@ -26,6 +26,33 @@ E_WALL = 0.025        # 25 mm (mat_MDF25mmB_plane)
 Y_CENTER = 2.985      # screen center in y (plane of the sources/mics)
 SCREEN_W = 4.75       # ACTUAL screen width (4750 mm on the drawing)
 
+# Genelec 8020 (sources of RS5, RS6 and RS7): below its 3 kHz crossover only the woofer radiates.
+# The maker's dimensioned drawing (8020D) puts the woofer centre 44 mm below the BRAS reference
+# point (the acoustic axis, between the two drivers), along the loudspeaker's own vertical.
+GENELEC_WOOFER_DZ = -0.044
+
+
+def loudspeaker_up(forward):
+    """Unit vertical of a loudspeaker aimed along `forward`: world z made normal to the aim (the
+    drivers are stacked in the vertical plane that holds the aim)."""
+    f = np.asarray(forward, float)
+    f = f / np.linalg.norm(f)
+    up = np.array([0.0, 0.0, 1.0]) - f[2] * f
+    return up / np.linalg.norm(up)
+
+
+def wave_source_position(src, forward, env, tag):
+    """Wave-band source of a Genelec scene: the BRAS point moved by GENELEC_WOOFER_DZ along the
+    loudspeaker's vertical (loudspeaker_up). The env variable `env` (metres) overrides the offset;
+    0 restores the BRAS point. Returns (position, offset)."""
+    dz = float(os.environ.get(env, GENELEC_WOOFER_DZ))
+    pos = np.asarray(src, float) + dz * loudspeaker_up(forward)
+    if dz != 0.0:
+        print("[%s] wave-band source at the woofer: %+.1f mm along the loudspeaker vertical "
+              "(%s; %s=0 restores the BRAS point)" % (tag, 1e3 * dz,
+                                                      np.round(pos, 4).tolist(), env))
+    return pos, dz
+
 
 # ------------------------------------------------------------- SOFA
 def load_sofa5(scene_dir):
@@ -146,9 +173,11 @@ def do_one(args, meas, pair):
     dx = args.c / (9.0 * 1.5 * args.fc)      # ppw=9 (run_low_band default)
     z_true = float(mic[2])
     ir = info = None
+    import rs5_diffraction_utd as U          # late import: it imports this module
+    src_w, src_dz = wave_source_position(src, U.source_forward(pair), "RS5_SRC_DZ", "rs5")
     for _ in range(6):
         try:
-            ir, info = run_low_band(sc, src, [mic], fs=fs,
+            ir, info = run_low_band(sc, src_w, [mic], fs=fs,
                                     duration=dur,
                                     f_cross=args.fc,
                                     speed_of_sound=args.c,
@@ -192,7 +221,7 @@ def do_one(args, meas, pair):
     np.savez(npz_path(args, pair), grid=grid, tf_sim=ds, tf_ref=dr,
              pearson=r, rms=rms, fc=args.fc, win=args.win,
              ir_sim=ir, i0_sim=i0s, i0_ref=i0r, fs=fs,
-             screen_width=args.screen_width)
+             screen_width=args.screen_width, src_dz=src_dz)
     print("[rs5] %s: [%s] %d cells; Pearson %.3f; RMS %.2f dB "
           "(%d pts)" % (pair, info.engine, info.n_air, r, rms,
                         len(grid)))

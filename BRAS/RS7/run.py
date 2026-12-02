@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """RS7 - single entry point: replays the experiment and publishes the
-README figures (FDTD fc=2000 with the anisotropic conformal correction,
-UTD control, insertion loss raw and in third octaves). --quick: 2 pairs only."""
+README figures (FDTD fc=2000 with the anisotropic conformal correction and the wave-band
+source at the Genelec woofer, UTD control, insertion loss raw and in third octaves).
+--quick: 2 pairs only."""
 import argparse
 import os
 import subprocess
@@ -41,7 +42,10 @@ def main():
 
     # 1. FDTD - the reference method for this scene.
     #    ANISOTROPIC conformal correction (cut layer + tangential apertures): better than
-    #    conformal OFF on all 4 metrics over the 8 pairs (README).
+    #    conformal OFF on all 4 metrics over the 8 pairs (README). The wave-band source sits
+    #    at the woofer, along the loudspeaker's vertical (LS2 is tilted 10 degrees down;
+    #    RS7_SRC_DZ=0 restores the BRAS point). The insertion loss keeps its free field at the
+    #    BRAS point.
     run([py, os.path.join(_HERE, "rs7_seat_dip.py"), a.scene,
          "--fc", str(a.fc), "--win", "0.08", "--out", fdtd] + pairs,
         env={"AURALIS_FDTD_CONFORMAL": "1", "AURALIS_FDTD_CONFORMAL_ANISO": "1"})

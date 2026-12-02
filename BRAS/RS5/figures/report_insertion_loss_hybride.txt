@@ -1,21 +1,21 @@
-banc RS5 : INSERTION LOSS (ecran vs champ libre calcule)
-sim=<scratch>/out_rs5_hybride_dir/rs5hyb  directivite=Genelec_8020c  bande 160-1500
+RS5 bench: INSERTION LOSS (object vs computed free field)
+sim=rs5_hybride/rs5hyb  directivity=Genelec_8020c  band 160-1500  free-field source +0.0 mm
 
-paire        TF brute    InsLoss
-LS1-MP1         0.535      0.728
-LS1-MP2         0.629      0.625
-LS1-MP3         0.480      0.834
-LS1-MP4         0.149      0.823
-LS2-MP1         0.509      0.829
-LS2-MP2         0.602      0.587
-LS2-MP3         0.493      0.859
-LS2-MP4         0.540      0.903
-LS3-MP1         0.095      0.793
-LS3-MP2         0.628      0.595
-LS3-MP3         0.582      0.915
-LS3-MP4         0.456      0.910
-LS4-MP1         0.674      0.607
-LS4-MP2         0.615      0.578
-LS4-MP3         0.654      0.481
-LS4-MP4         0.593      0.323
-moyenne         0.515      0.712
+pair           raw TF    InsLoss
+LS1-MP1         0.741      0.852
+LS1-MP2         0.711      0.708
+LS1-MP3         0.551      0.850
+LS1-MP4         0.627      0.937
+LS2-MP1         0.638      0.866
+LS2-MP2         0.639      0.625
+LS2-MP3         0.554      0.876
+LS2-MP4         0.669      0.927
+LS3-MP1         0.626      0.920
+LS3-MP2         0.504      0.462
+LS3-MP3         0.621      0.921
+LS3-MP4         0.589      0.930
+LS4-MP1         0.792      0.731
+LS4-MP2         0.569      0.526
+LS4-MP3         0.740      0.592
+LS4-MP4         0.697      0.443
+mean            0.642      0.760

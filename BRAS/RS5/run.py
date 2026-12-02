@@ -38,7 +38,10 @@ def main():
     fdtd, utd, hyb = a.out + "_fdtd", a.out + "_utd", a.out + "_hybride"
     py = sys.executable
 
-    # 1. FDTD, real FINITE screen (4.75 m width measured on the scene)
+    # 1. FDTD, real FINITE screen (4.75 m width measured on the scene). The wave-band source
+    #    sits at the Genelec woofer, along the loudspeaker's vertical (LS4 is tilted 34.6 degrees
+    #    up; RS5_SRC_DZ=0 restores the BRAS point). The UTD and the insertion loss's free field
+    #    stay at the BRAS point.
     run([py, os.path.join(_HERE, "rs5_diffraction_edge.py"), a.scene,
          "--fc", str(a.fc), "--margin", "1.3", "--screen-width", "4.75",
          "--max-cells", "70000000", "--out", fdtd] + pairs)
@@ -48,12 +51,12 @@ def main():
     # 3. Hybrid: merge of both, PHYSICAL 700 Hz crossover
     run([py, os.path.join(_BRAS, "bras_hybrid.py"), a.scene,
          "--geom", "rs5", "--fdtd-dir", fdtd, "--utd-dir", utd,
-         "--fcross", "700", "--out", hyb] + pairs)
+         "--fcross", "700", "--fmax", "1500", "--out", hyb] + pairs)
     # 4. Insertion loss of the hybrid: raw AND third-octave
     for sm, lbl in (("0", "raw"), ("3", "third_octave")):
         run([py, os.path.join(_BRAS, "bras_insertion_loss.py"), a.scene,
              "--geom", "rs5", "--sim-dir", hyb, "--npz-prefix", "rs5hyb",
-             "--directivity", DIRV, "--smooth", sm,
+             "--directivity", DIRV, "--smooth", sm, "--fmax", "1500",
              "--out", "%s_il_%s" % (a.out, lbl), "--no-plots"] + pairs)
     print("\n=== RS5 done ===")
     print("reports: %s, %s, %s" % (fdtd, utd, hyb))

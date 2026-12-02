@@ -43,10 +43,10 @@ loudspeakers on a sphere and gives each one the HRTF of its direction.
 
 Two decoder designs are available:
 
-- **Dual-band** (default). Below 700 Hz, mode matching keeps the exact phase.
+- **Dual-band** (the engine's default). Below 700 Hz, mode matching keeps the exact phase.
   Above, the max-rE weights give a better energy distribution. A diffuse-field
   equaliser keeps the timbre.
-- **MagLS** (option). Above N c / (2πa), where N is the order and a the head
+- **MagLS** (the app's default for listening). Above N c / (2πa), where N is the order and a the head
   radius, a low order cannot follow the phase between the ears. MagLS then
   fits only the magnitude of the HRTFs. Below the cutoff it is the same as
   the dual-band decoder.
@@ -59,7 +59,8 @@ Mean level error with FABIAN at order 2, over 300 directions:
 | MagLS | 1.0 dB | 1.3 dB | 2.5 dB |
 
 Use `ambidecode.decoder_filters(order, fs, hrtf_set=..., method="magls")` to
-choose MagLS in Python.
+choose MagLS in Python. The app's listening uses MagLS, and
+`/api/ambisonic/decoder?method=dual` gives the dual-band decoder.
 
 ## Higher orders
 

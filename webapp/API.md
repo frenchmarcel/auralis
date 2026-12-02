@@ -1067,10 +1067,14 @@ a binaural mix). A mix over the 4 GB limit of a WAV file is refused (400): at 48
 16 bit, about 20 minutes at order 5, 80 minutes at order 2. It is the input of the
 head-tracked player:
 
-`GET /api/ambisonic/decoder?fs=48000&head=model&order=2` (44100 or 48000, `head` = a
-`/heads` id, `order` 1-5, default 2) → `{"order", "fs", "head", "n_taps",
+`GET /api/ambisonic/decoder?fs=48000&head=model&order=2&method=magls` (44100 or 48000,
+`head` = a `/heads` id, `order` 1-5, default 2, `method` `magls` (default) or `dual`) →
+`{"order", "fs", "head", "method", "n_taps",
 "latency_samples", "convention": "ACN/SN3D, x front, y left, z up", "filters":
 [(order + 1)²][2][n_taps]}`.
+- `method`: `magls` fits the filters on the head's magnitudes above the order's cutoff (at
+  order 2, 1.0-2.5 dB of level error from 2 to 8 kHz against FABIAN, 3.5-4.8 dB with `dual`,
+  the virtual-loudspeaker decoder; the low end is the same).
 - `n_taps` is 256 with the model head, 1024 with a measured one (its HRIRs are longer).
 - Take the order of the mix: its channel count. The JSON is 0.2 MB (model head) to 0.8 MB
   (FABIAN) at order 5. Up to order 2 the decoder uses 50 virtual loudspeakers, above

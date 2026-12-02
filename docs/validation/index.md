@@ -62,8 +62,15 @@ and raw.
 
 | Scene | Content | Insertion loss, third octaves | Raw transfer function |
 |---|---|---|---|
-| RS7 | Rows of seats (seat dip) | 0.890 | 0.766 |
-| RS6 | A finite body (diffraction) | 0.836 | 0.607 |
+| RS7 | Rows of seats (seat dip) | 0.901 | 0.770 |
+| RS6 | A finite body (diffraction) | 0.888 | 0.671 |
+| RS5 | A screen edge (hybrid wave and UTD) | 0.913 | 0.642 |
+
+The loudspeaker of these scenes is a Genelec 8020. Below its 3 kHz crossover
+only its woofer radiates, so the wave solver puts the source at the woofer.
+The position comes from the maker's drawing: 44 mm below the BRAS reference
+point. Before this change (until 2026-12-01) the scores were 0.890 (RS7),
+0.836 (RS6) and, for RS5, 0.71 in raw insertion loss (0.76 now).
 
 ## Reflection from a plane (RS1)
 
@@ -73,13 +80,15 @@ states.
 
 | Difference | Correlation |
 |---|---|
-| Rigid against absorbing | 0.658 |
-| Rigid against diffuser | 0.511 |
+| Rigid against absorbing | 0.632 |
+| Rigid against diffuser | 0.263 |
 
-These numbers come from the published grid settings. A finer grid gives
-different values (0.54 to 0.68 for the absorber, 0.22 to 0.26 for the
-diffuser, depending on the wall correction). The finer values are the more
-reliable ones. The diffuser at high frequencies is still not well reproduced.
+These numbers use the anisotropic wall correction, as the other open scenes,
+on a converged grid. The settings published until 2026-12-01 used a coarser
+grid and gave 0.658 and 0.511. Those were not converged: a finer grid changes
+them, while the converged values agree across wall corrections (0.54 to 0.68
+for the absorber, 0.22 to 0.26 for the diffuser). The diffuser is still not
+well reproduced.
 
 ## Exact references for the geometrical solver
 
@@ -103,7 +112,7 @@ harness, with the exact commands:
 | Scene | Harness |
 |---|---|
 | CR1 to CR4 | `BRAS/CR2/cr2_run.py <manifest>` |
-| RS1 | `BRAS/RS1/rs1_reflection.py` |
+| RS1 | `BRAS/RS1/run.py` |
 | RS5, RS6, RS7 | `BRAS/RS5/run.py`, `BRAS/RS6/run.py`, `BRAS/RS7/run.py` |
 
 For example:

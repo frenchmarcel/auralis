@@ -46,8 +46,9 @@ BODY_DX, BODY_LY, BODY_H = 0.72, 4.141, 0.72
 #   baffle, which stands 1 cell in front of it (a source cell must stay in the air).
 # RS6_CABINET=drawing: the 230 mm cabinet placed from the maker's line drawing of the 8020: the
 #   reference point (on the acoustic axis, between the drivers) is 95.8 mm below its top.
-# RS6_SRC_DZ (m): the wave-band source moved that far above the reference point; the
-#   drawing puts the woofer centre 44 mm below it (-0.044), the band the wave solver covers.
+# RS6_SRC_DZ (m): the wave-band source moved that far above the reference point. Default
+#   R.GENELEC_WOOFER_DZ (-0.044, the woofer centre on the maker's drawing: the only driver below
+#   the 3 kHz crossover); 0 restores the BRAS point.
 GENELEC_DIR = os.path.join(_HERE, "..", "RS5", "genelec8020_directivity.json")
 CAB_H, CAB_W, CAB_D = 0.242, 0.151, 0.142
 CAB_BODY_H, CAB_TOP_ABOVE_REF = 0.230, 0.0958
@@ -156,11 +157,8 @@ def do_one(args, meas, pair):
     dx = args.c / (9.0 * 1.5 * args.fc)
     z_true = float(mic[2])
     ir = info = None
-    src_w = src
-    dz = float(os.environ.get("RS6_SRC_DZ", "0"))
-    if dz != 0.0:
-        src_w = np.asarray(src, float) + np.array([0.0, 0.0, dz])
-        print("[rs6] RS6_SRC_DZ: wave-band source %+.1f mm from the reference point" % (1e3 * dz))
+    import rs6_diffraction_utd as U6
+    src_w, src_dz = R.wave_source_position(src, U6.source_forward(pair), "RS6_SRC_DZ", "rs6")
     for _ in range(6):
         try:
             ir, info = run_low_band(sc, src_w, [mic], fs=fs, duration=dur,
@@ -191,7 +189,7 @@ def do_one(args, meas, pair):
     rms = float(np.sqrt(np.mean(((ds - ds.mean()) - (dr - dr.mean())) ** 2)))
     np.savez(npz_path(args, pair), grid=grid, tf_sim=ds, tf_ref=dr,
              pearson=r, rms=rms, fc=args.fc, win=args.win, ir_sim=ir,
-             i0_sim=i0s, i0_ref=i0r, fs=fs)
+             i0_sim=i0s, i0_ref=i0r, fs=fs, src_dz=src_dz)
     print("[rs6] %s: [%s] %d cells; Pearson %.3f; RMS %.2f dB (%d pts)"
           % (pair, info.engine, info.n_air, r, rms, len(grid)))
 

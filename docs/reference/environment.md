@@ -31,7 +31,7 @@ in the shell before you start a script or the web app.
 |---|---|---|
 | `AURALIS_FDTD_CONFORMAL` | 1 | `0` turns the conformal correction off (staircase walls) |
 | `AURALIS_FDTD_CONFORMAL_ANISO` | (unset) | `1` uses the anisotropic form of the correction. A domain box uses it too, unless this is `0`. |
-| `AURALIS_FDTD_WALL_ORDER4` | 0 | `1` keeps the fourth-order stencil up to the walls |
+| `AURALIS_FDTD_WALL_ORDER4` | 1 | `0` turns off the fourth-order stencil up to the walls where it would be on by default |
 | `AURALIS_FDTD_ALIGN` | 0 | `1` turns the grid to follow the scene |
 | `AURALIS_FDTD_SUBCELL` | 1 | `0` turns the openings smaller than a cell off |
 | `AURALIS_FDTD_SUBSONIC_HZ` | 16 | High-pass frequency of closed rooms. `0` turns it off. |

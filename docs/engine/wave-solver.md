@@ -93,8 +93,14 @@ reads the air cell at the mirror position instead.
 - Only the absorbing layer of open scenes, the cells that touch it and the
   cells of openings smaller than a cell stay at second order.
 
-The option is off by default. The native and GPU solvers run it (libauralis
-2.8 and the CUDA library 2.9 or later). An older library falls back to the
+The closure is on by default with the anisotropic correction and with the
+staircase: open scenes and the RS1, RS5, RS6 and RS7 benches use it. It stays
+off with the default correction of closed rooms. There, its exact walls and the
+slow layer of that correction together lengthen the decay of a plain box with
+little absorption: T20 at 1.36 times the staircase, where the converged scheme
+gives 1.02 and the second-order layers 1.08. `fdtd_wall_order4` forces it on or
+off. The native and GPU solvers run it (libauralis 2.8 and the CUDA library 2.9
+or later). An older library falls back to the
 slow Python solver, with a warning. The walls are fitted on the reflection the
 closure gives, as with the default.
 

@@ -36,6 +36,32 @@
   #define GLOBALFN static
 #endif
 
+/* The nb / nb2 rows of the cell i at position pos of a padded slab index map (o: the six face
+   offsets), as the tables hold them. The second neighbours are only read at 4th order (m4).
+   mirror: the 4th-order wall closure, where a face onto the map's ghost reflects the stencil
+   (+1 -> the cell itself, +2 -> the cell behind it, or the cell again in a one-cell gap; a
+   face at +3/2: +2 -> +1), exactly as FdtdGrid._wall_closure rewrites the table rows. */
+DEVFN void aur_map_rows(const int32_t* map, int64_t pos, const int64_t o[6], int32_t gh,
+                        int32_t i, bool m4, bool mirror, int32_t q[6], int32_t q2[6]) {
+    for (int f = 0; f < 6; ++f) {
+        const int32_t a = map[pos + o[f]];
+        q[f] = a;
+        if (!m4) continue;
+        if (a == gh) {
+            if (mirror) {
+                const int32_t b = map[pos - o[f]];
+                q[f] = i;
+                q2[f] = b != gh ? b : i;
+            } else {
+                q2[f] = gh;
+            }
+        } else {
+            const int32_t b = map[pos + 2 * o[f]];
+            q2[f] = (mirror && b == gh) ? a : b;
+        }
+    }
+}
+
 /* Shared host + device math */
 struct AV3 { float x, y, z; };
 DEVFN AV3 av3(float x, float y, float z) { AV3 r; r.x = x; r.y = y; r.z = z; return r; }
@@ -1336,9 +1362,11 @@ GLOBALFN void aur_fdtd_step4(const int32_t* nb, const int32_t* nb2,
 /* aur_fdtd_step4 with the neighbours read from a padded index map of the owned x planes
    (slabs, aur_fdtd_slabs_map): one thread per box cell of the owned planes (grid: z chunks,
    y, x; no index division), solid cells (ghost) return at once. Same cells read in the same
-   order as the nb / nb2 rows. cls (or null): the coefficient row of every cell (build_rows). */
+   order as the nb / nb2 rows. cls (or null): the coefficient row of every cell (build_rows).
+   mirror: the rows of the 4th-order wall closure (aur_map_rows). */
 GLOBALFN void aur_fdtd_step4_map(const int32_t* map, int64_t Y, int64_t Z,
-                                 int32_t ghost, const uint32_t* cls, const uint8_t* mask4,
+                                 int32_t ghost, int32_t mirror, const uint32_t* cls,
+                                 const uint8_t* mask4,
                                  const float* c_now, const float* c_old,
                                  const float* c_nb, const float* c_drv,
                                  float c4c, float c4nb, float c4nb2, int32_t have_f,
@@ -1350,21 +1378,16 @@ GLOBALFN void aur_fdtd_step4_map(const int32_t* map, int64_t Y, int64_t Z,
     const int64_t pos = ((int64_t)blockIdx.z + 2) * sx + ((int64_t)blockIdx.y + 2) * sy + z + 2;
     const int32_t i = map[pos];
     if (i == ghost) return;
-    const int32_t q0 = map[pos - sx], q1 = map[pos + sx], q2 = map[pos - sy],
-                  q3 = map[pos + sy], q4 = map[pos - 1], q5 = map[pos + 1];
-    float sq = p1[q0] + p1[q1] + p1[q2]
-             + p1[q3] + p1[q4] + p1[q5];
     const int64_t c = cls ? (int64_t)cls[i] : (int64_t)i;     /* coefficient row */
     const uint8_t m4 = mask4[c];
+    const int64_t o[6] = {-sx, sx, -sy, sy, -1, 1};
+    int32_t q[6], r[6];
+    aur_map_rows(map, pos, o, ghost, i, m4 != 0, mirror != 0, q, r);
+    float sq = p1[q[0]] + p1[q[1]] + p1[q[2]]
+             + p1[q[3]] + p1[q[4]] + p1[q[5]];
     if (m4) {
-        const int32_t r0 = q0 == ghost ? ghost : map[pos - 2 * sx];
-        const int32_t r1 = q1 == ghost ? ghost : map[pos + 2 * sx];
-        const int32_t r2 = q2 == ghost ? ghost : map[pos - 2 * sy];
-        const int32_t r3 = q3 == ghost ? ghost : map[pos + 2 * sy];
-        const int32_t r4 = q4 == ghost ? ghost : map[pos - 2];
-        const int32_t r5 = q5 == ghost ? ghost : map[pos + 2];
-        float s2 = p1[r0] + p1[r1] + p1[r2]
-                 + p1[r3] + p1[r4] + p1[r5];
+        float s2 = p1[r[0]] + p1[r[1]] + p1[r[2]]
+                 + p1[r[3]] + p1[r[4]] + p1[r[5]];
         if (m4 == 1) {
             p2[i] = c4c * p1[i] + c4nb * sq + c4nb2 * s2 - p0[i];
         } else {
@@ -2354,6 +2377,7 @@ struct MSlab {
      * read from it and not stored. mX = 0: the explicit tables. */
     std::vector<int32_t> map;
     int64_t mX = 0, mY = 0, mZ = 0;
+    bool mirror = false;                /* the map rows of the 4th-order wall closure */
     /* compact coefficients (with the map): cls[i] is the row of cell i in m4, cn, co, cb, cd
      * and D; row 0 (order mask 1) serves every constant 4th-order cell without wall faces,
      * the others have a row each, in cell order. Empty: one row per cell. */
@@ -2486,8 +2510,9 @@ inline void map_offsets(const MSlab& s, int64_t o[6]) {
 
 /* The compact neighbours of slab s from its registered sub-grid index (aur_fdtd_slabs_map).
  * Accepted only if the map numbers the owned cells 0, 1, ... in its scan order and gives every
- * owned cell exactly its nb row, and its nb2 row where the order mask reads it (mask != 0):
- * the kernels then read the same cells as with the tables, bit for bit. 0, or the reason. */
+ * owned cell exactly its nb row, and its nb2 row where the order mask reads it (mask != 0),
+ * plain or with the mirrored rows of the 4th-order wall closure (s.mirror, aur_map_rows): the
+ * kernels then read the same cells as with the tables, bit for bit. 0, or the reason. */
 const char* build_map(MSlab& s, const MArgs& A, int64_t p0) {
     const int64_t X = s.mX, Y = s.mY, Z = s.mZ;
     const int64_t sy = Z + 4, sx = (Y + 4) * sy;
@@ -2539,33 +2564,37 @@ const char* build_map(MSlab& s, const MArgs& A, int64_t p0) {
     if (next != n) return "owned cell count differs";
     int64_t o[6];
     map_offsets(s, o);
-    std::atomic<int> diff(0);
-    par_ranges(X, [&](int64_t x0, int64_t x1) {
-        for (int64_t x = x0; x < x1 && !diff.load(); ++x)
-            for (int64_t y = 0; y < Y; ++y)
-                for (int64_t z = 0; z < Z; ++z) {
-                    const int64_t pos = (x + 2) * sx + (y + 2) * sy + z + 2;
-                    const int32_t i = s.map[(size_t)pos];
-                    if (i == gh) continue;
-                    const bool m4 = A.mask4[p0 + i] != 0;
-                    for (int f = 0; f < 6; ++f) {
-                        const int32_t q = s.map[(size_t)(pos + o[f])];
-                        int32_t e;
-                        if (!mremap(vix(A, A.nb[6 * (p0 + i) + f]), s, A.n_air, &e) || e != q) {
-                            diff.store(1);
-                            return;
-                        }
-                        if (!m4) continue;
-                        const int32_t q2 = (q == gh) ? gh : s.map[(size_t)(pos + 2 * o[f])];
-                        if (!mremap(vix(A, A.nb2[6 * (p0 + i) + f]), s, A.n_air, &e) || e != q2) {
-                            diff.store(1);
-                            return;
+    /* the plain rows first; a grid with the 4th-order wall closure needs the mirrored ones */
+    for (int mir = 0; mir < 2; ++mir) {
+        std::atomic<int> diff(0);
+        par_ranges(X, [&](int64_t x0, int64_t x1) {
+            int32_t q[6], q2[6];
+            for (int64_t x = x0; x < x1 && !diff.load(); ++x)
+                for (int64_t y = 0; y < Y; ++y)
+                    for (int64_t z = 0; z < Z; ++z) {
+                        const int64_t pos = (x + 2) * sx + (y + 2) * sy + z + 2;
+                        const int32_t i = s.map[(size_t)pos];
+                        if (i == gh) continue;
+                        const bool m4 = A.mask4[p0 + i] != 0;
+                        aur_map_rows(s.map.data(), pos, o, gh, i, m4, mir != 0, q, q2);
+                        for (int f = 0; f < 6; ++f) {
+                            int32_t e;
+                            if (!mremap(vix(A, A.nb[6 * (p0 + i) + f]), s, A.n_air, &e)
+                                || e != q[f]
+                                || (m4 && (!mremap(vix(A, A.nb2[6 * (p0 + i) + f]), s,
+                                                   A.n_air, &e) || e != q2[f]))) {
+                                diff.store(1);
+                                return;
+                            }
                         }
                     }
-                }
-    });
-    if (diff.load()) return "a neighbour row differs from the map (mirrored rows?)";
-    return nullptr;
+        });
+        if (!diff.load()) {
+            s.mirror = mir != 0;
+            return nullptr;
+        }
+    }
+    return "a neighbour row differs from the map";
 }
 
 /* Compact coefficients of a filled slab: one row per cell that reads them (order mask 0 or 2)
@@ -2792,10 +2821,8 @@ void slab_bytes(MSlab& s, bool have_d) {
                     const int32_t c = s.map[(size_t)pos];
                     if (c == gh) continue;
                     i = c;
-                    for (int f = 0; f < 6; ++f) {
-                        qm[f] = s.map[(size_t)(pos + mo[f])];
-                        q2m[f] = qm[f] == gh ? gh : s.map[(size_t)(pos + 2 * mo[f])];
-                    }
+                    const uint8_t mc = s.m4[rows ? (size_t)s.cls[(size_t)i] : (size_t)i];
+                    aur_map_rows(s.map.data(), pos, mo, gh, c, mc != 0, s.mirror, qm, q2m);
                     q = qm; q2 = q2m;
                 } else {
                     q = &s.nb[(size_t)(6 * i)];
@@ -3150,7 +3177,8 @@ int32_t sess_run_gpu(MSession& X, const float* pulse, int32_t n_pulse, int32_t n
                 const int BZ = 128;
                 const dim3 gm((unsigned)((s.mZ + BZ - 1) / BZ), (unsigned)s.mY, (unsigned)s.mX);
                 aur_fdtd_step4_map<<<gm, BZ, 0, q>>>(
-                    d.map, s.mY, s.mZ, (int32_t)s.ghost(), d.cls, d.m4, d.cn, d.co, d.cb, d.cd,
+                    d.map, s.mY, s.mZ, (int32_t)s.ghost(), s.mirror ? 1 : 0, d.cls, d.m4, d.cn,
+                    d.co, d.cb, d.cd,
                     c4c, c4nb, c4nb2, have_d ? 1 : 0, d.D, p0, p1, p2);
             } else {
                 aur_fdtd_step4<<<(int)((s.n_own() + B - 1) / B), B, 0, q>>>(
@@ -4119,9 +4147,9 @@ AUR_API int32_t aur_fdtd_dense_empty_m(int32_t n_dev, const int32_t* dev_ids,
 
 AUR_API const char* aur_version(void) {
 #if AUR_GPU
-    return "auralis-cuda 2.10.0";
+    return "auralis-cuda 2.10.1";
 #else
-    return "auralis-cuda-emu 2.10.0";
+    return "auralis-cuda-emu 2.10.1";
 #endif
 }
 

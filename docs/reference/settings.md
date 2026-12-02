@@ -55,7 +55,7 @@ simulation settings. In a script you set it yourself. See
 | `fdtd_align` | False | Turn the grid to follow the scene |
 | `fdtd_box` | None | Corners of the wave domain. The geometry runs on through the absorbing layer: a large ground acts as an infinite one. |
 | `fdtd_ppw` | 9.0 | Grid points per wavelength at 1.5 times the transition. Long grazing ground paths need more. |
-| `fdtd_wall_order4` | False | Fourth-order stencil up to the walls, which act as mirrors. |
+| `fdtd_wall_order4` | None | Fourth-order stencil up to the walls, which act as mirrors. None: on with the anisotropic correction and the staircase, off with the default correction of closed rooms. True or False force it. |
 | `infer_materials` | True | Give α-only materials a physical model for the wave band |
 | `wave_ear_half` | 0.0 | Half spacing of the two ear probes. 0 means from the head. |
 | `wave_head` | `"ears"` | `"ears"`, `"hrtf"` (first order) or `"hrtf2"` (second order) |
