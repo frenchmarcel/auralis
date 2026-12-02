@@ -157,8 +157,7 @@ def test_pan_and_mix():
     s_b = SourceDef("b", (10.0, 5.0, 1.5))
     d_a = rng.standard_normal(fs)
     d_b = rng.standard_normal(fs)
-    # CPU tracer: the mix is compared to the sum at 1e-10, the GPU one differs by ~1e-9
-    cfgN = BakeConfig(**{**cfg.__dict__, "normalize": False, "engine": "native"})
+    cfgN = BakeConfig(**{**cfg.__dict__, "normalize": False})
     mcN = MotionConfig(base=cfgN, reverb_dt=0.5)
     oa, _ = render_moving(sc, s_a, rcv, d_a, mcN)
     ob, _ = render_moving(sc, s_b, rcv, d_b, mcN)
@@ -200,7 +199,9 @@ def test_itd_sign():
         L, R = out[:, 0], out[:, 1]
         n = len(L)
         lag_max = 64
-        xc = np.correlate(L, R, "full")[n - 1 - lag_max:n + lag_max]
+        # only the lags of interest (the full correlation is O(n^2)): xc[k] = sum L[i + k] R[i]
+        xc = np.array([np.dot(L[k:], R[:n - k]) if k >= 0 else np.dot(L[:n + k], R[-k:])
+                       for k in range(-lag_max, lag_max + 1)])
         k = int(np.argmax(xc)) - lag_max      # >0: L lags behind R
         d = np.asarray(src.position, float) - np.asarray(rcv.position, float)
         d /= np.linalg.norm(d)

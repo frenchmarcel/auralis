@@ -20,6 +20,7 @@ from . import trajectory as trajlib
 MIN_SURFACE_DIST = 0.10    # m, provisional rule (to be derived from the FDTD grid)
 MIN_SRC_RCV_DIST = 0.50    # m
 MODES = ("survey", "default", "advanced")
+AMBI_ORDERS = (1, 2, 3, 4, 5)
 
 
 def direction(az_deg, el_deg):
@@ -68,6 +69,42 @@ def mask_wave_only(met, fc):
     return out
 
 
+def ambisonic_order(settings):
+    """Ambisonic order of the saved responses (1-5, default 2)."""
+    order = settings.get("ambisonic_order", 2)
+    if isinstance(order, bool) or order not in AMBI_ORDERS:
+        raise ValueError("ambisonic_order must be one of %s"
+                         % ", ".join(str(o) for o in AMBI_ORDERS))
+    return int(order)
+
+
+def ambi_channels(order):
+    return (int(order) + 1) ** 2
+
+
+WEATHER_LIMITS = {"temperature_gradient": (-0.2, 0.2), "wind_speed": (0.0, 30.0),
+                  "wind_toward_deg": (-360.0, 360.0)}
+
+
+def clean_weather(w):
+    """The Weather block of the settings, checked: None, or a dict of the engine's weather keys
+    (temperature gradient in K/m, wind speed in m/s at 10 m, azimuth it blows towards)."""
+    if w is None:
+        return None
+    if not isinstance(w, dict):
+        raise ValueError("weather must be an object or null")
+    bad = sorted(set(w) - set(WEATHER_LIMITS))
+    if bad:
+        raise ValueError("weather: unknown key(s) %s" % ", ".join(bad))
+    out = {}
+    for k, (lo, hi) in WEATHER_LIMITS.items():
+        v = float(w.get(k, 0.0))
+        if not lo <= v <= hi:
+            raise ValueError("weather.%s must be within %g to %g" % (k, lo, hi))
+        out[k] = v
+    return out
+
+
 def engine_settings(settings, open_scene=False):
     """App settings -> (engine dict of BakeConfig fields, duration or None).
 
@@ -89,7 +126,10 @@ def engine_settings(settings, open_scene=False):
            "spherical_reflection": bool(settings.get("spherical_reflection", open_scene)),
            "fdtd": uses_wave(settings),
            "fdtd_fcross": 0.0,
-           "ambisonic_order": 2}
+           # never below 2: the engine draws the late noise of degrees 0-2 the same way at
+           # every order from 2 up, so W and the parameters do not depend on the order chosen
+           # (order 1 keeps the first 4 channels)
+           "ambisonic_order": max(2, ambisonic_order(settings))}
     path = heads.hrtf_path(settings.get("head", "model"))
     if path:
         eng["hrtf_path"] = path
@@ -99,6 +139,13 @@ def engine_settings(settings, open_scene=False):
         # surface-size scattering and specular-share image sources (Christensen & Rindel
         # 2005): the engine default, off only on request
         eng["rbs_scattering"] = bool(settings.get("rbs_scattering", True))
+        if settings.get("waterhouse") is not None:
+            # the geometrical solver alone: its diffuse energy far from the walls (Waterhouse)
+            eng["waterhouse"] = bool(settings["waterhouse"])
+        w = clean_weather(settings.get("weather"))
+        if w is not None and open_scene:
+            # refraction is an outdoor effect: curved rays and the parabolic equation
+            eng["weather"] = w
     if mode != "advanced":
         eng["ism_order"], eng["n_rays"] = 2, 200000
     cap = os.environ.get("AURALIS_FDTD_MAX_CELLS")
@@ -165,7 +212,7 @@ def build_manifest(sim, mesh, library, open_scene=False):
             # reflections; the rays its random-incidence alphas
             from auralis.engine.ground import ground_spec
             d["phys"] = ground_spec(float(phys["sigma"]), roughness=phys.get("roughness"),
-                                    alpha_e=phys.get("alpha_e"))
+                                    alpha_e=phys.get("alpha_e"), bosses=phys.get("bosses"))
             d["absorption"] = list(m["absorption"])
         elif phys and phys.get("type") == "table":
             # measured complex admittance: the wave band and the complex reflections
@@ -427,7 +474,7 @@ def validate(sim, geometry, mesh, library, closure=None):
         A = np.zeros(len(CENTERS))
         for n in names:
             A += areas[n] * np.asarray(library.get(sim["layers"][n]["material_id"])["absorption"])
-        V = volume if volume else float(np.prod(tri.reshape(-1, 3).ptp(axis=0)))
+        V = volume if volume else float(np.prod(np.ptp(tri.reshape(-1, 3), axis=0)))
         abar = np.clip(A / surface, 1e-4, 0.999)
         rt = {"sabine": (0.161 * V / np.maximum(A, 1e-9)).round(3).tolist(),
               "eyring": (0.161 * V / (-surface * np.log(1 - abar))).round(3).tolist()}
@@ -466,10 +513,12 @@ def suggested_transition(sim, mesh, library, open_scene=False):
     return round(float(fc), 1)
 
 
-# unit costs measured on a laptop GPU (RTX 2000 Ada)
+# unit costs measured on a laptop GPU (RTX 2000 Ada). pair_fixed_s includes the order-2
+# ambisonic synthesis; each further channel costs ambi_channel_s per second of IR (measured on
+# a 3.3 s IR: 0.84 s at order 2, 2.97 s at order 5)
 COST = {"pair_fixed_s": 1.0, "trace_200k_gpu_s": 0.4, "trace_200k_cpu_s": 3.5,
         "ism_order2_s": 0.4, "fdtd_gcell_per_s_gpu": 2.0, "fdtd_gcell_per_s_cpu": 0.04,
-        "fdtd_setup_s": 15.0, "grid_point_s": 0.15}
+        "fdtd_setup_s": 15.0, "grid_point_s": 0.15, "ambi_channel_s": 0.024}
 
 
 def wave_runs(s, root, fc):
@@ -488,6 +537,17 @@ def wave_runs(s, root, fc):
     return 2 if np.any(d.first_order_weights()[CENTERS <= 2.0 * fc] <= 0.98) else 1
 
 
+def wave_run_counts(sim, root, fc):
+    """(direct, reciprocal) wave runs of the point receivers, as pipeline.wave_plan counts them
+    for the app's output: one or two runs per source, or one per receiver probe (the two ears
+    and the ambisonic centre) plus the direct runs of vibrating surfaces. The run takes the
+    reciprocal path when it has fewer runs."""
+    surf = [s for s in sim["sources"] if s.get("surface_layer")]
+    direct = sum(1 if s.get("surface_layer") else wave_runs(s, root, fc) for s in sim["sources"])
+    points = len(sim["sources"]) - len(surf)
+    return direct, (3 * len(sim["receivers"]) if points else 0) + len(surf)
+
+
 def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=None):
     """Rough run time (s) from the measured unit costs: pairs, wave grids, grids."""
     from . import grids as gridlib
@@ -496,17 +556,9 @@ def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=
     st = sim["settings"]
     eng, duration = engine_settings(st, is_open_scene(st, geometry))
     n_s, n_r = len(sim["sources"]), len(sim["receivers"])
-    rays = eng["n_rays"] / 200000.0
-    t_pair = (COST["pair_fixed_s"] + rays * COST["trace_200k_gpu_s" if gpu else "trace_200k_cpu_s"]
-              + COST["ism_order2_s"] * (eng["ism_order"] / 2.0) ** 2)
-    out = {"pairs_s": n_s * n_r * t_pair, "wave_s": 0.0, "grids_s": 0.0}
+    c = speed_of_sound_cramer(eng["temperature_c"], eng["humidity_percent"])
     fc, dur = None, None
-    wave_one = 0.0                    # one wave grid per source (point receivers, or a grid)
-    if eng["fdtd"] and (n_r or sim.get("receiver_grids")):
-        fc = suggested_transition(sim, mesh, library, is_open_scene(st, geometry)) \
-            if not eng["fdtd_fcross"] else eng["fdtd_fcross"]
-        c = speed_of_sound_cramer(eng["temperature_c"], eng["humidity_percent"])
-        V = geometry.get("volume_m3") or float(np.prod(np.ptp(mesh[0], axis=0)))
+    if n_r or (eng["fdtd"] and sim.get("receiver_grids")):
         # the IR length the run will use: fixed, from the decay criterion, or automatic
         man = build_manifest(sim, mesh, library, is_open_scene(st, geometry))
         if man.get("duration"):
@@ -515,12 +567,30 @@ def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=
             from auralis.engine.pipeline import estimate_max_time
             from auralis.engine.project import build_scene
             dur = estimate_max_time(build_scene(man, ""), c)
+    rays = eng["n_rays"] / 200000.0
+    n_ambi = ambi_channels(eng["ambisonic_order"])
+    t_pair = (COST["pair_fixed_s"] + rays * COST["trace_200k_gpu_s" if gpu else "trace_200k_cpu_s"]
+              + COST["ism_order2_s"] * (eng["ism_order"] / 2.0) ** 2
+              + COST["ambi_channel_s"] * (n_ambi - ambi_channels(2)) * (dur or 0.0))
+    out = {"pairs_s": n_s * n_r * t_pair, "wave_s": 0.0, "grids_s": 0.0}
+    memory = None
+    wave_one = 0.0                    # one wave grid per source (point receivers, or a grid)
+    if eng["fdtd"] and (n_r or sim.get("receiver_grids")):
+        fc = suggested_transition(sim, mesh, library, is_open_scene(st, geometry)) \
+            if not eng["fdtd_fcross"] else eng["fdtd_fcross"]
+        V = geometry.get("volume_m3") or float(np.prod(np.ptp(mesh[0], axis=0)))
         h = c / (13.5 * float(fc))
         gcells = 1.3 * V * dur * c / (_LAMBDA4 * h ** 4) / 1e9
         rate = COST["fdtd_gcell_per_s_gpu" if gpu else "fdtd_gcell_per_s_cpu"]
         wave_one = sum(COST["fdtd_setup_s"] + wave_runs(s, root, fc) * gcells / rate
                        for s in sim["sources"])
-        out["wave_s"] = wave_one if n_r else 0.0
+        n_probes = 2 * max(n_r, 1)
+        memory = wave_memory_estimate(mesh, fc, c, dur, eng, is_open_scene(st, geometry),
+                                      geometry.get("volume_m3"), gpu, n_probes)
+        n_dir, n_rec = wave_run_counts(sim, root, fc)
+        # the pairs take the reciprocal path when it has fewer runs (one grid for all of them)
+        wave_pairs = wave_one if n_rec >= n_dir else COST["fdtd_setup_s"] + n_rec * gcells / rate
+        out["wave_s"] = wave_pairs if n_r else 0.0
     for g in sim.get("receiver_grids", []):
         try:
             _p, valid, _w, _a = gridlib.points(g, sim, geometry, mesh, closure)
@@ -533,4 +603,53 @@ def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=
     total = sum(out.values())
     return dict({k: round(v, 1) for k, v in out.items()}, total_s=round(total, 1),
                 transition_hz=fc, gpu=bool(gpu), ir_length_s=None if dur is None else round(dur, 2),
+                results_mb=round(results_bytes(st, eng, n_s * n_r, dur) / 1e6, 1),
+                ambisonic_order=ambisonic_order(st), memory=memory,
                 note="rough: unit costs measured on the GPU of this machine")
+
+
+def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu, n_probes=2):
+    """GPU and host memory of the wave run, from the mesh alone (no voxelization), against
+    what this machine has free now. 'refusal' says why the run would skip its wave band."""
+    from auralis.engine import memory as mem
+    from auralis.engine.fdtd import _LAMBDA, _LAMBDA4, _fdtd_devices
+    order = int(eng.get("fdtd_order", 4))
+    counts = mem.mesh_counts(np.asarray(mesh[0])[np.asarray(mesh[1])], fc, c,
+                             is_open=open_scene, volume_m3=volume_m3)
+    lam = _LAMBDA4 if order == 4 else _LAMBDA
+    n_steps = int(float(duration or 1.0) * c / (lam * counts["dx"])) + 8
+    devs = _fdtd_devices()
+    n_dev = len(set(devs)) if devs else 1
+    need = mem.wave_bytes(counts, order=order, aniso=bool(eng.get("fdtd_conformal_aniso")),
+                          dense_empty=bool(gpu), n_dev=n_dev, n_steps=n_steps,
+                          n_rec=n_probes, on_gpu=bool(gpu))
+    bud = mem.budget(bool(gpu), devs)
+    cap = int(eng.get("fdtd_max_cells") or 0)
+    if cap > 0:
+        why = ("%d cells, above the fixed limit of %d (AURALIS_FDTD_MAX_CELLS)"
+               % (counts["n_cells"], cap)) if counts["n_cells"] > cap else ""
+    else:
+        why = mem.fits(need, bud, bool(gpu))
+    gb = 1e9
+    return {"cells": counts["n_cells"], "air_cells": counts["n_air"],
+            "gpu_gb": round(need["gpu"] / gb, 2) if gpu else None,
+            "host_gb": round(need["host"] / gb, 2), "n_gpus": n_dev,
+            "gpu_usable_gb": None if bud["gpu"] is None else round(bud["gpu"] / gb, 2),
+            "host_usable_gb": None if bud["host"] is None else round(bud["host"] / gb, 2),
+            "fixed_cap": cap or None,
+            "fc_fit_hz": round(mem.largest_fitting_fc(fc, need, bud, bool(gpu)))
+            if why and not cap else None,
+            "refusal": why or None,
+            "note": "from the mesh: air of an open scene counted as the whole box (an upper "
+                    "bound); model error about %d %%" % round(100 * mem.FIT_ERROR)}
+
+
+def results_bytes(settings, eng, n_pairs, ir_length_s):
+    """Disk use of the pairs' IRs (float32): binaural, ambisonic, and the omni IR of each
+    solver when the wave band is fused."""
+    if not n_pairs or not ir_length_s:
+        return 0.0
+    ch = 2 + ambi_channels(ambisonic_order(settings))
+    if eng["fdtd"] and not eng.get("wave_only"):
+        ch += 2
+    return 4.0 * ch * 48000 * float(ir_length_s) * n_pairs

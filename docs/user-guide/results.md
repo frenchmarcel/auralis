@@ -118,7 +118,7 @@ paths, coloured by reflection order.
 | Export | Content |
 |---|---|
 | Workbook (`.xlsx`) | Settings, parameters per pair and band, single numbers, points |
-| Impulse responses (`.zip`) | Per pair: binaural (2 channels), omni (1 channel) and Ambisonics (9 channels, ACN/SN3D), 32-bit float WAV, one shared scale |
+| Impulse responses (`.zip`) | Per pair: binaural (2 channels), omni (1 channel) and Ambisonics at the order of the simulation (4 to 36 channels, ACN/SN3D), 32-bit float WAV, one shared scale |
 | Graphs | Data, PNG images and clipboard copies from the interface |
 
 All responses of one simulation share the same scale. Relative levels between

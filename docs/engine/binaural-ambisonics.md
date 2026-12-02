@@ -19,9 +19,18 @@ Ambisonics describes the sound field around the listener with spherical
 harmonics. Auralis uses the ACN channel order and SN3D normalisation (the
 AmbiX convention).
 
-- The engine supports orders 1 to 5.
-- The app uses order 2 (9 channels).
+- The engine supports orders 1 to 5. Order N has (N + 1)² channels: 4, 9, 16, 25
+  or 36.
+- The app lets you choose the order in the simulation settings. Order 2 (9 channels)
+  is the default.
 - The x axis points to the front, y to the left and z up.
+
+The late reverberation of each channel is shaped noise. The noise of degrees 0 to 2
+is drawn the same way at every order from 2 up, and each higher degree has its own
+random stream. So the omni channel W does not change with the order, and neither do
+the room parameters computed on it. A response of order N is exactly the first
+(N + 1)² channels of a response of a higher order. The app never synthesises below
+order 2, so its order 1 is the first 4 channels of order 2.
 
 The big advantage of Ambisonics is head tracking. To follow a head turn, the
 field is rotated with a matrix on its harmonics. No acoustic computation runs
@@ -57,3 +66,22 @@ choose MagLS in Python.
 Higher orders give a sharper image and keep the level differences between the
 ears up to higher frequencies. With the model head at 45°, order 5 follows
 the head within 0.3 dB up to 1.6 kHz. Order 2 is within 0.55 dB there.
+
+Level difference between the ears in the 0.8 to 1.6 kHz octave, model head at 45°:
+
+| Order | Decoded | Error |
+|---|---|---|
+| 2 | 5.30 dB | 0.55 dB |
+| 3 | 5.17 dB | 0.42 dB |
+| 4 | 5.08 dB | 0.33 dB |
+| 5 | 5.01 dB | 0.26 dB |
+
+The head itself gives 4.75 dB. Above about 1.6 kHz every order drifts from the
+head, because the head is then large against the wavelength.
+
+Higher orders also cost more. Each pair stores (N + 1)² channels, so order 5 takes
+4 times the disk space of order 2. The synthesis of a 3.3 s response took 0.84 s at
+order 2 and 2.97 s at order 5 on a laptop. Head tracking in the browser runs one
+convolver per channel, and the field turns in an AudioWorklet. In the browser, the
+decoded output matches the engine's rotation and decoder within 3e-7 of its peak, at
+orders 1 to 5.

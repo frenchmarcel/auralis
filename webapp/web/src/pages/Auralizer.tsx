@@ -7,7 +7,7 @@ import { TopBar } from '../components/TopBar';
 import { ErrorBox, ProgressBar, Segmented, Spinner, Toggle } from '../components/ui';
 import { loadCatalog, loadGeometry, loadMesh } from '../lib/cache';
 import { layerColor } from '../lib/colors';
-import { fmtDuration, fmtNum } from '../lib/format';
+import { fmtDuration, fmtNum, ordinal } from '../lib/format';
 import { boundsOf, dirFromAzEl, type Bounds } from '../lib/geom';
 import { href } from '../lib/router';
 import { useTimeStore } from '../lib/timeline';
@@ -170,6 +170,9 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
     return !!variants[i] && !!l && l.simId === variants[i] && l.total > 0 && l.done >= l.total && l.errors.length === 0;
   };
   const activeSimId = (activeVariant > 0 && variants[activeVariant]) || simId;
+  // results of the simulation being heard: their ambisonic order is the head-tracked mix's
+  const activeResults = activeVariant > 0 ? (candidates.get(variants[activeVariant] ?? '')?.data?.results ?? null) : results;
+  const trackedOrder = activeResults?.ambisonic_order ?? 2;
 
   // The map shows the geometry of the simulation being heard (e.g. a furnished duplicate).
   const mapGid = variantSim(activeVariant)?.geometry_id ?? sim?.geometry_id ?? null;
@@ -434,7 +437,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
     engineRef.current?.setDry(dry);
   }, [dry, engineReady]);
 
-  // Head-tracked listening (2nd-order ambisonics): the head starts looking along the receiver.
+  // Head-tracked listening (ambisonics at the run's order): the head starts looking along the receiver.
   const [listenMode, setListenMode] = useState<ListenMode>(saved.listenMode ?? 'fixed');
   const [mapView, setMapView] = useState<MapView>(saved.mapView ?? 'map');
   const tracked = listenMode === 'tracked';
@@ -762,7 +765,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                 onChange={setListenMode}
                 options={[
                   { value: 'fixed', label: 'Fixed head', title: 'Exact binaural IRs, convolved live in the browser' },
-                  { value: 'tracked', label: 'Head tracking', title: '2nd-order ambisonic mix rotated by your head (drag, arrow keys), decoded to binaural in the browser' },
+                  { value: 'tracked', label: 'Head tracking', title: `${ordinal(trackedOrder)}-order ambisonic mix rotated by your head (drag, arrow keys), decoded to binaural in the browser` },
                 ]}
               />
               {tracked ? (
@@ -775,6 +778,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                   receiverName={rcvName}
                   nTracks={renderStrips.filter((r) => !r.muted).length}
                   showLetter={variants.some((v, i) => i > 0 && v)}
+                  resultsOrder={trackedOrder}
                 />
               ) : (
                 <>

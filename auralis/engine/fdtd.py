@@ -17,6 +17,7 @@ import numpy as np
 
 _LAMBDA = 1.0 / np.sqrt(3.0)          # order-2 Courant (max 3D stability)
 _LAMBDA4 = float(os.environ.get("AUR_FDTD_LAM4", "0.499"))  # order-4 CFL, <1/2
+_C4_NB, _C4_NB2 = 4.0 / 3.0, -1.0 / 12.0   # 4th-order weights of the first and second neighbours
 
 
 # ---------------------------------------------------------------------------
@@ -89,6 +90,7 @@ def release_kept_grids():
     _KEEP["grids"].clear()
     _KEEP["vox"].clear()
     _KEEP["airkey"].clear()
+    _KEEP.pop("mem_ok", None)
 
 
 _FIT_CACHE: dict = {}
@@ -149,8 +151,24 @@ def _air_key(air):
     return key
 
 
+def _read_only(v):
+    """Every array in v (nested tuples, lists, dicts) made read-only, in place."""
+    if isinstance(v, np.ndarray):
+        v.flags.writeable = False
+    elif isinstance(v, (tuple, list)):
+        for x in v:
+            _read_only(x)
+    elif isinstance(v, dict):
+        for x in v.values():
+            _read_only(x)
+
+
 def cached_conformal(scene, vox, **kwargs):
-    """conformal_corrections, reused across the runs of an identical grid (copies)."""
+    """conformal_corrections, reused across the runs of an identical grid (copies).
+
+    The first run gets the cached arrays themselves, read-only: an in-place change raises
+    instead of reaching the cache, and the face weights of a large grid (48 bytes per air
+    cell) are not copied. Later runs get writable copies."""
     import copy
     from .conformal import conformal_corrections
     key = (_geometry_key(scene), float(vox.dx), tuple(np.round(vox.origin, 12)), vox.shape,
@@ -159,7 +177,9 @@ def cached_conformal(scene, vox, **kwargs):
         return copy.deepcopy(_CONF_CACHE[key]) + (True,)
     out = conformal_corrections(scene, vox, **kwargs)
     if _cache_on():
-        _cache_put(_CONF_CACHE, key, copy.deepcopy(out))
+        _read_only(out)
+        _cache_put(_CONF_CACHE, key, out)
+        out = (out[0], out[1], dict(out[2]))      # the caller may pop from its stats
     return out + (False,)
 
 
@@ -196,8 +216,10 @@ def voxelize(scene, dx: float, src_pos, margin_cells: int = 2,
                 return kv
     hit = _VOX_CACHE.get(key) if _cache_on() else None
     if hit is not None:
-        g = VoxelGrid(solid=hit["solid"].copy(), mat=hit["mat"].copy(), origin=origin.copy(),
-                      dx=dx, nrmq=hit["nrmq"].copy())
+        from . import gridnative
+        cp = gridnative.copy                   # tens of GB on a large grid: on all threads
+        g = VoxelGrid(solid=cp(hit["solid"]), mat=cp(hit["mat"]), origin=origin.copy(),
+                      dx=dx, nrmq=cp(hit["nrmq"]))
         _flood_air(g, src_pos, hit["airs"])
         if _KEEP["depth"] > 0:
             _KEEP["vox"][key] = g
@@ -210,8 +232,9 @@ def voxelize(scene, dx: float, src_pos, margin_cells: int = 2,
     g = VoxelGrid(solid=solid, mat=matid, origin=origin, dx=dx, nrmq=nrmq)
     airs = []
     if _cache_on():
-        _cache_put(_VOX_CACHE, key, {"solid": solid.copy(), "mat": matid.copy(),
-                                     "nrmq": nrmq.copy(), "airs": airs})
+        cp = gridnative.copy
+        _cache_put(_VOX_CACHE, key, {"solid": cp(solid), "mat": cp(matid),
+                                     "nrmq": cp(nrmq), "airs": airs})
     _flood_air(g, src_pos, airs)
     if _KEEP["depth"] > 0:
         _KEEP["vox"][key] = g
@@ -265,6 +288,7 @@ def _voxelize_tris_python(tv, tri_mat, origin, dx, n):
 def _flood_air(g, src_pos, airs):
     """g.air = the air component connected to the source cell; an already flooded
     component that contains it is reused (copy), else flooded and remembered."""
+    from . import gridnative
     solid = g.solid
     n = solid.shape
     si = g.index_of(src_pos)
@@ -273,12 +297,11 @@ def _flood_air(g, src_pos, airs):
                          "(cell %s)" % (si,))
     for known in airs:
         if known[si]:
-            g.air = known.copy()
+            g.air = gridnative.copy(known)
             return
-    from . import gridnative
     if gridnative.lib() is not None:
         g.air = gridnative.flood(solid, si)
-        airs.append(g.air.copy())
+        airs.append(gridnative.copy(g.air))
         return
     air = np.zeros_like(solid)
     air[si] = True
@@ -388,8 +411,10 @@ def fit_physical_wall(gamma_fn, f_max, dt, lam, key=None):
        vector fit with 1-3 resonant sections, kept if it is 20 % better.
     On 99 inferred impedance-tube samples the complex fit errs by 0.058 in |R|, against 0.149
     for an alpha-only fit. Returns (gi, A, l, sections or None, label, error)."""
-    from .reflection import fit_admittance_complex, fit_wall_table, wall_R_discrete
-    ck = None if key is None else (key, float(dt), float(lam), float(f_max))
+    from .reflection import (current_wall_closure, fit_admittance_complex, fit_wall_table,
+                             wall_R_discrete)
+    ck = None if key is None else (key, float(dt), float(lam), float(f_max),
+                                   current_wall_closure())
     if ck is not None and ck in _WALL_FIT_CACHE:
         return _WALL_FIT_CACHE[ck]
     fg = np.geomspace(30.0, 1.2 * f_max, 48)
@@ -526,9 +551,10 @@ def fit_admittance(alpha_bands, band_centers, f_max: float):
 
 
 class _GridTimer:
-    """AURALIS_FDTD_GRID_TIMING=1: time of each section of FdtdGrid, printed at the end."""
-    def __init__(self):
+    """AURALIS_FDTD_GRID_TIMING=1: time of each section of a grid step, printed at the end."""
+    def __init__(self, label="FdtdGrid"):
         self.on = os.environ.get("AURALIS_FDTD_GRID_TIMING", "0") == "1"
+        self.label = label
         self.t = time.time()
         self.parts = []
 
@@ -539,7 +565,7 @@ class _GridTimer:
         self.parts.append("%s %.2f s" % (name, now - self.t))
         self.t = now
         if done:
-            print("[Auralis] FdtdGrid: " + ", ".join(self.parts))
+            print("[Auralis] %s: %s" % (self.label, ", ".join(self.parts)))
 
 
 def _cpml_channel_damping(pml, ii, touch_solid, shape, lam):
@@ -572,6 +598,23 @@ def _cpml_channel_damping(pml, ii, touch_solid, shape, lam):
     return sel[keep], 0.5 * sd[keep]
 
 
+def _cpml_volume_cells(pml, ii, nb, ph, shape, ghost):
+    """Cells the CPML tables would hold whose volume is not 1 (bool, n_air)."""
+    npml = int(pml["n"])
+    shp = tuple(int(v) for v in pml.get("shape", shape))
+    off_p = pml.get("offset")
+    out = ph != 1.0
+    sel = np.flatnonzero(out)
+    ic = ii[sel] if off_p is None else ii[sel] + np.asarray(off_p, dtype=np.int32)
+    lay = np.zeros(len(sel), dtype=bool)
+    for a in range(3):
+        lay |= (ic[:, a] < npml - 1) | (ic[:, a] > shp[a] - npml)
+    lay &= (nb[sel] < ghost).all(axis=1)
+    out[:] = False
+    out[sel[lay]] = True
+    return out
+
+
 class FdtdGrid:
     """Update structure: flattened air cells, neighbors with a ghost
     slot for solid faces, per-cell coefficients and Gamma."""
@@ -581,7 +624,7 @@ class FdtdGrid:
                  gamma_border: float = 0.0, order: int = 2,
                  face_weighting: bool = True, pml=None,
                  phi=None, face_area_w=None, filt_res=None,
-                 excess_axis=None, extra_links=None):
+                 excess_axis=None, extra_links=None, wall_order4: bool = False):
         """Build the grid from a flooded VoxelGrid.
 
         filt_mat: (gi, A, l) filtering walls, replaces gamma_mat. sigma: (nx, ny, nz) sponge.
@@ -589,7 +632,9 @@ class FdtdGrid:
         excess_axis: phi - 1 by donation axis, dense (3, n_air) or sparse (cells, (3, m)),
         turned into tangential face apertures (sparse links, order 2 on those cells).
         extra_links: (flat grid cells a, b, w), symmetric conductances in face units
-        (sub-cell openings)."""
+        (sub-cell openings).
+        wall_order4: with order 4, the 4th-order stencil runs up to the walls (mirror
+        closure, _wall_closure) instead of falling back to order 2 within two cells of them."""
         _tm = _GridTimer()
         self.vox = vox
         self.c = float(speed_of_sound)
@@ -599,7 +644,7 @@ class FdtdGrid:
         self.dt = self.lam * self.dx / self.c
         air = vox.air
         nx, ny, nz = air.shape
-        self.n_air = int(air.sum())
+        self.n_air = int(np.count_nonzero(air))
         if self.n_air + 1 > np.iinfo(np.int32).max:
             raise ValueError("FDTD grid > 2^31-1 air cells (%d): "
                              "int32 indices overflow" % self.n_air)
@@ -648,7 +693,15 @@ class FdtdGrid:
                    + (ii[:, 1].astype(np.int64) + 1) * sy + (ii[:, 2] + 1))
         shape_i = np.asarray(air.shape, dtype=np.int32)
         touch_solid = np.zeros(self.n_air, dtype=bool)
-        for f, (ox, oy, oz) in enumerate(offs):
+        # without resonant sections, every wall face in one threaded pass (same floats)
+        wall_nat = nat and filt_res is None and gridnative.has_elementwise()
+        if wall_nat:
+            gam, touch_solid, fc_n, fa_n, fl_n = gridnative.wall_coeffs(
+                ii, nb, air.shape, vox.mat, vox.nrmq if face_weighting else None, face_area_w,
+                gm, fA, fL, gamma_border)
+            if fA is not None:
+                face_cell, face_A, face_l = [fc_n], [fa_n], [fl_n]
+        for f, (ox, oy, oz) in enumerate([] if wall_nat else offs):
             off_f = np.array([ox, oy, oz], dtype=np.int32)
             if nat:
                 wl = gridnative.wall_list(ii, nb, air.shape, f)   # C++ scan (ABI 2.6)
@@ -740,9 +793,19 @@ class FdtdGrid:
             # phi < 1 would tighten the CFL condition (small cells):
             # the DONATION construction never yields that case, we
             # clamp it as a safeguard.
-            ph = np.maximum(ph, 1.0)
+            ph = gridnative.maximum(ph, 1.0)
         else:
             ph = np.ones(self.n_air, dtype=np.float64)
+        if chan is not None:
+            # A solid inside the absorbing layer brings the volume spread by the default
+            # conformal correction into the CPML tables. Their stretching terms are added in
+            # unit-volume form, while a cell's own Laplacian is divided by its volume phi. Deep
+            # in the layer those terms cancel most of the Laplacian, so phi > 1 leaves
+            # (1 - 1/phi) of it with the wrong sign and the field grows exponentially. The
+            # table cells keep a unit volume, as the stretching assumes. Without a solid in the
+            # layer, a spread volume only reaches its weakly stretched inner edge, and the grid
+            # is left as it was.
+            ph[_cpml_volume_cells(pml, ii, nb, ph, vox.shape, ghost)] = 1.0
         self.phi = ph
         need_drv = any(len(x) for x in face_cell) or bool(res_cell)
         co = (gridnative.coefficients(0.5 * self.lam, self.lam ** 2, self.lam * self.dt,
@@ -757,6 +820,10 @@ class FdtdGrid:
             self.c_old = (self.Gamma + self.s_half - ph) / den
             self.c_now = self.c_center / den
             self.c_nb = (self.lam ** 2) / den
+
+        def _den(q):
+            """ph + Gamma + s_half at the cells q: the same floats as over every cell."""
+            return den[q] if den is not None else (ph[q] + self.Gamma[q]) + self.s_half[q]
         # filtering walls: per-face states, per-cell drive
         self.f_cell = (np.concatenate(face_cell).astype(np.int32)
                        if face_cell else np.zeros(0, dtype=np.int32))
@@ -828,8 +895,19 @@ class FdtdGrid:
         self.l_ptr = np.zeros(1, dtype=np.int64)
         self.l_rows = np.zeros(0, dtype=np.int32)
         has_link = np.zeros(self.n_air, dtype=bool)
+        sub_link = None
         cells, nbs, ks = [], [], []
-        if excess_axis is not None:
+        links_nat = (den is None and isinstance(excess_axis, tuple) and gridnative.has_elementwise()
+                     and not (extra_links is not None and len(extra_links[2])))
+        if links_nat:
+            # the same links in one threaded pass, from an ascending excess (conformal's)
+            ecell = np.asarray(excess_axis[0], dtype=np.int64)
+            links_nat = bool(len(ecell)) and bool(np.all(ecell[1:] > ecell[:-1]))
+            if links_nat:
+                (self.l_cell, self.l_nb, self.l_k, self.l_rows, self.l_ptr,
+                 has_link) = gridnative.links(nb, ecell, excess_axis[1], ph, self.Gamma,
+                                              self.s_half, self.lam ** 2)
+        if excess_axis is not None and not links_nat:
             # only a cell with an excess, or its neighbour, can get w > 0: the
             # links are built on those pairs alone (same values and order as
             # a pass over every cell). excess_axis: dense (3, n_air) or sparse
@@ -850,8 +928,6 @@ class FdtdGrid:
                 """Position of cand in ecell, -1 if absent."""
                 k = np.minimum(np.searchsorted(ecell, cand), max(n_e - 1, 0))
                 return np.where((n_e > 0) & (ecell[k] == cand), k, -1)
-            if den is None:                    # coefficients came from C++: the same den
-                den = ph + self.Gamma + self.s_half
             for f in range(6):
                 b = f // 2
                 # pairs (e, j): the excess cell reads its neighbour j
@@ -875,12 +951,10 @@ class FdtdGrid:
                 w = w[keep][o]
                 cells.append(sel)
                 nbs.append(n_[keep][o])
-                ks.append((self.lam ** 2) * w / den[sel])
+                ks.append((self.lam ** 2) * w / _den(sel))
         if extra_links is not None and len(extra_links[2]):
             # sub-cell openings (subcell.open_pockets): a symmetric conductance w between two
             # air cells, in face units, after the tangential apertures (same CSR)
-            if den is None:
-                den = ph + self.Gamma + self.s_half
             fl = idx.ravel()
             ea = fl[np.asarray(extra_links[0], dtype=np.int64)].astype(np.int64)
             eb = fl[np.asarray(extra_links[1], dtype=np.int64)].astype(np.int64)
@@ -888,10 +962,11 @@ class FdtdGrid:
                 raise ValueError("sub-cell link on a cell outside the air")
             ew = np.asarray(extra_links[2], dtype=np.float64)
             c2 = np.concatenate([ea, eb])
+            sub_link = c2
             o = np.argsort(c2, kind="stable")
             cells.append(c2[o])
             nbs.append(np.concatenate([eb, ea])[o])
-            ks.append(((self.lam ** 2) * np.concatenate([ew, ew]) / den[c2])[o])
+            ks.append(((self.lam ** 2) * np.concatenate([ew, ew]) / _den(c2))[o])
         if cells:
             c_all = np.concatenate(cells)
             order_ = np.argsort(c_all, kind="stable")
@@ -904,7 +979,11 @@ class FdtdGrid:
             has_link[rows] = True
         _tm('nb2 + links')
         self.n_links = len(self.l_cell)
-        if self.order == 4:
+        # with the native passes, the order-4 class is taken in one pass after the collar
+        fused4 = nat and self.order == 4 and gridnative.has_elementwise()
+        if fused4:
+            is4 = None
+        elif self.order == 4:
             if nat:
                 all1, all2 = full_n, True
             else:
@@ -927,6 +1006,9 @@ class FdtdGrid:
         _tm('order-4 classes')
         self.pml_axes = []
         self.pml_n = int(pml.get("n", 0)) if pml is not None else 0
+        self._pml_shape = (tuple(int(v) for v in pml.get("shape", vox.shape))
+                           if self.pml_n else None)
+        self._pml_off = pml.get("offset") if self.pml_n else None
         if pml is not None and int(pml.get("n", 0)) > 0:
             npml = int(pml["n"])
             m_gr = float(pml.get("m", 3.0))
@@ -937,11 +1019,19 @@ class FdtdGrid:
             # a slab's sub grid (SlabGrid): the CPML of the WHOLE box, in its coordinates
             shp = tuple(int(v) for v in pml.get("shape", vox.shape))
             off_p = pml.get("offset")
-            ii_p = ii if off_p is None else ii + np.asarray(off_p, dtype=np.int32)
+            # the integer part and u in one threaded pass (no shifted copy of the cells)
+            pml_nat = nat and gridnative.has_elementwise()
+            ii_p = (None if pml_nat else
+                    ii if off_p is None else ii + np.asarray(off_p, dtype=np.int32))
             eff = max(npml - 1, 1)
             any_ghost = None if nat else (nb >= self.n_air).any(axis=1)
             for a in range(3):
-                if nat:
+                if pml_nat:
+                    sel, locm_a, locp_a, nm, np_, us = gridnative.pml_axis_full(
+                        ii, nb, shp, npml, a, 0 if off_p is None else int(off_p[a]), eff)
+                    if len(sel) == 0:
+                        continue
+                elif nat:
                     # cells and minus-neighbour positions in C++; u on those cells only
                     # (the same values as on every cell, then indexed)
                     sel, locm_a = gridnative.pml_axis(ii_p, nb, shp, npml, a)
@@ -970,19 +1060,26 @@ class FdtdGrid:
                     np_ = nb[:, 2 * a + 1][sel]
                     locm_a, locp_a = loc[nm], loc[np_]
                     del u, mask, loc
-                sdt = smax_dt * us ** m_gr
-                adt = amax_dt * (1.0 - us)
-                tot = sdt + adt
-                b = np.exp(-tot)
-                aa = np.where(tot > 0,
-                              sdt / np.maximum(tot, 1e-30) * (b - 1.0),
-                              0.0)
-                a_psi = np.where(np_ >= self.n_air, 0.0, aa)
+                def profile(us, np_):
+                    sdt = smax_dt * us ** m_gr
+                    adt = amax_dt * (1.0 - us)
+                    tot = sdt + adt
+                    b = np.exp(-tot)
+                    aa = np.where(tot > 0,
+                                  sdt / np.maximum(tot, 1e-30) * (b - 1.0),
+                                  0.0)
+                    a_psi = np.where(np_ >= self.n_air, 0.0, aa)
+                    return b, aa, a_psi
+                # numpy's own elementwise functions (exp and pow differ between processors
+                # and libraries), on slices of the table on several threads when native
+                b, aa, a_psi = (gridnative.elementwise(profile, (us, np_), 3) if pml_nat
+                                else profile(us, np_))
                 self.pml_axes.append({
                     "cells": sel, "b": b, "a": aa, "a_psi": a_psi,
                     "nbm": nm, "nbp": np_,
                     "locm": locm_a, "locp": locp_a})
         _tm('CPML tables')
+        coll = None
         if self.pml_axes:
             # collar: the order-4 interior must not read the slab
             # through its stencil (0.4 % CFL margin -> no coupling)
@@ -990,23 +1087,113 @@ class FdtdGrid:
             for ax in self.pml_axes:
                 pmlm[ax["cells"]] = True
             if nat:
-                is4 &= ~gridnative.collar(nb, self.nb2, pmlm)
+                coll = gridnative.collar(nb, self.nb2, pmlm)
             else:
                 bad = np.zeros(self.n_air, dtype=bool)
                 for f in range(6):
                     bad |= pmlm[nb[:, f]]
                     bad |= pmlm[self.nb2[:, f]]
-                is4 &= ~(pmlm[:-1][np.arange(self.n_air)] | bad)
+                coll = pmlm[:-1][np.arange(self.n_air)] | bad
+            if not fused4:
+                is4 &= ~coll
         _tm('CPML collar')
-        self.is4 = is4
-        self.i4 = np.nonzero(is4)[0]
-        self.i2 = np.nonzero(~is4)[0]
+        if fused4:
+            is4 = gridnative.order4(full_n, self.s_half, ph, has_link, coll)
         l2 = self.lam ** 2
         self.c4_c = 2.0 - 7.5 * l2
         self.c4_nb = (4.0 / 3.0) * l2
         self.c4_nb2 = -l2 / 12.0
         self.lam2 = l2
+        # 4th-order wall closure (option): is4 = constant-coefficient cells, is4w = cells
+        # with their own coefficients (impedance faces, volumes, links, wall filters)
+        self.wall4 = bool(wall_order4) and self.order == 4
+        self.is4w = np.zeros(self.n_air, dtype=bool)
+        if self.wall4:
+            is4 = self._wall_closure(coll, has_link, ph, sub_link)
+        self.is4 = is4
+        self._i4 = self._i2 = None          # i4, i2: on first use (the native runs read is4)
+        self.i4w = np.nonzero(self.is4w)[0]
+        self.n_w4 = len(self.i4w)
         _tm('class lists', done=True)
+
+    def _wall_closure(self, coll, has_link, ph, sub_link=None):
+        """Fourth-order stencil up to the walls: every solid or grid-border face is a mirror.
+
+        Along each axis the field is extended evenly across the face (ghosts +1 -> the cell,
+        +2 -> the cell behind it, folded again in gaps of one or two cells). A rigid face of
+        the staircase is then exactly an image plane, and each axis operator is the restriction
+        of the free-space stencil to even fields: symmetric, negative semi-definite, with the
+        free-space spectrum (same time step). Impedance faces and wall filters keep their
+        flux on the first cell, as at second order. Only the absorbing layers, their collar,
+        sponge cells and the cells of sub-cell openings stay at second order: the 4th-order
+        time step has no margin left for a link conductance of several faces. The rows of the
+        4th-order cells in nb / nb2 hold the mirror cells (no ghost); those of the 2nd-order
+        cells are unchanged.
+        Returns the constant-coefficient mask; sets is4w and c_now of the others."""
+        n = self.n_air
+        ghost = n
+        nb, nb2 = self.nb, self.nb2
+        on = self.s_half <= 0.0
+        if coll is not None:
+            on &= ~coll
+        if sub_link is not None:
+            on[sub_link] = False
+        if self.pml_n > 0:
+            # the whole absorbing layer and the cells that read it: the CPML tables leave out
+            # its cells with a ghost (grid edges, solids), which must stay as they are, like
+            # in the empty-box pass of open domains
+            zone = np.zeros(n + 1, dtype=bool)
+            for a in range(3):
+                ia = self.cells[:, a] + (int(self._pml_off[a]) if self._pml_off is not None
+                                         else 0)
+                zone[:n] |= (ia < self.pml_n - 1) | (ia > self._pml_shape[a] - self.pml_n)
+            zone[ghost] = False
+            near = zone[:n].copy()
+            for f in range(6):
+                near |= zone[nb[:, f]] | zone[nb2[:, f]]
+            on &= ~near
+        rows = np.flatnonzero(on & ((nb == ghost).any(axis=1) | (nb2 == ghost).any(axis=1)))
+        me = rows.astype(nb.dtype)
+        for f in range(6):
+            a, b, o = nb[rows, f], nb2[rows, f], nb[rows, f ^ 1]
+            w1 = a == ghost                      # face at +1/2: +1 -> i, +2 -> i - 1
+            w2 = ~w1 & (b == ghost)              # face at +3/2: +2 -> +1
+            nb[rows, f] = np.where(w1, me, a)
+            nb2[rows, f] = np.where(w1, np.where(o < ghost, o, me), np.where(w2, a, b))
+        own = (self.Gamma > 0.0) | (ph != 1.0) | has_link
+        if self.n_faces:
+            own[self.f_cell] = True
+        if self.n_rfaces:
+            own[self.r_cell] = True
+        self.is4w = on & own
+        k = np.flatnonzero(self.is4w)
+        den = ph[k] + self.Gamma[k] + self.s_half[k]
+        self.c_now = np.array(self.c_now, dtype=np.float64, copy=True)
+        self.c_now[k] = (2.0 * ph[k] - 7.5 * self.lam2) / den
+        return on & ~own
+
+    @property
+    def i4(self):
+        """Air indices of the order-4 cells."""
+        if self._i4 is None and self.is4 is not None:
+            self._i4 = np.nonzero(self.is4)[0]
+        return self._i4
+
+    @i4.setter
+    def i4(self, v):
+        self._i4 = v
+
+    @property
+    def i2(self):
+        """Air indices of the order-2 cells."""
+        if self._i2 is None and self.is4 is not None:
+            m = self.is4 | self.is4w if getattr(self, "n_w4", 0) else self.is4
+            self._i2 = np.nonzero(~m)[0]
+        return self._i2
+
+    @i2.setter
+    def i2(self, v):
+        self._i2 = v
 
     # -- trilinear sampling ---------------------------------------------
     def taps(self, pos):
@@ -1182,6 +1369,12 @@ def run_grid_python(grid: FdtdGrid, pulse: np.ndarray, src_taps, rec_taps,
     nb_2 = nb[i2]
     nb_4 = nb[i4]
     nb2_4 = nb2[i4]
+    # 4th-order cells with their own coefficients (wall closure): c_now holds the centre term
+    iw = getattr(grid, "i4w", None)
+    nw = 0 if iw is None else len(iw)
+    if nw:
+        nb_w, nb2_w = nb[iw], nb2[iw]
+        cnw, cow, cbw = c_now[iw], c_old[iw], c_nb[iw]
     nl = getattr(grid, "n_links", 0)
     if nl:
         l_cell, l_nb, l_k = grid.l_cell, grid.l_nb, grid.l_k
@@ -1214,6 +1407,13 @@ def run_grid_python(grid: FdtdGrid, pulse: np.ndarray, src_taps, rec_taps,
                    + p1[nb2_4[:, 3]] + p1[nb2_4[:, 4]] + p1[nb2_4[:, 5]])
             p2[i4] = (grid.c4_c * p1[i4] + grid.c4_nb * s4
                       + grid.c4_nb2 * s4b - p0[i4])
+        if nw:
+            sa = (p1[nb_w[:, 0]] + p1[nb_w[:, 1]] + p1[nb_w[:, 2]]
+                  + p1[nb_w[:, 3]] + p1[nb_w[:, 4]] + p1[nb_w[:, 5]])
+            sb = (p1[nb2_w[:, 0]] + p1[nb2_w[:, 1]] + p1[nb2_w[:, 2]]
+                  + p1[nb2_w[:, 3]] + p1[nb2_w[:, 4]] + p1[nb2_w[:, 5]])
+            p2[iw] = (cnw * p1[iw] + cbw * (_C4_NB * sa + _C4_NB2 * sb)
+                      + cow * p0[iw])
         s2 = (p1[nb_2[:, 0]] + p1[nb_2[:, 1]] + p1[nb_2[:, 2]]
               + p1[nb_2[:, 3]] + p1[nb_2[:, 4]] + p1[nb_2[:, 5]])
         p2[i2] = cn2 * p1[i2] + cb2 * s2 + co2 * p0[i2]
@@ -1421,7 +1621,8 @@ def _slim_kept_grid(grid):
     grid.phi_cut = (cut, ph[cut])          # the cut cells' volumes, for source_taps
     for k in ("nb", "nb2", "K", "Gamma", "s_half", "phi", "c_center", "c_old", "c_now", "c_nb",
               "c_drv", "f_cell", "f_A", "f_l", "f_e", "f_g", "f_Asum", "r_cell", "r_A", "r_c1",
-              "r_c2", "r_E", "r_G", "l_cell", "l_nb", "l_k", "l_ptr", "l_rows", "is4", "i4",
+              "r_c2", "r_E", "r_G", "l_cell", "l_nb", "l_k", "l_ptr", "l_rows", "is4", "is4w",
+              "i4w", "i4",
               "i2", "pml_axes", "cells"):
         if hasattr(grid, k):
             setattr(grid, k, None)
@@ -1530,6 +1731,26 @@ def _multi_device_args(lib, grid, devs, n_links):
     return fnm, head
 
 
+def order_mask(grid):
+    """Order class of every cell as the native kernels read it (uint8): 0 = order 2,
+    1 = order 4, 2 = order 4 with the cell's own coefficients (wall closure)."""
+    m = np.ascontiguousarray(grid.is4, dtype=bool).view(np.uint8)      # its bytes, 0 / 1
+    if int(getattr(grid, "n_w4", 0)):
+        m = m.copy()
+        m[grid.i4w] = 2
+    return m
+
+
+def wall4_supported(version: str) -> bool:
+    """True if a library (aur_version string) runs the mask value 2 of the wall closure."""
+    try:
+        name, num = version.rsplit(" ", 1)
+        v = tuple(int(x) for x in num.split(".")[:2])
+    except ValueError:
+        return False
+    return v >= ((2, 9) if "cuda" in name else (2, 8))
+
+
 def run_grid_native(grid: FdtdGrid, pulse: np.ndarray, src_taps, rec_taps,
                     n_steps: int, lib, n_threads: int = 0) -> np.ndarray:
     """Same computation as run_grid_python through the native library
@@ -1553,6 +1774,13 @@ def run_grid_native(grid: FdtdGrid, pulse: np.ndarray, src_taps, rec_taps,
               "native/build.sh and native/build_cuda.sh." % vs)
         return run_grid_python(grid, pulse, src_taps, rec_taps,
                                n_steps).astype(np.float32)
+    if int(getattr(grid, "n_w4", 0)) and not wall4_supported(vs):
+        # an older lib reads the mask value 2 as constant order 4: a wrong field, silently
+        print("[Auralis] WARNING: native lib '%s' predates the 4th-order wall closure "
+              "(auralis-native 2.8 / auralis-cuda 2.9); python fallback (slow). Rebuild with "
+              "native/build.sh and native/build_cuda.sh." % vs)
+        return run_grid_python(grid, pulse, src_taps, rec_taps,
+                               n_steps).astype(np.float32)
     _ENGINE_USED[0] = _lib_tag(lib)   # after the ABI guard: this lib
                                       # is the one that will compute
     hit = _KEEP["sessions"].get(id(grid)) if _KEEP["depth"] > 0 else None
@@ -1563,10 +1791,11 @@ def run_grid_native(grid: FdtdGrid, pulse: np.ndarray, src_taps, rec_taps,
                            "copy left: no replay on another engine inside the series")
     fn = _bind_fdtd(lib)
     ghost = grid.n_air
+    from . import gridnative
     nb = np.ascontiguousarray(grid.nb, dtype=np.int32)
-    cn = np.ascontiguousarray(grid.c_now, dtype=np.float32)
-    co = np.ascontiguousarray(grid.c_old, dtype=np.float32)
-    cb = np.ascontiguousarray(grid.c_nb, dtype=np.float32)
+    cn = gridnative.to_f32(grid.c_now)          # float32 casts on all threads
+    co = gridnative.to_f32(grid.c_old)
+    cb = gridnative.to_f32(grid.c_nb)
     pu = np.ascontiguousarray(pulse, dtype=np.float32)
     si = np.ascontiguousarray(src_taps[0], dtype=np.int32)
     sw = np.ascontiguousarray(src_taps[1], dtype=np.float32)
@@ -1628,11 +1857,11 @@ def run_grid_native(grid: FdtdGrid, pulse: np.ndarray, src_taps, rec_taps,
         else:
             link_args = []
         nb2 = np.ascontiguousarray(grid.nb2, dtype=np.int32)
-        m4 = np.ascontiguousarray(grid.is4.astype(np.uint8))
+        m4 = order_mask(grid)
         cdrv = getattr(grid, "c_drv", None)
         if cdrv is None:
             cdrv = np.zeros(grid.n_air, dtype=np.float32)
-        cdrv = np.ascontiguousarray(cdrv, dtype=np.float32)
+        cdrv = gridnative.to_f32(cdrv)
         if nf:
             fce = np.ascontiguousarray(grid.f_cell, dtype=np.int32)
             fe = np.ascontiguousarray(grid.f_e, dtype=np.float32)
@@ -2108,6 +2337,7 @@ class FdtdInfo:
     vol_gain_pct: float = 0.0  # donated volume / discrete air volume
     area_stair_pct: float = 0.0  # staircase area inflation vs exact
     missing: tuple = ()        # receivers outside the air (missing_rcv_ok): zero IRs
+    rcv_omni: tuple = ()       # receivers of rcv_patterns left omni (dipole probe not in air)
 
 
 def wave_dx(f_cross: float, speed_of_sound: float, ppw: float = 9.0) -> float:
@@ -2162,10 +2392,68 @@ def grid_alignment_angle(scene, step_deg: float = 0.25, min_gain: float = 0.05):
     return float(ths[k]), float(gain)
 
 
-def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
+def wave_on_gpu(engine: str) -> bool:
+    """Whether a wave run with this engine setting will compute on the GPU."""
+    if engine not in ("auto", "gpu"):
+        return False
+    from . import native as _nat
+    try:
+        return bool(_nat.gpu_available() and _nat.find_gpu_library())
+    except Exception:
+        return False
+
+
+def check_wave_memory(vox, is_open, pml_n, engine, order, aniso, f_cross, c, duration, n_rec,
+                      conformal=True):
+    """Refuse (memory.WaveMemoryError) a wave run that the GPU(s) or the host cannot hold.
+    The model is memory.wave_bytes; the budget is the free memory now, less the fit error."""
+    from . import memory as _mem
+    key = (tuple(vox.shape), tuple(np.round(vox.origin, 9)), float(vox.dx), int(order))
+    kept = _KEEP["depth"] > 0
+    if kept and key in _KEEP.setdefault("mem_ok", set()):
+        return                       # this series already holds the grid on the device
+    counts = _mem.voxel_counts(vox.air, is_open, pml_n)
+    lam = _LAMBDA4 if int(order) == 4 else _LAMBDA
+    n_steps = int(np.ceil(duration * c / (lam * float(vox.dx)))) + 8
+    on_gpu = wave_on_gpu(engine)
+    devs = _fdtd_devices()
+    n_dev = len(devs) if devs else 1
+    slab = counts["n_air"] + 1 > np.iinfo(np.int32).max
+    if not slab and devs:
+        n_dev = len(set(devs))
+    need = _mem.wave_bytes(counts, order=order, aniso=aniso,
+                           dense_empty=bool(is_open) and _dense_empty_lib(engine) is not None,
+                           kept=kept,
+                           n_dev=n_dev, n_steps=n_steps, n_rec=n_rec, on_gpu=on_gpu,
+                           conformal=conformal)
+    bud = _mem.budget(on_gpu, devs)
+    if on_gpu and bud["gpu"] is None:
+        _mem.warn_once("[Auralis] WARNING: free GPU memory unknown (nvidia-smi did not "
+                       "answer): the wave grid is held to %d cells. Set "
+                       "BakeConfig.fdtd_max_cells (app: AURALIS_FDTD_MAX_CELLS) to choose "
+                       "the limit." % _mem.LEGACY_MAX_CELLS)
+        if counts["n_cells"] > _mem.LEGACY_MAX_CELLS:
+            raise _mem.WaveMemoryError(
+                "FDTD grid too large (%d cells > %d, free GPU memory unknown): lower the "
+                "crossover frequency" % (counts["n_cells"], _mem.LEGACY_MAX_CELLS), need)
+    why = _mem.fits(need, bud, on_gpu)
+    if why:
+        fc_fit = _mem.largest_fitting_fc(f_cross, need, bud, on_gpu)
+        msg = ("FDTD grid too large for this machine: %d cells (%d of air) at %.0f Hz %s. "
+               % (counts["n_cells"], counts["n_air"], f_cross, why)
+               + ("A crossover of about %.0f Hz fits. " % fc_fit if fc_fit >= 30.0 else "")
+               + "BakeConfig.fdtd_max_cells (app: AURALIS_FDTD_MAX_CELLS) overrides this "
+                 "check.")
+        print("[Auralis] WAVE RUN REFUSED: " + msg)
+        raise _mem.WaveMemoryError(msg, need, fc_fit)
+    if kept:
+        _KEEP["mem_ok"].add(key)
+
+
+def _run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                  f_cross: float, speed_of_sound: float,
                  ppw: float = 9.0, engine: str = "auto",
-                 max_cells: int = 3_500_000,
+                 max_cells: int = 0,
                  boundary_filters: bool = True,
                  open_boundary: str = "auto",
                  sponge_cells: int = 0, order: int = 4,
@@ -2180,14 +2468,17 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                  domain_points=None,
                  subcell_openings=None,
                  src_surface=None,
-                 domain_box=None) -> Tuple[np.ndarray, FdtdInfo]:
+                 domain_box=None,
+                 rcv_patterns=None,
+                 wall_order4: bool = False) -> Tuple[np.ndarray, FdtdInfo]:
     """Low-band IR (1/d convention) at fs, length round(duration * fs), and an FdtdInfo.
 
     rcv_pos: one position gives (n,), a list gives (n, n_rcv).
     transfer_freqs (Hz): return the calibrated complex transfer function (n_freqs, n_rcv) at
     the nearest FFT bins instead, with info.transfer_freqs the bins used.
     conformal_aniso: also widen the faces parallel to the walls by the donated volume, which
-    makes the modes exact. AURALIS_FDTD_CONFORMAL_ANISO=1 turns it on too.
+    makes the modes exact. AURALIS_FDTD_CONFORMAL_ANISO=1 turns it on too. A domain box turns it
+    on, unless AURALIS_FDTD_CONFORMAL_ANISO=0.
     src_axis, src_first_order: pattern a(f) + (1 - a(f)) cos(theta) about src_axis, from a
     second run with a grid dipole. Ignored with transfer_freqs.
     subsonic_hz: corner of the causal high-pass of closed-domain IRs (None: env, 16 Hz).
@@ -2201,8 +2492,21 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
     src_pos then only anchors the air. Closed domains only, omni.
     domain_box: (lo, hi) corners of the wave domain. The geometry is cut there and goes on
     through the absorbing layer: a ground larger than the box acts as an infinite one, with
-    no edge to diffract. The source and the receivers must be inside."""
+    no edge to diffract. The source and the receivers must be inside.
+    rcv_patterns: one entry per receiver, None or (axis, per-band a). By reciprocity, the
+    column of such a receiver is what a source there with the pattern a + (1 - a) cos(theta)
+    about axis gives at src_pos: its pressure, plus the difference of two more probes at
+    +- dx along the axis for the grid dipole, combined per frequency as the two runs of
+    src_axis / src_first_order are. The extra probes do not move the domain box. One whose
+    cell is not air leaves that receiver omni, with a warning (info.rcv_omni).
+    wall_order4: 4th-order stencil up to the walls (FdtdGrid), order 4 only;
+    AURALIS_FDTD_WALL_ORDER4=1 turns it on too."""
     t0 = time.time()
+    if rcv_patterns is not None and (src_axis is not None or src_surface is not None
+                                     or transfer_freqs is not None):
+        raise ValueError("rcv_patterns: a point source without its own pattern, IRs only")
+    wall_order4 = (bool(wall_order4) or os.environ.get("AURALIS_FDTD_WALL_ORDER4", "0")
+                   == "1") and int(order) == 4
     if domain_box is not None:
         lo_b, hi_b = (np.asarray(v, dtype=np.float64) for v in domain_box)
         pts_b = np.vstack([np.asarray(src_pos, np.float64)[None]]
@@ -2234,6 +2538,10 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                 src_axis = Rz @ np.asarray(src_axis, dtype=np.float64)
             if domain_points is not None:
                 domain_points = [Rz @ np.asarray(q, dtype=np.float64) for q in domain_points]
+            if rcv_patterns is not None:
+                rcv_patterns = [None if pt is None else
+                                (Rz @ np.asarray(pt[0], dtype=np.float64), pt[1])
+                                for pt in rcv_patterns]
             print("[Auralis] FDTD grid turned by %.2f deg about the vertical, along the "
                   "scene: horizontal box %.0f %% smaller" % (np.degrees(th), 100.0 * gain))
     f_max = 1.5 * float(f_cross)
@@ -2244,6 +2552,24 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
     dom_pts = ([src_pos] + [r for r in rcvs] if domain_points is None
                else [src_pos] + [np.asarray(q, dtype=np.float64) for q in domain_points])
     single = np.asarray(rcv_pos, dtype=np.float64).ndim == 1
+    n_main, rcv_dip = len(rcvs), []
+    if rcv_patterns is not None:
+        # receivers with a first-order pattern: two more probes each, at +- h/2 along the
+        # axis (h = 2 dx, the grid dipole of a directional source), after the main ones
+        if len(rcv_patterns) != n_main:
+            raise ValueError("rcv_patterns: one entry per receiver")
+        h_rd = 2.0 * dx
+        extra = []
+        for j, pt in enumerate(rcv_patterns):
+            if pt is None:
+                continue
+            u = np.asarray(pt[0], dtype=np.float64)
+            u = u / np.linalg.norm(u)
+            k = n_main + len(extra)
+            rcv_dip.append((j, k, k + 1, u, np.asarray(pt[1], dtype=np.float64)))
+            extra += [rcvs[j] + 0.5 * h_rd * u, rcvs[j] - 0.5 * h_rd * u]
+        if extra:
+            rcvs = np.vstack([rcvs, np.asarray(extra)])
     vox = voxelize(scene, dx, src_pos,
                    include_points=dom_pts, box=domain_box)
     a = vox.air                          # air on a face of the box: open domain
@@ -2271,10 +2597,20 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                                 n_cells=sponge_cells)
         g_border = 1.0
     n_cells = int(np.prod(vox.shape))
-    if n_cells > max_cells:
-        raise ValueError("FDTD grid too large (%d cells > %d): "
-                         "lower the crossover frequency"
-                         % (n_cells, max_cells))
+    if max_cells and int(max_cells) > 0:
+        if n_cells > max_cells:
+            raise ValueError("FDTD grid too large (%d cells > %d): "
+                             "lower the crossover frequency"
+                             % (n_cells, max_cells))
+    else:
+        aniso_early = (bool(conformal_aniso)
+                       or os.environ.get("AURALIS_FDTD_CONFORMAL_ANISO") == "1"
+                       or (domain_box is not None
+                           and os.environ.get("AURALIS_FDTD_CONFORMAL_ANISO") != "0"))
+        check_wave_memory(vox, is_open, pml_cells if absorber == "cpml" else 0, engine, order,
+                          aniso_early, f_cross, speed_of_sound, duration, len(rcvs),
+                          conformal=bool(conformal)
+                          and os.environ.get("AURALIS_FDTD_CONFORMAL", "1") != "0")
     # ---- sub-cell openings (gaps narrower than the voxel rule) ---------
     sub_links = None
     if subcell_openings is None:
@@ -2308,20 +2644,20 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
         "AURALIS_FDTD_CONFORMAL", "1") != "0"
     vol_gain_pct = 0.0
     area_stair_pct = 0.0
-    aniso = bool(conformal_aniso) or os.environ.get(
-        "AURALIS_FDTD_CONFORMAL_ANISO", "0") == "1"
-    if domain_box is not None and conf_on and not aniso:
-        # the default correction spreads volume over several layers, which then enter the
-        # CPML tables where a ground runs into the layer: a fast instability (the cut layer of
-        # the anisotropic one stays out of them)
-        print("[Auralis] domain box: the geometry runs into the absorbing layer, where the "
-              "default conformal correction is unstable: the anisotropic one is used")
+    aniso_env = os.environ.get("AURALIS_FDTD_CONFORMAL_ANISO")
+    aniso = bool(conformal_aniso) or aniso_env == "1"
+    if domain_box is not None and conf_on and not aniso and aniso_env != "0":
+        # A domain box is an outdoor scene. The default correction is stable there, but it slows
+        # the waves that graze the ground and moves the ground dip by several dB (5 m over a
+        # class D ground: up to 10 dB off, the anisotropic one 0.2 dB).
+        print("[Auralis] domain box: the anisotropic conformal correction is used (the default "
+              "one slows the waves that graze the ground and moves the ground dip)")
         aniso = True
         conformal_aniso = True
     # a scene beyond the int32 indices of one grid is built slab by slab (slabs.py); the
     # conformal corrections are then computed on each slab's sub box
     slab_mode = (os.environ.get("AURALIS_FDTD_SLABS", "0") == "1"
-                 or int(vox.air.sum()) + 1 > np.iinfo(np.int32).max)
+                 or int(np.count_nonzero(vox.air)) + 1 > np.iinfo(np.int32).max)
     if slab_mode and (sub_links is not None or sigma is not None):
         raise ValueError("slab-built wave grid: no sub-cell openings and no sponge layer "
                          "(CPML only)")
@@ -2522,17 +2858,19 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                         vox.shape, _air_key(vox.air), bool(conf_on), bool(conformal_aniso),
                         int(order), repr(pml_cfg), None if sigma is None else int(sponge_cells),
                         float(g_border), float(speed_of_sound), gi.tobytes(), fA.tobytes(),
-                        fL.tobytes(), repr(filt_res))
+                        fL.tobytes(), repr(filt_res), wall_order4)
         if slab_mode:
             grid = _slab_grid(scene, vox, lambda sub, psub, cf: FdtdGrid(
                 sub, gi, speed_of_sound, filt_mat=(gi, fA, fL), sigma=None,
-                gamma_border=g_border, order=order, pml=psub, filt_res=filt_res, **cf),
+                gamma_border=g_border, order=order, pml=psub, filt_res=filt_res,
+                wall_order4=wall_order4, **cf),
                 engine, pml_cfg, order, conf_on, aniso, src_pos, rcvs, src_axis, dx)
         else:
             grid = _kept_grid(grid_key, lambda: FdtdGrid(
                 vox, gi, speed_of_sound, filt_mat=(gi, fA, fL), sigma=sigma,
                 gamma_border=g_border, order=order, pml=pml_cfg, phi=phi, face_area_w=face_w,
-                filt_res=filt_res, excess_axis=excess_axis, extra_links=sub_links))
+                filt_res=filt_res, excess_axis=excess_axis, extra_links=sub_links,
+                wall_order4=wall_order4))
     else:
         alpha_low = scene.absorption[:, :2].mean(axis=1)
         grid_key = None
@@ -2540,17 +2878,21 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
             grid_key = ("plain", _geometry_key(scene), float(dx), tuple(np.round(vox.origin, 12)),
                         vox.shape, _air_key(vox.air), bool(conf_on), int(order), repr(pml_cfg),
                         None if sigma is None else int(sponge_cells), float(g_border),
-                        float(speed_of_sound), np.asarray(alpha_low).tobytes())
+                        float(speed_of_sound), np.asarray(alpha_low).tobytes(), wall_order4)
         if slab_mode:
             grid = _slab_grid(scene, vox, lambda sub, psub, cf: FdtdGrid(
                 sub, gamma_from_alpha(alpha_low), speed_of_sound, sigma=None,
-                gamma_border=g_border, order=order, pml=psub, **cf),
+                gamma_border=g_border, order=order, pml=psub, wall_order4=wall_order4, **cf),
                 engine, pml_cfg, order, conf_on, aniso, src_pos, rcvs, src_axis, dx)
         else:
             grid = _kept_grid(grid_key, lambda: FdtdGrid(
                 vox, gamma_from_alpha(alpha_low), speed_of_sound, sigma=sigma,
                 gamma_border=g_border, order=order, pml=pml_cfg, phi=phi, face_area_w=face_w,
-                excess_axis=excess_axis, extra_links=sub_links))
+                excess_axis=excess_axis, extra_links=sub_links, wall_order4=wall_order4))
+    if wall_order4 and not slab_mode:
+        print("[Auralis] 4th-order wall closure: %d cells at order 4 (%d with their own "
+              "coefficients), %d at order 2 (absorbing layers, their collar, sponge)"
+              % (len(grid.i4) + grid.n_w4, grid.n_w4, len(grid.i2)))
     del phi, face_w, excess_axis, sub_links   # folded into the grid: free them before the run
     n_steps = int(np.ceil(duration / grid.dt)) + 8
     pulse = source_pulse(grid.dt, f_max / 3.2, n_steps)
@@ -2579,14 +2921,31 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
     missing = []
     if missing_rcv_ok:
         rts = []
-        for k, r in enumerate(rcvs):
+        for k, r in enumerate(rcvs[:n_main]):
             try:
                 rts.append(grid.taps(r))
             except ValueError:
                 missing.append(k)
                 rts.append(st)            # recorded anywhere, zeroed at the end
     else:
-        rts = [grid.taps(r) for r in rcvs]
+        rts = [grid.taps(r) for r in rcvs[:n_main]]
+    rcv_omni = []
+    for j, kp, km, _u, _a in rcv_dip:
+        try:
+            if j in missing:
+                raise ValueError("receiver outside the air")
+            t_p, t_m = grid.taps(rcvs[kp]), grid.taps(rcvs[km])
+        except ValueError:
+            # read at the receiver itself (harmless in every pass), the column stays omni
+            rcv_omni.append(j)
+            rcvs[kp] = rcvs[km] = rcvs[j]
+            t_p = t_m = rts[j]
+        rts += [t_p, t_m]
+    if rcv_omni:
+        print("[Auralis] WARNING: %d of %d directional receiver(s) too close to a surface "
+              "(dipole probes outside the air): OMNI below the crossover there."
+              % (len(rcv_omni), len(rcv_dip)), flush=True)
+    rcv_dip = [d for d in rcv_dip if d[0] not in rcv_omni]
     st_d, h_dip = None, 2.0 * dx
     if src_axis is not None and src_first_order is not None and transfer_freqs is None:
         try:
@@ -2627,6 +2986,7 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
     _ENGINE_USED[0] = None
     p = runner(grid, pulse, st, rts, n_steps)          # (n_steps, n_rcv)
     p_d = None if st_d is None else runner(grid, pulse, st_d, rts, n_steps)
+    dip_of = {j: (kp, km, u, a) for j, kp, km, u, a in rcv_dip}
     if slab_mode:
         grid.close()                     # free the devices for the empty-box pass
     # only its scalars are used from here on: drop the arrays before the
@@ -2707,8 +3067,8 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                 p0_d = run0(gempty, pulse, _dipole_taps(gempty, src_pos, src_axis, h_dip),
                             rt0s, n_steps)
         f = np.fft.rfftfreq(n_fft, grid.dt)
-        h = np.empty((n_fft, p.shape[1]))
-        for r in range(p.shape[1]):
+        h = np.empty((n_fft, n_main))
+        for r in range(n_main):
             d1 = float(np.linalg.norm(rcvs[r]
                                       - np.asarray(src_pos, float)))
             direct = (np.exp(-2j * np.pi * f
@@ -2721,20 +3081,33 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                 cos_r = float(np.dot(rcvs[r] - np.asarray(src_pos, float), u)) / max(d1, 1e-9)
                 P = (wa * P + wb * dinv * np.fft.rfft(p_d[:, r] - p0_d[:, r], n_fft) * C
                      + direct * (wa + wb * cos_r))
+            elif r in dip_of:
+                # the reciprocal of the branch above: the source sits at this receiver
+                kp, km, u, a_r = dip_of[r]
+                wa, wb, dinv = _first_order_filters(f, a_r, 2.0 * dx, speed_of_sound)
+                cos_r = float(np.dot(np.asarray(src_pos, float) - rcvs[r], u)) / max(d1, 1e-9)
+                dip = (p[:, kp] - p[:, km]) - (p0[:, kp] - p0[:, km])
+                P = (wa * P + wb * dinv * np.fft.rfft(dip, n_fft) * C
+                     + direct * (wa + wb * cos_r))
             else:
                 P = P + direct
             h[:, r] = np.fft.irfft(P * subsonic, n_fft)
     elif transfer_freqs is not None:
         h = None
     else:
-        h = np.empty((n_fft, p.shape[1]))
+        h = np.empty((n_fft, n_main))
         if p_d is not None:
             wa, wb, dinv = _first_order_filters(np.fft.rfftfreq(n_fft, grid.dt),
                                                 src_first_order, h_dip, speed_of_sound)
-        for r in range(p.shape[1]):
+        for r in range(n_main):
             P = np.fft.rfft(p[:, r], n_fft)
             if p_d is not None:
                 P = wa * P + wb * dinv * np.fft.rfft(p_d[:, r], n_fft)
+            elif r in dip_of:
+                kp, km, _u, a_r = dip_of[r]
+                wa_r, wb_r, dinv_r = _first_order_filters(np.fft.rfftfreq(n_fft, grid.dt),
+                                                          a_r, 2.0 * dx, speed_of_sound)
+                P = wa_r * P + wb_r * dinv_r * np.fft.rfft(p[:, kp] - p[:, km], n_fft)
             h[:, r] = np.fft.irfft(P * C * subsonic, n_fft)
     if transfer_freqs is not None:
         fb = np.fft.rfftfreq(n_fft, grid.dt)
@@ -2778,8 +3151,24 @@ def run_low_band(scene, src_pos, rcv_pos, fs: int, duration: float,
                     engine=eng_used, air_span=span, is_open=is_open,
                     order=grid.order, absorber=absorber,
                     conformal=conf_on, vol_gain_pct=vol_gain_pct,
-                    area_stair_pct=area_stair_pct, missing=tuple(missing))
+                    area_stair_pct=area_stair_pct, missing=tuple(missing),
+                    rcv_omni=tuple(rcv_omni))
     return ir, info
+
+
+def run_low_band(*args, **kwargs):
+    """The wave band (see _run_low_band, same arguments). With wall_order4 (a keyword argument,
+    or AURALIS_FDTD_WALL_ORDER4=1, order 4 only) the wall filters are fitted against the
+    discrete reflection of that closure."""
+    from .reflection import wall_closure
+    w4 = ((bool(kwargs.get("wall_order4", False))
+           or os.environ.get("AURALIS_FDTD_WALL_ORDER4", "0") == "1")
+          and int(kwargs.get("order", 4)) == 4)
+    with wall_closure("order4" if w4 else "order2"):
+        return _run_low_band(*args, **kwargs)
+
+
+run_low_band.__doc__ = (run_low_band.__doc__ or "") + "\n\n" + (_run_low_band.__doc__ or "")
 
 
 def auto_crossover(volume_m3: float, duration_s: float,

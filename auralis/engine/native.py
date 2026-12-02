@@ -205,6 +205,15 @@ def _fp(a: np.ndarray) -> _c_float_p:
     return a.ctypes.data_as(_c_float_p)
 
 
+# return codes of the CUDA library's tracer (its fixed-point sums need bounded inputs)
+_TRACE_ERRORS = {
+    4: "directivity table or receiver radius not finite",
+    5: "max_bounces beyond the GPU tracer's limit",
+    30: "deposits refused by the GPU tracer: not finite, or beyond the bound its inputs allow "
+        "(absorption + transmission < 0, scattering outside [0, 1] or negative air absorption?)",
+}
+
+
 class NativeEngine:
     """Owns a native scene handle; exposes trace / permeation / raycast."""
 
@@ -308,7 +317,8 @@ class NativeEngine:
                                       ctypes.byref(r), _fp(hist), _fp(dirs),
                                       stats.ctypes.data_as(_c_double_p))
         if ret != 0:
-            raise RuntimeError("aur_trace ret=%d" % ret)
+            why = _TRACE_ERRORS.get(int(ret))
+            raise RuntimeError("aur_trace ret=%d%s" % (ret, ": " + why if why else ""))
         return (hist.reshape(N_BANDS, n_bins).astype(np.float64),
                 dirs.reshape(n_bins, 3).astype(np.float64),
                 {"rays": stats[0], "mean_bounces": stats[1],

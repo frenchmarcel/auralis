@@ -8,11 +8,12 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 add_library(auralis SHARED src/aur_native.cpp src/aur_grid.cpp)
-# the grid builder must reproduce the Python reference bit for bit: no FMA contraction
+# the grid builder must reproduce the Python reference and the CPU solver the CUDA emulation, bit
+# for bit: no FMA contraction (aarch64 compilers contract a*b+c by default)
 if(MSVC)
-  set_source_files_properties(src/aur_grid.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")
+  set_source_files_properties(src/aur_grid.cpp src/aur_native.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")
 else()
-  set_source_files_properties(src/aur_grid.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(src/aur_grid.cpp src/aur_native.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 if(MSVC)

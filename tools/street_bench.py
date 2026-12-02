@@ -1,6 +1,8 @@
 """Wave band of a synthetic street (buildings, side streets, cars): grid size, preparation and
 GPU time, GPU and host memory. python tools/street_bench.py --fc 250 [--length 200 ...]"""
 import argparse
+import hashlib
+import json
 import os
 import resource
 import subprocess
@@ -50,6 +52,24 @@ def street_scene(length=200.0, width=15.0, depth=12.0, h_range=(15.0, 21.0), car
     return sc, R
 
 
+def grid_digest(g):
+    """{attribute: dtype, shape and SHA-256} of the arrays of a wave grid (FdtdGrid)."""
+    def h(v):
+        if isinstance(v, np.ndarray):
+            return "%s%s:%s" % (v.dtype, v.shape,
+                                hashlib.sha256(np.ascontiguousarray(v).tobytes()).hexdigest())
+        if isinstance(v, dict):
+            return {k: h(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [h(x) for x in v]
+        if isinstance(v, (int, float, bool, str, type(None), np.generic)):
+            return repr(v)
+        return type(v).__name__
+    # the order-4 index lists are derived from is4 (computed on first use)
+    skip = ("vox", "i4", "i2", "_i4", "_i2")
+    return {k: h(v) for k, v in sorted(vars(g).items()) if k not in skip}
+
+
 class GpuMem(threading.Thread):
     """Peak memory.used (MiB) of the physical GPUs listed, polled twice a second."""
     def __init__(self, gpus):
@@ -86,7 +106,30 @@ def main():
     ap.add_argument("--max-cells", type=float, default=2 ** 31 - 2,
                     help="grid size limit (cells); above 2^31 air cells the grid is built slab "
                          "by slab on AURALIS_FDTD_GPUS")
+    ap.add_argument("--prep-only", action="store_true",
+                    help="stop once the wave grid is built (and, slab by slab, uploaded): the "
+                         "preparation alone, no solver")
+    ap.add_argument("--grid-hash", default="",
+                    help="write a SHA-256 of every array of every wave grid built to this JSON, "
+                         "to compare two versions of the code bit for bit")
     args = ap.parse_args()
+    hashes, hash_time = [], [0.0]
+    if args.grid_hash:
+        grid_init = F.FdtdGrid.__init__
+
+        def hashed_init(self, *a, **k):
+            grid_init(self, *a, **k)
+            t = time.time()
+            hashes.append(grid_digest(self))
+            hash_time[0] += time.time() - t
+        F.FdtdGrid.__init__ = hashed_init
+
+    class PrepDone(Exception):
+        pass
+    if args.prep_only:
+        def stop(engine, grid=None):
+            raise PrepDone()
+        F._pick_fdtd_backend = stop
     if not (args.conformal or args.aniso):
         os.environ["AURALIS_FDTD_CONFORMAL"] = "0"
     sc, R = street_scene(args.length, args.width, rot_deg=args.rot)
@@ -118,10 +161,25 @@ def main():
     mon = GpuMem(gpus)
     mon.start()
     t0 = time.time()
-    ir, info = F.run_low_band(sc, src, rcv, fs=args.fs, duration=args.duration,
-                              f_cross=args.fc, speed_of_sound=343.0,
-                              max_cells=int(args.max_cells),
-                              conformal_aniso=args.aniso)
+    try:
+        ir, info = F.run_low_band(sc, src, rcv, fs=args.fs, duration=args.duration,
+                                  f_cross=args.fc, speed_of_sound=343.0,
+                                  max_cells=int(args.max_cells),
+                                  conformal_aniso=args.aniso)
+    except PrepDone:
+        mon.stop = True
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
+        print("street %.0f x %.0f m at %.0f deg, fc %.0f Hz: wave grid prepared in %.1f s; host "
+              "peak %.1f GB" % (args.length, args.width, args.rot, args.fc,
+                                time.time() - t0 - hash_time[0], rss))
+        if args.grid_hash:
+            print("%d grids hashed in %.1f s (not counted above)" % (len(hashes), hash_time[0]))
+            with open(args.grid_hash, "w") as fh:
+                json.dump(hashes, fh, indent=0)
+        return
+    if args.grid_hash:
+        with open(args.grid_hash, "w") as fh:
+            json.dump(hashes, fh, indent=0)
     if args.save:
         np.save(args.save, np.asarray(ir))
     total = time.time() - t0

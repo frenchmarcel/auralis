@@ -22,7 +22,8 @@ FS = 48000
 def _dawson(x):
     """Dawson's integral by the trapezoidal rule (reference for w on the real axis)."""
     t = np.linspace(0.0, x, 200001)
-    return math.exp(-x * x) * np.trapz(np.exp(t * t), t)
+    trapz = getattr(np, "trapezoid", None) or np.trapz      # numpy 2 renamed it
+    return math.exp(-x * x) * trapz(np.exp(t * t), t)
 
 
 def test_faddeeva_matches_closed_forms_on_both_axes():
@@ -229,13 +230,109 @@ def test_roughness_coherence_follows_nord2000():
     assert np.all(np.diff(fr) <= 1e-12) and fr[0] > 0.99 and fr[-1] < 1e-6
 
 
-def test_variable_porosity_matches_its_usual_numerical_form():
+def test_variable_porosity_follows_the_published_formula():
+    """Attenborough, Bashir and Taherzadeh (JASA 129, 2011), Eq. 10, for exp(-i w t):
+    Z = (1 + i) sqrt(sigma_e / (pi gamma rho0 f)) + i c0 alpha_e / (8 pi gamma f), that is
+    0.436 and 9.74. The engine works in exp(+j w t): the conjugate."""
     f = np.geomspace(50.0, 5000.0, 20)
+    g, rho0, c0 = poromat.GAM, poromat.RHO0, poromat.C0
+    for sigma_e, alpha_e in ((75.3e3, 46.8), (1720e3, -490.4)):     # Table II, sites 1 and 25
+        paper = ((1 + 1j) * np.sqrt(sigma_e / (np.pi * g * rho0 * f))
+                 + 1j * c0 * alpha_e / (8 * np.pi * g * f))
+        assert np.allclose(poromat.variable_porosity(f, sigma_e, alpha_e), np.conj(paper),
+                           rtol=1e-12, atol=0.0)
     z = poromat.variable_porosity(f, 200e3, 10.0)
-    usual = 0.436 * (1 - 1j) * np.sqrt(200e3 / f) - 19.48j * 10.0 / f
+    usual = 0.436 * (1 - 1j) * np.sqrt(200e3 / f) - 9.74j * 10.0 / f
     assert np.abs(z / usual - 1.0).max() < 0.01
     spec = ground.ground_spec("D", alpha_e=10.0)
     assert np.all(poromat.surface_impedance(spec, f).real > 0.0)
+
+
+def test_variable_porosity_reproduces_the_1985_worked_point():
+    """Attenborough (J. Sound Vib. 99, 1985), Eq. 31 (0.218 and 9.74) gives sigma_e = 59069 and
+    alpha_e = 83 1/m from Z = 2.2 + 3.6i at 580 Hz. Its sigma_e is four times the later one."""
+    z = poromat.variable_porosity(580.0, 59069.0 / 4.0, 83.0)
+    assert abs(z - (2.2 - 3.6j)) < 0.05
+
+
+def test_ground_presets_hold_the_published_values_and_build():
+    p = ground.GROUND_PRESETS
+    assert (p["grass-1"]["sigma"], p["grass-1"]["alpha_e"]) == (75.3e3, 46.8)
+    assert p["grass-25"]["alpha_e"] == -490.4 and p["grass-nrc"]["alpha_e"] == -53.1
+    assert p["beech-36"]["sigma"] == 75.6e3 and p["pine-13"]["alpha_e"] == 91.6
+    assert (p["db-grass-low"]["sigma"], p["db-grass-high"]["sigma"]) == (150e3, 300e3)
+    assert p["db-asphalt"]["sigma"] == 30000e3 and p["db-asphalt"]["alpha_e"] is None
+    f = np.geomspace(50.0, 5000.0, 9)
+    for key, pr in p.items():
+        assert pr["label"] and pr["source"] and pr["group"]
+        spec = ground.ground_spec(key)
+        assert spec["layers"][0]["model"] == pr["model"]
+        z = poromat.surface_impedance(spec, f)
+        assert np.all(np.isfinite(z)) and np.all(z.real > 0.0)
+        a = poromat.alpha_bands(spec)
+        assert np.all((a >= 0.0) & (a <= 1.0))
+
+
+def _bosses(shape="semicylinder", radius=0.01, spacing=0.04, arrangement="random",
+            porosity=0.4):
+    return {"shape": shape, "radius": radius, "spacing": spacing, "arrangement": arrangement,
+            "porosity": porosity}
+
+
+def test_boss_coupling_matches_the_book_figure():
+    """Predicting Outdoor Sound (Attenborough, Li and Horoshenkov 2007), Fig. 3.6: the dipole
+    coupling 2 s2 / nu2 of hard semi-cylinders of radius 7.5 mm, 30 mm apart, is 1.66. Tolstoy's
+    closed form for semi-cylinders (Eq. 3.48) gives the same effective volume."""
+    a, b = 0.0075, 0.03
+    p = poromat.boss_parameters(_bosses(radius=a, spacing=b, arrangement="periodic",
+                                        porosity=0.0))
+    assert abs(p["delta"] - 1.66) < 0.005
+    eps = np.pi * a * a / (2 * b) * (2 / (1 + np.pi ** 2 / 3 * (a / b) ** 2) - 1)
+    assert abs(p["eps"] / eps - 1.0) < 1e-12
+
+
+def test_hemisphere_bosses_match_the_book_example():
+    """Predicting Outdoor Sound, section 11.3.3: an effective roughness volume of 0.0077 m per
+    unit area stands for close-packed hemispherical bosses of radius 0.08 m. Hard bosses on a
+    hexagonal close packing: 2 / (sqrt(3) l^2) per m2 with l = 2 a."""
+    a = 0.08
+    b = dict(_bosses("hemisphere", a, 2 * a, "periodic", 0.0),
+             density=2.0 / (np.sqrt(3.0) * (2 * a) ** 2))
+    assert abs(poromat.boss_parameters(b)["eps"] / 0.0077 - 1.0) < 0.1
+
+
+def test_bosses_follow_the_book_formula_in_the_engine_convention():
+    """Book Eqs. 3.44c and 3.59 at grazing incidence across the axes, exp(-i w t):
+    beta = beta_s + (k^3 b V^2 / 2)(1 + delta^2 / 2) - i k V (delta - 1 + gamma Omega), with
+    delta = 2 for random spacing and V = pi a^2 / (2 b). The engine adds the conjugate. Above
+    k b = 1 the added part fades out over one octave."""
+    a, b, poro = 0.01, 0.04, 0.4
+    bos = _bosses(radius=a, spacing=b, porosity=poro)
+    f_valid = poromat.C0 / (2 * np.pi * b)
+    f = np.array([100.0, 500.0, f_valid, 1.5 * f_valid, 2 * f_valid, 8000.0])
+    k = 2 * np.pi * f / poromat.C0
+    V = np.pi * a * a / (2 * b)
+    book = k ** 3 * b * V * V / 2 * 3.0 - 1j * k * V * (2 - 1 + poromat.GAM * poro)
+    d = poromat.boss_admittance(f, bos)
+    assert np.allclose(d[:3], np.conj(book[:3]), rtol=1e-12, atol=0.0)
+    assert np.all(d.imag[:4] > 0.0) and np.all(d.real >= 0.0) and np.all(d[4:] == 0.0)
+    smooth, rough = ground.ground_spec("D"), ground.ground_spec("D", bosses=bos)
+    z0, z1 = poromat.surface_impedance(smooth, f), poromat.surface_impedance(rough, f)
+    assert np.allclose(poromat.Z0 / z1 - poromat.Z0 / z0, d, rtol=1e-9, atol=1e-12)
+    assert np.allclose(z1[4:], z0[4:], rtol=1e-12, atol=0.0)
+    assert np.array_equal(poromat.surface_impedance(dict(smooth, bosses=None), f), z0)
+    # hemispheres: Eq. 3.56, rigid-frame bosses of the ground's material, no interaction
+    hem = _bosses("hemisphere", a, b, "random", poro)
+    sv = (2.0 / 3.0) * np.pi * a ** 3 / b ** 2
+    assert np.allclose(poromat.boss_admittance(f[:3], hem),
+                       1j * k[:3] * sv * (0.5 + poromat.GAM * poro), rtol=1e-12, atol=0.0)
+
+
+def test_impossible_bosses_are_refused():
+    for bad in (_bosses(radius=0.03, spacing=0.04), _bosses(shape="cube"),
+                _bosses(arrangement="grid"), _bosses(porosity=1.2), _bosses(radius=0.0)):
+        with pytest.raises(ValueError):
+            ground.ground_spec("D", bosses=bad)
 
 
 def test_rough_ground_matches_nord2000_in_octaves():
@@ -293,3 +390,123 @@ def test_a_ground_through_the_absorbing_layer_stays_stable():
     t = np.arange(len(h)) / 8000.0
     late = np.sum(h[t > 0.06] ** 2) / np.sum(h ** 2)
     assert late < 0.02
+
+
+def _ground_grid(box=True, npml=10):
+    """FdtdGrid of a rigid ground at the run_low_band step for 150 Hz, default conformal
+    correction (volume spread over the layers next to the ground). box: a ground larger than
+    the domain box, which runs through the absorbing layer. Otherwise a 3 m plate whose
+    spread volume reaches the CPML tables while no solid enters the layer."""
+    from auralis.engine import fdtd as F
+    from auralis.engine.conformal import conformal_corrections
+    h = 1e3 if box else 1.5
+    tv = np.array([[[-h, -h, 0.0], [h, -h, 0.0], [h, h, 0.0]],
+                   [[-h, -h, 0.0], [h, h, 0.0], [-h, h, 0.0]]])
+    sc = SceneData(tv, np.zeros(2, np.int32), np.zeros((1, 7)), np.zeros((1, 7)),
+                   np.zeros((1, 7)), mat_names=["rigid"])
+    src = np.array([0.0, 0.0, 0.8])
+    vox = F.voxelize(sc, F.wave_dx(150.0, 343.0), src, margin_cells=npml + 2,
+                     include_points=[src],
+                     box=((-1.5, -1.5, -0.3), (1.5, 1.5, 2.0)) if box else None)
+    phi, fw, _st = conformal_corrections(sc, vox)
+    g = F.FdtdGrid(vox, np.zeros(1), 343.0, gamma_border=1.0, order=4, pml={"n": npml},
+                   phi=phi, face_area_w=fw)
+    return g, phi, src
+
+
+def _table_cells(g):
+    m = np.zeros(g.n_air + 1, dtype=bool)
+    for ax in g.pml_axes:
+        m[ax["cells"]] = True
+    return m[:-1]
+
+
+def test_the_default_correction_is_stable_with_a_ground_through_the_layer():
+    """The CPML tables add their stretching terms in unit-volume form. A spread conformal
+    volume phi > 1 in them leaves (1 - 1/phi) of the Laplacian with the wrong sign deep in the
+    layer, and the field grew by 1e40 in 800 steps. The table cells keep a unit volume."""
+    from auralis.engine import fdtd as F
+    g, phi, src = _ground_grid()
+    n = 600
+    with np.errstate(over="ignore", invalid="ignore"):
+        out = F.run_grid_python(g, F.source_pulse(g.dt, 1.5 * 150.0 / 3.2, n), g.taps(src),
+                                [g.taps(np.array([0.5, 0.3, 1.2]))], n)[:, 0]
+    assert np.abs(out[-200:]).max() < 1e-2 * np.abs(out[:100]).max()   # measured 3e-4
+    tab = _table_cells(g)
+    assert (phi[tab] > 1.0).sum() > 1000               # the spread volume reached the tables
+    assert (g.phi[tab] == 1.0).all()
+    assert np.array_equal(g.phi[~tab], np.maximum(phi, 1.0)[~tab])
+
+
+def test_the_cpml_volumes_are_untouched_without_a_solid_in_the_layer():
+    """Open scenes whose geometry stays out of the layer keep their grids bit for bit, even
+    where the spread volume reaches the inner edge of the tables."""
+    g, phi, _src = _ground_grid(box=False, npml=8)
+    tab = _table_cells(g)
+    assert (g.phi[tab] > 1.0).any()
+    assert np.array_equal(g.phi, np.maximum(phi, 1.0))
+
+
+def test_a_ground_through_the_layer_is_the_same_on_every_backend(monkeypatch):
+    """The fix lives in the per-cell volumes: the native grid builder gives the same arrays,
+    and the native and CUDA-emulation solvers follow the Python reference."""
+    from auralis.engine import fdtd as F
+    from auralis.engine import gridnative
+    from auralis.engine import native as nat
+    monkeypatch.setenv("AURALIS_FDTD_GRID_CACHE", "0")
+    monkeypatch.setenv("AURALIS_GRID_NATIVE", "0")
+    g, _phi, src = _ground_grid()
+    monkeypatch.setenv("AURALIS_GRID_NATIVE", "1")
+    if gridnative.has_structure():
+        gn, _p, _s = _ground_grid()
+        for k in ("phi", "c_now", "c_old", "c_nb", "s_half", "i4", "i2"):
+            assert np.array_equal(getattr(g, k), getattr(gn, k)), k
+        assert len(g.pml_axes) == len(gn.pml_axes)
+        for a, b in zip(g.pml_axes, gn.pml_axes):
+            for k in a:
+                assert np.array_equal(a[k], b[k]), k
+    n = 300
+    pulse = F.source_pulse(g.dt, 1.5 * 150.0 / 3.2, n)
+    s_, r_ = g.taps(src), g.taps(np.array([0.5, 0.3, 1.2]))
+    ref = F.run_grid_python(g, pulse, s_, [r_], n)
+    libs = []
+    if nat.find_library():
+        libs.append(nat.load_library(nat.find_library()))
+        emu = os.path.join(os.path.dirname(nat.find_library()), "libauralis_cuda_emu.so")
+        if os.path.exists(emu):
+            libs.append(nat.load_library(emu))
+    if not libs:
+        pytest.skip("no native library")
+    for lib in libs:
+        out = F.run_grid_native(g, pulse, s_, [r_], n, lib)
+        assert np.abs(out - ref).max() < 1e-4 * np.abs(ref).max()
+
+
+def test_a_domain_box_uses_the_anisotropic_correction(monkeypatch):
+    """Outdoors the default correction slows the waves that graze the ground and moves the
+    ground dip (5 m over class D: up to 10 dB off, against 0.2 dB): a domain box takes the
+    anisotropic one. AURALIS_FDTD_CONFORMAL_ANISO=0 keeps the default one, which is stable."""
+    from auralis.engine import conformal as cf
+    from auralis.engine.fdtd import run_low_band
+    seen = []
+    orig = cf.conformal_corrections
+
+    def spy(*a, **k):
+        seen.append(k.get("smooth_sweeps"))
+        return orig(*a, **k)
+    monkeypatch.setattr(cf, "conformal_corrections", spy)
+    monkeypatch.setenv("AURALIS_FDTD_GRID_CACHE", "0")
+    tv = np.array([[[-1e3, -1e3, 0.0], [1e3, -1e3, 0.0], [1e3, 1e3, 0.0]],
+                   [[-1e3, -1e3, 0.0], [1e3, 1e3, 0.0], [-1e3, 1e3, 0.0]]])
+    sc = SceneData(tv, np.zeros(2, np.int32), np.zeros((1, 7)), np.zeros((1, 7)),
+                   np.zeros((1, 7)), mat_names=["rigid"])
+    kw = dict(fs=8000, f_cross=150.0, speed_of_sound=343.0, engine="python", pml_cells=10,
+              domain_box=((-1.5, -1.5, -0.3), (1.5, 1.5, 2.0)))
+    monkeypatch.delenv("AURALIS_FDTD_CONFORMAL_ANISO", raising=False)
+    run_low_band(sc, np.array([0.0, 0.0, 0.8]), np.array([0.5, 0.3, 1.2]), duration=0.01, **kw)
+    assert seen == [0]
+    monkeypatch.setenv("AURALIS_FDTD_CONFORMAL_ANISO", "0")
+    h, _info = run_low_band(sc, np.array([0.0, 0.0, 0.8]), np.array([0.5, 0.3, 1.2]),
+                            duration=0.08, **kw)
+    assert seen == [0, 8]
+    assert np.abs(h[-200:]).max() < 1e-2 * np.abs(h).max()

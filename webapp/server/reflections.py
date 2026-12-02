@@ -9,12 +9,13 @@ import math
 import numpy as np
 
 from auralis.engine.air import air_attenuation_db_per_m, speed_of_sound, config_speed_of_sound
-from auralis.engine.diffraction import compute_diffraction, extract_edges
+from auralis.engine.diffraction import (compute_diffraction, compute_double_diffraction,
+                                        edge_pairs, extract_edges)
 from auralis.engine.directivity import as_directivity
 from auralis.engine.geometry import extract_planes
 from auralis.engine.ism import compute_direct, compute_image_sources
 from auralis.engine.pipeline import (_select_engine, apply_source_directivity, estimate_max_time,
-                                     resolve_spherical)
+                                     resolve_order2, resolve_spherical)
 from auralis.engine.project import build_config, build_scene
 from auralis.engine.reflection import build_admittance_table
 
@@ -74,6 +75,12 @@ def track(sim, mesh, library, geometry, source_id, receiver_id, max_order=None,
                                               planes=planes if sph else None,
                                               tri_plane=tri_plane, adm_table=adm,
                                               spherical=sph)
+                if resolve_order2(cfg, sph):
+                    events += compute_double_diffraction(
+                        scene, tracer, edges, ps, pr, air, c,
+                        refl_amp=np.sqrt(scene.reflectance()),
+                        planes=planes if sph else None, tri_plane=tri_plane, adm_table=adm,
+                        spherical=sph, pairs=edge_pairs(scene, max_edges=cfg.max_edges))
     finally:
         if eng is not None:
             eng.close()

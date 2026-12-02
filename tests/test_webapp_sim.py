@@ -223,3 +223,45 @@ def test_a_custom_ground_carries_its_roughness_and_porosity_rate_to_the_engine()
     assert sc.mat_phys[0]["roughness"] == 0.5
     assert sc.mat_phys[0]["layers"][0] == {"model": "variable_porosity", "sigma": 80e3,
                                            "alpha_e": 10.0}
+
+
+def test_a_preset_ground_with_bosses_reaches_the_engine():
+    from auralis.engine import ground, poromat
+    from auralis.engine.project import build_scene
+    bosses = {"shape": "semicylinder", "radius": 0.01, "spacing": 0.04, "arrangement": "random",
+              "porosity": 0.4}
+    pre = ground.GROUND_PRESETS["grass-1"]
+    spec = ground.ground_spec("grass-1", bosses=bosses)
+    lib = Library(os.path.join(tempfile.mkdtemp(), "custom.json"))
+    m = lib.add_custom("lawn", "Outdoor ground", "", poromat.alpha_bands(spec), 0.1,
+                       physical={"type": "ground", "sigma": pre["sigma"],
+                                 "model": "variable_porosity", "alpha_e": pre["alpha_e"],
+                                 "preset": "grass-1", "source": pre["source"],
+                                 "bosses": bosses})
+    sim = {"id": "g", "layers": {"g": {"material_id": m["id"], "scattering": None}},
+           "settings": default_settings()}
+    mesh = (np.zeros((3, 3)), np.zeros((1, 3), int), np.zeros(1, np.int32), np.ones(1, bool), ["g"])
+    man = simlib.build_manifest(sim, mesh, lib)
+    man["geometry"] = {"triangles": np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float),
+                       "tri_mat": np.zeros(1, np.int32)}
+    sc = build_scene(man, "")
+    assert sc.mat_phys[0]["bosses"] == bosses
+    assert sc.mat_phys[0]["layers"][0] == {"model": "variable_porosity", "sigma": 75.3e3,
+                                           "alpha_e": 46.8}
+
+
+def test_weather_setting_reaches_open_scenes_only():
+    st = dict(default_settings(), mode="advanced",
+              weather={"temperature_gradient": 0.05, "wind_speed": 4.0})
+    eng, _d = simlib.engine_settings(st, open_scene=True)
+    assert eng["weather"] == {"temperature_gradient": 0.05, "wind_speed": 4.0,
+                              "wind_toward_deg": 0.0}
+    assert "weather" not in simlib.engine_settings(st, open_scene=False)[0]
+    assert "weather" not in simlib.engine_settings(dict(st, mode="default"), True)[0]
+    assert simlib.clean_weather(None) is None
+    for bad in ({"wind_speed": 50.0}, {"gradient": 0.1}, "calm"):
+        try:
+            simlib.clean_weather(bad)
+        except ValueError:
+            continue
+        raise AssertionError("accepted %r" % (bad,))

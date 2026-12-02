@@ -30,7 +30,8 @@ def default_settings():
             "diffraction": True, "conformal": True, "open_scene": False,
             "speech_effort": "normal", "background_noise": "none", "grid_rays": 50000,
             "stop_decay_db": None, "rbs_scattering": True, "head": "model",
-            "background_recording": None}
+            "background_recording": None, "ambisonic_order": 2, "waterhouse": None,
+            "weather": None}
 
 
 class Store:

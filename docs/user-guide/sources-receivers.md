@@ -32,6 +32,7 @@ and faces up, as in the measurements.
 | Presets | Built into Auralis (omni, loudspeakers, voice and more) |
 | Imported | Your files: JSON tables, CSV tables or AES69 SOFA files |
 | Odeon (local) | The instrument, singer and talker patterns of a local Odeon installation |
+| Computed | A JSON table computed from a loudspeaker's cabinet and drivers, imported like any JSON table (see [Directivity from a loudspeaker's geometry](../engine/directivity-from-geometry.md)) |
 
 Auralis treats a directivity as symmetric around the front axis. It uses the
 level per octave band as a function of the angle from that axis.

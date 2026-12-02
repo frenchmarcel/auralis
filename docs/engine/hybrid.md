@@ -34,10 +34,13 @@ run they come from two places:
   echogram that the high-pass lets through.
 - Above, the energy comes from the echogram.
 
-This matters. Far from the walls, low-frequency energy in a real room is lower
-than the ray model says (the Waterhouse effect). The wave band gets this
-right. In a test box, the geometrical solver alone was 1.5 dB too high at
-125 Hz, and the hybrid matched theory within 0.4 dB.
+This matters. Far from the walls, the low-frequency energy of a room is lower
+than the ray model says for the same decay (the Waterhouse effect, see
+{doc}`geometrical-solver`). The wave band includes it. In a bare
+6 × 5 × 3 m box, its reverberant energy at 125 Hz was 1.2 to 1.9 dB below
+that of the rays for the same decay, against 1.7 dB from the formula. A bare
+box also decays more slowly in the wave band than with the rays, and that
+raises its level again.
 
 ## Parameters
 

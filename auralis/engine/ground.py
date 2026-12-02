@@ -69,6 +69,106 @@ GROUND_CLASSES = {
 }
 
 
+_ABT2011 = ("Attenborough, Bashir and Taherzadeh, Outdoor ground impedance models, "
+            "J. Acoust. Soc. Am. 129 (2011), ")
+_EMBLETON = ("Embleton, Piercy and Daigle, J. Acoust. Soc. Am. 74 (1983), as tabulated in "
+             "Attenborough, Li and Horoshenkov, Predicting Outdoor Sound (2007), Table 4.9")
+
+
+def _two_param(group, table, rows):
+    """Presets of published two-parameter fits: (key, label, sigma_e kPa.s/m2, alpha_e 1/m,
+    fit error dB)."""
+    return {key: {"label": label, "group": group, "model": "variable_porosity",
+                  "sigma": round(sigma * 1e3, 3), "alpha_e": alpha_e, "fit_error_db": err,
+                  "source": _ABT2011 + table}
+            for key, label, sigma, alpha_e, err in rows}
+
+
+def _db_range(rows):
+    """Presets of published Delany-Bazley ranges, both ends: (key, label, low, high kPa.s/m2)."""
+    out = {}
+    for key, label, lo, hi in rows:
+        ends = [("", lo)] if hi is None else [("-low", lo), ("-high", hi)]
+        for suffix, s in ends:
+            out[key + suffix] = {
+                "label": label if hi is None else "%s, %s end of %g-%g kPa.s/m2" % (
+                    label, "low" if suffix == "-low" else "high", lo, hi),
+                "group": "Delany-Bazley (Embleton et al. 1983)", "model": "delany_bazley",
+                "sigma": round(s * 1e3, 3), "alpha_e": None, "fit_error_db": None,
+                "source": _EMBLETON}
+    return out
+
+
+# Published ground parameters by site or ground type. Two-parameter (variable porosity) fits of
+# level difference spectra go with poromat.variable_porosity; negative alpha_e means a porosity
+# that grows with depth. The fit error (Eq. 12a of the paper, dB) says how well the model
+# followed the measurement: large errors mean the model suits that ground poorly.
+GROUND_PRESETS = {
+    **_two_param("Two-parameter: grassland (Nordtest data)", "Table II", [
+        ("grass-1", "Lawn, site 1", 75.3, 46.8, 6.3),
+        ("grass-7", "Arable, site 7", 21.7, 17.2, 12.6),
+        ("grass-8", "Urban, site 8", 67.2, 25.0, 10.2),
+        ("grass-9", "Urban, site 9", 20.9, 0.2, 13.4),
+        ("grass-12", "Bare, site 12", 366.55, -48.8, 6.1),
+        ("grass-16", "Lawn, site 16", 39.4, 17.2, 6.8),
+        ("grass-17", "Arable, site 17", 44.5, 81.2, 4.5),
+        ("grass-18", "Arable, site 18", 138.55, 27.9, 4.0),
+        ("grass-19", "Pasture, site 19", 383.4, 42.6, 7.0),
+        ("grass-20", "Long grass, site 20", 167.2, 47.6, 7.0),
+        ("grass-21", "Pasture, site 21", 277.9, 12.4, 5.0),
+        ("grass-22", "Pasture, site 22", 227.4, 68.0, 7.9),
+        ("grass-23", "Pasture, site 23", 814.8, -403.8, 5.3),
+        ("grass-24", "Arable, site 24", 1296.9, -199.7, 4.3),
+        ("grass-25", "Arable, site 25", 1720.0, -490.4, 3.3),
+        ("grass-26", "Pasture, site 26", 824.6, 60.8, 4.9),
+        ("grass-27", "Long grass, site 27", 140.1, 1.0, 10.7),
+        ("grass-28", "Sports field, site 28", 987.6, -266.2, 5.4),
+        ("grass-30", "Lawn, site 30", 366.5, -75.9, 6.9),
+        ("grass-31", "Lawn, site 31", 60.1, 14.5, 7.1),
+        ("grass-39", "Pasture, site 39", 25.5, 34.1, 5.5),
+        ("grass-40", "Pasture, site 40", 338.4, 46.4, 4.7),
+        ("grass-41", "Long grass, site 41", 799.3, -9.2, 9.1),
+        ("grass-42", "Pasture, site 42", 357.5, 80.2, 6.2),
+        ("grass-43", "Heath, site 43", 114.2, 17.4, 4.9),
+        ("grass-44", "Heath, site 44", 51.9, 32.7, 4.2),
+    ]),
+    **_two_param("Two-parameter: grass, narrow band", "Table V", [
+        ("grass-ou1", "Grass, Open University site 1", 65.8, 77.7, 10.6),
+        ("grass-ou2", "Grass, Open University site 2", 57.9, 157.6, 12.3),
+        ("grass-nrc", "Institutional grass, NRC", 101.0, -53.1, 10.2),
+    ]),
+    **_two_param("Two-parameter: pine forest floors", "Table VI", [
+        ("pine-2", "Pine forest, site 2", 44.1, -80.9, 13.5),
+        ("pine-3", "Pine forest, site 3", 23.9, -27.3, 12.5),
+        ("pine-4", "Pine forest, site 4", 66.7, -75.1, 6.9),
+        ("pine-5", "Pine forest, site 5", 47.9, -88.1, 9.5),
+        ("pine-6", "Pine forest, site 6", 28.5, -18.3, 10.3),
+    ]),
+    **_two_param("Two-parameter: pine forest floors", "Table VII", [
+        ("pine-10", "Pine forest, site 10", 30.6, 10.6, 21.7),
+        ("pine-11", "Pine forest, site 11", 9.84, 31.0, 24.2),
+        ("pine-13", "Pine forest, site 13", 192.6, 91.6, 3.3),
+        ("pine-14", "Pine forest, site 14", 35.9, -35.4, 6.0),
+        ("pine-15", "Pine forest, site 15", 56.6, -59.1, 23.8),
+    ]),
+    **_two_param("Two-parameter: beech wood floors", "Table VIII", [
+        ("beech-34", "Beech wood, site 34", 26.2, -117.3, 22.4),
+        ("beech-35", "Beech wood, site 35", 55.6, -147.7, 25.0),
+        ("beech-36", "Beech wood, site 36", 75.6, -129.4, 27.1),
+    ]),
+    **_db_range([
+        ("db-new-snow", "Dry snow, new fallen 0.1 m over about 0.4 m older snow", 10, 30),
+        ("db-sugar-snow", "Sugar snow", 25, 50),
+        ("db-forest", "In forest, pine or hemlock", 20, 80),
+        ("db-grass", "Grass: rough pasture, airport, public buildings", 150, 300),
+        ("db-roadside", "Roadside dirt, ill-defined small rocks up to 0.1 m mesh", 300, 800),
+        ("db-sandy-silt", "Sandy silt, hard packed by vehicles", 800, 2500),
+        ("db-asphalt", "Asphalt, sealed by dust and light use, about 30000 kPa.s/m2", 30000,
+         None),
+    ]),
+}
+
+
 # Terrain roughness classes of Nord2000: standard deviation of the random height variations, m.
 # Plovsing and Kragh, Nord2000 Part 1 (DELTA report AV 1849/00, revised 2006), Table 2.
 ROUGHNESS_CLASSES = {"N": 0.0, "S": 0.25, "M": 0.5, "L": 1.0}
@@ -101,21 +201,37 @@ def _sigma_of(ground):
     return sigma
 
 
-def ground_spec(ground, roughness=None, alpha_e=None) -> dict:
+def ground_spec(ground, roughness=None, alpha_e=None, bosses=None) -> dict:
     """Physical material of a ground.
 
-    ground: a Nord2000 class letter, or an effective flow resistivity in Pa.s/m2. Without
-    alpha_e: the Delany-Bazley model on a semi-infinite ground (the Nord2000 classes). With
-    alpha_e (1/m, the rate at which the porosity falls with depth): Attenborough's
-    two-parameter variable porosity model. roughness: a Nord2000 roughness class (N, S, M, L)
-    or the standard deviation of the height variations in m; it makes the reflection partly
-    incoherent (spherical-wave reflections only)."""
+    ground: a Nord2000 class letter, an effective flow resistivity in Pa.s/m2, or a key of
+    GROUND_PRESETS (which then gives alpha_e too). Without alpha_e: the Delany-Bazley model on
+    a semi-infinite ground (the Nord2000 classes). With alpha_e (1/m, the effective rate at
+    which the porosity falls with depth, negative if it grows): Attenborough's two-parameter
+    variable porosity model. roughness: a Nord2000 roughness class (N, S, M, L) or the
+    standard deviation of the height variations in m; it makes the reflection partly
+    incoherent (spherical-wave reflections only). bosses: small hemispheres or semi-cylinders
+    on the surface (poromat.boss_parameters), which change the admittance itself."""
+    if isinstance(ground, str) and ground.strip() in GROUND_PRESETS:
+        preset = GROUND_PRESETS[ground.strip()]
+        ground = preset["sigma"]
+        if alpha_e is None:
+            alpha_e = preset["alpha_e"]
     sigma = _sigma_of(ground)
     if alpha_e is None:
         layer = {"model": "delany_bazley", "sigma": sigma, "semi_infinite": True}
     else:
         layer = {"model": "variable_porosity", "sigma": sigma, "alpha_e": float(alpha_e)}
     spec = {"layers": [layer]}
+    if bosses:
+        from .poromat import boss_parameters
+        b = {"shape": str(bosses.get("shape", "")).strip().lower(),
+             "radius": float(bosses.get("radius", 0.0)),
+             "spacing": float(bosses.get("spacing", 0.0)),
+             "arrangement": str(bosses.get("arrangement", "random")).strip().lower(),
+             "porosity": float(bosses.get("porosity", 0.0))}
+        boss_parameters(b)                        # refuses an impossible layout
+        spec["bosses"] = b
     if roughness is not None:
         if isinstance(roughness, str):
             key = roughness.strip().upper()

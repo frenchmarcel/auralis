@@ -16,12 +16,14 @@ import numpy as np
 
 from .air import air_attenuation_db_per_m
 from .air import config_speed_of_sound
-from .diffraction import compute_diffraction, extract_edges
+from .diffraction import (compute_diffraction, compute_double_diffraction, edge_pairs,
+                          extract_edges)
 from .directivity import Directivity, as_directivity
 from .bands import CENTERS, LABELS, N_BANDS
 from .geometry import NumpyRaycaster, SceneData, extract_planes
 from .ir_synthesis import synthesize_binaural, synthesize_stereo
 from .level import level_stats
+from .memory import WaveMemoryError
 from .ism import AcousticEvent, compute_direct, compute_image_sources
 from .metrics import compute_metrics, events_to_hist
 from .stochastic import trace_python
@@ -93,9 +95,18 @@ class BakeConfig:
     max_planes: int = 48
     diffraction: bool = True         # UTD edge diffraction (1st order)
     max_edges: int = 64
+    # Paths over two parallel edges: a thick screen, a wall top, two screens in a row. Behind a
+    # thick screen no single edge has a path at all. Uniform double diffraction: against an
+    # exact solution, thick screens within 0.8 dB (the plain UTD product: up to 7.7 dB off),
+    # two screens within 2-5 dB. Off by default: over rows of seats (BRAS RS7) the second
+    # order alone makes the geometrical control worse (raw TF Pearson 0.32 -> 0.24), those need
+    # more orders. None: with the open-scene paths, like spherical_reflection.
+    diffraction_order2: Optional[bool] = False
     fdtd: bool = False               # low-frequency wave solver
     fdtd_fcross: float = 0.0         # Hz; 0 = auto (budget + Schroeder)
-    fdtd_max_cells: int = 12_000_000
+    # largest wave grid (cells); 0 = from the free memory of the GPU(s) or host that will run
+    # it (memory.py). A positive value is a fixed limit and turns that check off.
+    fdtd_max_cells: int = 0
     fdtd_order: int = 4              # 2 | 4 (interior stencil)
     fdtd_absorber: str = "cpml"      # cpml | sponge (open scenes)
     fdtd_budget_gcell: float = 40.0  # auto-mode budget (Gcells)
@@ -122,10 +133,14 @@ class BakeConfig:
     # box acts as an infinite ground, with no edge to diffract.
     fdtd_box: Optional[tuple] = None
     # Wave-band grid points per wavelength at 1.5 x the transition. Grazing reflections over a
-    # long ground need more: the cells next to a wall run at second order, and the reflection
-    # they give at 0.1 rad grazing is 15-36 % too strong at 13-18 points per wavelength (it
-    # falls as dx^2).
+    # long ground need more: the cells next to a wall run at second order (unless
+    # fdtd_wall_order4), and the reflection they give at 0.1 rad grazing is 15-36 % too strong
+    # at 13-18 points per wavelength (it falls as dx^2).
     fdtd_ppw: float = 9.0
+    # Fourth-order stencil up to the walls instead of second order within two cells of them:
+    # every solid face is a mirror, so a rigid face is an exact image plane and grazing
+    # paths along a wall keep the interior accuracy. Off by default.
+    fdtd_wall_order4: bool = False
     # Materials given by alpha only get the physical model (porous layer, resistive screen,
     # panel) that reproduces their alpha, for the wave band and the complex reflections
     # (matinfer, applied by project.build_scene). The rays keep the tabulated alpha.
@@ -144,6 +159,32 @@ class BakeConfig:
     # SPL come from its energy, and the ISO 3382 parameters are its own. Octaves whose upper
     # edge lies above the transition hold no result. Needs fdtd, else an error is raised.
     wave_only: bool = False
+    # Refraction by the weather in an open scene (refraction.py): a weather.SoundSpeedProfile,
+    # or a dict with "gradient" (dc/dz, 1/s) or "temperature_gradient" (K/m) and a wind
+    # ("wind_speed" m/s at "wind_height" m, towards "wind_toward_deg", CCW from +X), and
+    # "pe_hz", the crossover to the parabolic equation. Curved rays replace the direct sound
+    # and the flat-ground reflections; the parabolic equation gives their low band at long
+    # range. None: straight paths. Ignored, with a message, in a closed room.
+    weather: Optional[object] = None
+    # Atmospheric turbulence in an open scene (turbulence.py): a turbulence.Turbulence or a dict
+    # ("mu2", "mu2_wind" or "sigma_t" K, "sigma_wind" m/s; "scale" m; "spectrum" "gaussian" or
+    # "von_karman"; "half_separation"; "shadow_floor"; "cn2", "cv2", "ground_image_energy").
+    # The exact paths lose part of their coherence with the direct sound (Clifford and
+    # Lataitis), the lost share is rendered as noise, and with shadow_floor the energy scattered
+    # into the shadow of a screen or of upward refraction joins the echogram. None: no
+    # turbulence. Ignored, with a message, in a closed room.
+    turbulence: Optional[object] = None
+    # Geometrical solver alone (no wave band): scale its diffuse echogram per octave by
+    # Waterhouse's interior factor 1 / (1 + S c / (8 V f)), from the room's volume and
+    # boundary area (waterhouse.py). The direct sound and the image sources are kept. The IR,
+    # G, SPL and every echogram metric follow. Ignored when the wave band runs, and in an open
+    # scene.
+    waterhouse: bool = False
+    # Wave band of an ensemble (ensemble_low_bands): the direct path runs each source (twice
+    # when directional), the reciprocal one each receiver probe, with a source at the probe and
+    # the instruments recorded, their first-order patterns included. None: the path with fewer
+    # runs (the direct one on a tie). True / False: reciprocal / direct.
+    wave_reciprocal: Optional[bool] = None
 
 
 @dataclass
@@ -256,6 +297,24 @@ def resolve_spherical(scene: SceneData, cfg, tracer, src) -> bool:
     v = getattr(cfg, "spherical_reflection", None)
     if v is not None:
         return bool(v)
+    out, n = _escaping_rays(scene, tracer, src)
+    on = out > 0.05 * n
+    key = (id(scene), on)
+    if on and key not in _OPEN_TOLD:
+        _OPEN_TOLD.add(key)
+        print("[Auralis] open scene (%d of %d test rays escape): spherical-wave reflections and "
+              "ground paths around edges are on" % (out, n), flush=True)
+    return on
+
+
+def is_open_scene(scene: SceneData, tracer, src) -> bool:
+    """More than 5 % of 256 test rays from the source escape the model."""
+    out, n = _escaping_rays(scene, tracer, src)
+    return out > 0.05 * n
+
+
+def _escaping_rays(scene: SceneData, tracer, src):
+    """Test rays from the source on a Fibonacci sphere that leave the model: (count, total)."""
     src = np.asarray(src, dtype=np.float64)
     tv = np.asarray(scene.tri_verts, dtype=np.float64).reshape(-1, 3)
     reach = 4.0 * float(np.linalg.norm(tv.max(axis=0) - tv.min(axis=0))) + 1.0
@@ -266,19 +325,63 @@ def resolve_spherical(scene: SceneData, cfg, tracer, src) -> bool:
     r = np.sqrt(1.0 - z * z)
     dirs = np.stack([r * np.cos(ph), r * np.sin(ph), z], axis=1)
     out = sum(1 for d in dirs if tracer.cast(src, d, reach)[0] < 0)
-    on = out > 0.05 * n
-    key = (id(scene), on)
-    if on and key not in _OPEN_TOLD:
-        _OPEN_TOLD.add(key)
-        print("[Auralis] open scene (%d of %d test rays escape): spherical-wave reflections and "
-              "ground paths around edges are on" % (out, n), flush=True)
-    return on
+    return out, n
+
+
+_WEATHER_TOLD = set()
+
+
+def apply_weather(events, scene: SceneData, cfg, tracer, adm_table, tri_plane, src, rcv, air,
+                  c: float, sph: bool, stats: dict):
+    """BakeConfig.weather on the deterministic events of one pair (refraction.apply), in an
+    open scene only."""
+    if getattr(cfg, "weather", None) is None:
+        return events
+    open_scene = sph if getattr(cfg, "spherical_reflection", None) is None else \
+        is_open_scene(scene, tracer, src)
+    if not open_scene:
+        if ("closed", id(scene)) not in _WEATHER_TOLD:
+            _WEATHER_TOLD.add(("closed", id(scene)))
+            print("[Auralis] weather IGNORED: closed room (the test rays do not escape); "
+                  "refraction is an outdoor effect", flush=True)
+        return events
+    if not sph:
+        raise ValueError("weather refraction needs the spherical-wave reflections: "
+                         "spherical_reflection=False contradicts it")
+    if cfg.fdtd and ("fdtd",) not in _WEATHER_TOLD:
+        _WEATHER_TOLD.add(("fdtd",))
+        print("[Auralis] weather: the wave band runs in still air; refraction acts above its "
+              "transition only", flush=True)
+    from . import refraction
+    return refraction.apply(events, scene, tracer, adm_table, tri_plane, src, rcv, air, c, cfg,
+                            stats)
+
+
+def resolve_turbulence(cfg, sph: bool, c: float):
+    """BakeConfig.turbulence parsed, or None when unset or in a closed room (with a message)."""
+    spec = getattr(cfg, "turbulence", None)
+    if spec is None:
+        return None
+    if not sph:
+        if "closed" not in _WEATHER_TOLD:
+            _WEATHER_TOLD.add("closed")
+            print("[Auralis] turbulence IGNORED: closed room or plane-wave reflections; it acts "
+                  "on the spherical-wave paths of an open scene", flush=True)
+        return None
+    from .turbulence import parse
+    return parse(spec, float(cfg.temperature_c), c)
+
+
+def resolve_order2(cfg, sph: bool) -> bool:
+    """BakeConfig.diffraction_order2 resolved: None follows the open-scene paths (sph)."""
+    v = getattr(cfg, "diffraction_order2", None)
+    return bool(sph) if v is None else bool(v)
 
 
 def scene_cached(scene: SceneData, fn: Callable, **kw):
     """fn(scene, **kw) for a function of the triangles and their materials only.
 
-    Used for extract_edges and surface_dims, memoized on the content of tri_verts and
+    Used for extract_edges, edge_pairs and surface_dims, memoized on the content of tri_verts and
     tri_mat. The cached value is shared: callers must not modify it."""
     h = hashlib.blake2b(digest_size=16)
     for a in (scene.tri_verts, scene.tri_mat):
@@ -356,6 +459,17 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
                 refl_amp=np.sqrt(scene.reflectance()),
                 planes=planes if sph else None, tri_plane=tri_plane,
                 adm_table=adm_table, spherical=sph)
+            if resolve_order2(cfg, sph):
+                events += compute_double_diffraction(
+                    scene, tracer, edges, src, rcv, air, c,
+                    refl_amp=np.sqrt(scene.reflectance()),
+                    planes=planes if sph else None, tri_plane=tri_plane,
+                    adm_table=adm_table, spherical=sph,
+                    pairs=scene_cached(scene, edge_pairs, max_edges=cfg.max_edges))
+    weather_stats = {}
+    if cfg.weather is not None:
+        events = apply_weather(events, scene, cfg, tracer, adm_table, tri_plane, src, rcv,
+                               air, c, sph, weather_stats)
     rbs_dims = None
     if cfg.rbs_scattering:
         from . import rbs as _rbs
@@ -363,6 +477,10 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
         from .geometry import surface_dims
         rbs_dims = scene_cached(scene, surface_dims)
         _rbs.weight_image_sources(events, scene, rbs_dims, _BC, c, src, rcv)
+    turb = resolve_turbulence(cfg, sph, c)
+    if turb is not None:
+        from . import turbulence as _turbulence
+        _turbulence.apply_coherence(events, turb, src, rcv, c)
     events = [ev for ev in events if ev.time < max_time]
     if dirv is not None:
         apply_source_directivity(events, dirv, sfwd)
@@ -423,6 +541,10 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             rbs=rbs_dims)
     timings["trace_s"] = _time.time() - t0
     stats["max_bounces"] = float(n_bounce)
+    stats.update(weather_stats)
+    if turb is not None and turb.shadow_floor:
+        stats.update(_turbulence.add_shadow_floor(events, scene, tracer, turb, src, rcv, air, c,
+                                                  weather_stats, hist, dirs, cfg.bin_dt))
     warn_bounce_cap(stats, n_bounce)
 
     # NaN tripwire: name the guilty stage instead of writing poisoned
@@ -448,6 +570,14 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
         dirs *= g * g
         for ev in events:
             ev.amps = ev.amps * g
+            if getattr(ev, "turbulent", None) is not None:
+                ev.turbulent = ev.turbulent * (g * g)
+    wh_gains = None
+    if cfg.waterhouse and not cfg.fdtd:
+        from . import waterhouse as _wh
+        wh_gains = _wh.diffuse_gains(scene, src, c, rcv)
+        if wh_gains is not None:
+            _wh.apply(hist, dirs, wh_gains)
 
     t0 = _time.time()
     if cfg.output_layout == "stereo":
@@ -553,97 +683,109 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             else:
                 fc = float(np.clip(fc, 60.0,
                                    max(float(cfg.fdtd_fcross_max), 60.0)))
-            tick(0.80, "low-frequency FDTD (crossover %.0f Hz)" % fc)
-            t0 = _time.time()
-            wave_axis, wave_a = wave_source_pattern(source, cfg, fc)
-            layout = str(getattr(cfg, "output_layout", "binaural")).lower()
-            rcv_arg = receiver.position
-            if layout != "stereo":
-                fwd = np.asarray(receiver.forward, dtype=np.float64)
-                upv = np.asarray(receiver.up, dtype=np.float64)
-                r = np.cross(fwd, upv)
-                nr = np.linalg.norm(r)
-                if nr > 1e-9:
-                    r = r / nr
-                    pos = np.asarray(receiver.position, dtype=np.float64)
-                    h = wave_ear_half(cfg)
-                    rcv_arg = [pos - h * r, pos + h * r]
-                    if ambi is not None:           # centre probe for W
-                        rcv_arg.append(pos)
-                    if _wave_head_on(cfg):
-                        rcv_arg = wave_head_probes(pos, fwd, upv, fc, c, _head_order(cfg))
-            try:
+            for _attempt in (0, 1):
+                tick(0.80, "low-frequency FDTD (crossover %.0f Hz)" % fc)
+                t0 = _time.time()
+                wave_axis, wave_a = wave_source_pattern(source, cfg, fc)
+                layout = str(getattr(cfg, "output_layout", "binaural")).lower()
+                rcv_arg = receiver.position
+                if layout != "stereo":
+                    fwd = np.asarray(receiver.forward, dtype=np.float64)
+                    upv = np.asarray(receiver.up, dtype=np.float64)
+                    r = np.cross(fwd, upv)
+                    nr = np.linalg.norm(r)
+                    if nr > 1e-9:
+                        r = r / nr
+                        pos = np.asarray(receiver.position, dtype=np.float64)
+                        h = wave_ear_half(cfg)
+                        rcv_arg = [pos - h * r, pos + h * r]
+                        if ambi is not None:           # centre probe for W
+                            rcv_arg.append(pos)
+                        if _wave_head_on(cfg):
+                            rcv_arg = wave_head_probes(pos, fwd, upv, fc, c, _head_order(cfg))
                 try:
-                    ir_low, finfo = run_low_band(
-                        scene,
-                        (source.position_low
-                         if source.position_low is not None
-                         else source.position), rcv_arg, fs=cfg.fs,
-                        duration=dur_ir, f_cross=fc, speed_of_sound=c,
-                        engine=cfg.engine, max_cells=cfg.fdtd_max_cells,
-                        order=int(cfg.fdtd_order),
-                        boundary_absorber=cfg.fdtd_absorber,
-                        conformal=bool(cfg.fdtd_conformal),
-                            conformal_aniso=bool(cfg.fdtd_conformal_aniso),
-                            align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
-                        ppw=float(cfg.fdtd_ppw),
-                        src_axis=wave_axis, src_first_order=wave_a,
-                        src_surface=source.surface or None)
-                except ValueError as exc:
-                    if isinstance(rcv_arg, list):
-                        print("[Auralis] in-grid ears impossible (%s): "
-                              "mono fallback" % exc)
+                    try:
                         ir_low, finfo = run_low_band(
-                            scene, source.position, receiver.position,
-                            fs=cfg.fs, duration=dur_ir, f_cross=fc,
-                            speed_of_sound=c, engine=cfg.engine,
-                            max_cells=cfg.fdtd_max_cells,
+                            scene,
+                            (source.position_low
+                             if source.position_low is not None
+                             else source.position), rcv_arg, fs=cfg.fs,
+                            duration=dur_ir, f_cross=fc, speed_of_sound=c,
+                            engine=cfg.engine, max_cells=cfg.fdtd_max_cells,
                             order=int(cfg.fdtd_order),
                             boundary_absorber=cfg.fdtd_absorber,
                             conformal=bool(cfg.fdtd_conformal),
-                            conformal_aniso=bool(cfg.fdtd_conformal_aniso),
-                            align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
-                        ppw=float(cfg.fdtd_ppw),
+                                conformal_aniso=bool(cfg.fdtd_conformal_aniso),
+                                align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
+                            ppw=float(cfg.fdtd_ppw), wall_order4=bool(cfg.fdtd_wall_order4),
                             src_axis=wave_axis, src_first_order=wave_a,
                             src_surface=source.surface or None)
-                    else:
-                        raise
-                ir_low = _wave_spectrum(ir_low, source, cfg, fc)
-                if np.ndim(ir_low) == 2 and np.shape(ir_low)[1] in HEAD_PROBES:
-                    ir_low = wave_head_decode(ir_low, cfg, fc, c)
-                if g != 1.0:
-                    ir_low = ir_low * g
-                if not np.isfinite(ir_low).all():
-                    raise RuntimeError(
-                        "NaN/Inf in the FDTD band (engine %s, crossover "
-                        "%.0f Hz, %s cells) - wave solver instability: "
-                        "leaky room, source/mic outside the air volume, "
-                        "or pathological geometry."
-                        % (getattr(finfo, "engine", "?"), fc,
-                           getattr(finfo, "n_air", "?")))
-                if ambi is not None:
-                    omni_parts = {"geo": ambi[:, 0].copy(),
-                                  "wave": _omni_low(ir_low, ambi.shape[0]), "fc": float(fc)}
-                    ambi = _fuse_ambi_w(ambi, ir_low, fc, cfg.fs)
-                ir = fuse_low_high(ir, ir_low, fc, cfg.fs)
-                wave_omni = _omni_low(ir_low, len(ir))
-                wave_fc = fc
-                stats.update({"fdtd_fc": fc,
-                              "fdtd_cells": float(finfo.n_air),
-                              "fdtd_dx": finfo.dx,
-                              "fdtd_open": 1.0 if finfo.is_open else 0.0,
-                              "fdtd_order": float(finfo.order),
-                              "fdtd_fc_budget": float(fc_budget),
-                              "fdtd_conformal": 1.0 if getattr(
-                                  finfo, "conformal", False) else 0.0,
-                              "fdtd_ears": 1.0 if (isinstance(rcv_arg, list)
-                                                   and np.asarray(ir_low).ndim
-                                                   == 2) else 0.0})
-                stats["fdtd_engine"] = {"python": 0.0, "native": 1.0,
-                                        "gpu": 2.0}.get(finfo.engine, 0.0)
-            except ValueError as exc:
-                print("[Auralis] FDTD skipped: %s" % exc)
-                stats["fdtd_fc"] = 0.0
+                    except ValueError as exc:
+                        if isinstance(rcv_arg, list) and not isinstance(exc, WaveMemoryError):
+                            print("[Auralis] in-grid ears impossible (%s): "
+                                  "mono fallback" % exc)
+                            ir_low, finfo = run_low_band(
+                                scene, source.position, receiver.position,
+                                fs=cfg.fs, duration=dur_ir, f_cross=fc,
+                                speed_of_sound=c, engine=cfg.engine,
+                                max_cells=cfg.fdtd_max_cells,
+                                order=int(cfg.fdtd_order),
+                                boundary_absorber=cfg.fdtd_absorber,
+                                conformal=bool(cfg.fdtd_conformal),
+                                conformal_aniso=bool(cfg.fdtd_conformal_aniso),
+                                align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
+                            ppw=float(cfg.fdtd_ppw), wall_order4=bool(cfg.fdtd_wall_order4),
+                                src_axis=wave_axis, src_first_order=wave_a,
+                                src_surface=source.surface or None)
+                        else:
+                            raise
+                    ir_low = _wave_spectrum(ir_low, source, cfg, fc)
+                    if np.ndim(ir_low) == 2 and np.shape(ir_low)[1] in HEAD_PROBES:
+                        ir_low = wave_head_decode(ir_low, cfg, fc, c)
+                    if g != 1.0:
+                        ir_low = ir_low * g
+                    if not np.isfinite(ir_low).all():
+                        raise RuntimeError(
+                            "NaN/Inf in the FDTD band (engine %s, crossover "
+                            "%.0f Hz, %s cells) - wave solver instability: "
+                            "leaky room, source/mic outside the air volume, "
+                            "or pathological geometry."
+                            % (getattr(finfo, "engine", "?"), fc,
+                               getattr(finfo, "n_air", "?")))
+                    if ambi is not None:
+                        omni_parts = {"geo": ambi[:, 0].copy(),
+                                      "wave": _omni_low(ir_low, ambi.shape[0]), "fc": float(fc)}
+                        ambi = _fuse_ambi_w(ambi, ir_low, fc, cfg.fs)
+                    ir = fuse_low_high(ir, ir_low, fc, cfg.fs)
+                    wave_omni = _omni_low(ir_low, len(ir))
+                    wave_fc = fc
+                    stats.update({"fdtd_fc": fc,
+                                  "fdtd_cells": float(finfo.n_air),
+                                  "fdtd_dx": finfo.dx,
+                                  "fdtd_open": 1.0 if finfo.is_open else 0.0,
+                                  "fdtd_order": float(finfo.order),
+                                  "fdtd_fc_budget": float(fc_budget),
+                                  "fdtd_conformal": 1.0 if getattr(
+                                      finfo, "conformal", False) else 0.0,
+                                  "fdtd_ears": 1.0 if (isinstance(rcv_arg, list)
+                                                       and np.asarray(ir_low).ndim
+                                                       == 2) else 0.0})
+                    stats["fdtd_engine"] = {"python": 0.0, "native": 1.0,
+                                            "gpu": 2.0}.get(finfo.engine, 0.0)
+                except ValueError as exc:
+                    fc_fit = float(getattr(exc, "fc_fit", 0.0))
+                    if (_attempt == 0 and float(cfg.fdtd_fcross) <= 0.0
+                            and 60.0 <= fc_fit < fc):
+                        # automatic crossover: the largest the memory holds, said loudly
+                        print("[Auralis] WAVE BAND REDUCED: automatic crossover %.0f -> "
+                              "%.0f Hz, the grid at %.0f Hz does not fit this machine"
+                              % (fc, fc_fit, fc))
+                        stats["fdtd_fc_reduced_from"] = float(fc)
+                        fc = fc_fit
+                        continue
+                    print("[Auralis] FDTD skipped: %s" % exc)
+                    stats["fdtd_fc"] = 0.0
+                break
             timings["fdtd_s"] = _time.time() - t0
 
     # ---- listening normalization (optional, gain logged) ----------------
@@ -679,6 +821,8 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
     metrics["g_mid"] = lv["g_mid"]
     metrics["wave_level_shift_db"] = (None if level_shift is None
                                       else [float(x) for x in level_shift])
+    metrics["waterhouse_db"] = (None if wh_gains is None
+                                else [float(x) for x in 10.0 * np.log10(wh_gains)])
     metrics["max_time_s"] = max_time
     metrics["speed_of_sound"] = c
     if cfg.wave_only:
@@ -1007,6 +1151,28 @@ def _wave_spectrum(ir_low, source: SourceDef, cfg: BakeConfig, fc: float):
     return filter_ir(np.asarray(ir_low, dtype=np.float64), octave_fir(g, cfg.fs))
 
 
+def wave_probes(rcv: ReceiverDef, cfg: BakeConfig, fc: float, c: float) -> list:
+    """The wave band's probes of a receiver: its position (stereo), the two ears (plus the
+    centre for ambisonic W), or the 7 / 19 probes of an 'hrtf' / 'hrtf2' wave head."""
+    pos = np.asarray(rcv.position, dtype=np.float64)
+    if str(getattr(cfg, "output_layout", "binaural")).lower() == "stereo":
+        return [pos]
+    fwd = np.asarray(rcv.forward, dtype=np.float64)
+    upv = np.asarray(rcv.up, dtype=np.float64)
+    r = np.cross(fwd, upv)
+    nr = np.linalg.norm(r)
+    if nr <= 1e-9:
+        return [pos]
+    r = r / nr
+    if _wave_head_on(cfg):
+        return wave_head_probes(pos, fwd, upv, fc, c, _head_order(cfg))
+    h = wave_ear_half(cfg)
+    ears = [pos - h * r, pos + h * r]
+    # ambisonic W needs the pressure at the centre: one more probe, the
+    # ears' recordings are unchanged (columns: left, right, centre)
+    return ears + [pos] if int(getattr(cfg, "ambisonic_order", 0)) > 0 else ears
+
+
 def precompute_low_bands(scene: SceneData, source: SourceDef,
                          receivers: List[ReceiverDef],
                          config: BakeConfig = None) -> dict:
@@ -1017,26 +1183,9 @@ def precompute_low_bands(scene: SceneData, source: SourceDef,
     if not cfg.fdtd or not receivers:
         return {}
     c, duration, fc = low_band_setup(scene, cfg)
-    layout = str(getattr(cfg, "output_layout", "binaural")).lower()
 
     def probes_of(rcv):
-        pos = np.asarray(rcv.position, dtype=np.float64)
-        if layout == "stereo":
-            return [pos]
-        fwd = np.asarray(rcv.forward, dtype=np.float64)
-        upv = np.asarray(rcv.up, dtype=np.float64)
-        r = np.cross(fwd, upv)
-        nr = np.linalg.norm(r)
-        if nr <= 1e-9:
-            return [pos]
-        r = r / nr
-        if _wave_head_on(cfg):
-            return wave_head_probes(pos, fwd, upv, fc, c, _head_order(cfg))
-        h = wave_ear_half(cfg)
-        ears = [pos - h * r, pos + h * r]
-        # ambisonic W needs the pressure at the centre: one more probe, the
-        # ears' recordings are unchanged (columns: left, right, centre)
-        return ears + [pos] if int(getattr(cfg, "ambisonic_order", 0)) > 0 else ears
+        return wave_probes(rcv, cfg, fc, c)
 
     axis, a_bands = wave_source_pattern(source, cfg, fc)
     if axis is not None:
@@ -1056,7 +1205,7 @@ def precompute_low_bands(scene: SceneData, source: SourceDef,
                                     conformal=bool(cfg.fdtd_conformal),
                                     conformal_aniso=bool(cfg.fdtd_conformal_aniso),
                                     align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
-                        ppw=float(cfg.fdtd_ppw),
+                        ppw=float(cfg.fdtd_ppw), wall_order4=bool(cfg.fdtd_wall_order4),
                                     src_axis=axis, src_first_order=a_bands,
                                     src_surface=source.surface or None)
         return _wave_spectrum(ir_p, source, cfg, fc), info_p
@@ -1084,6 +1233,16 @@ def precompute_low_bands(scene: SceneData, source: SourceDef,
               % (source.name, len(receivers), len(flat), finfo.engine,
                  finfo.n_air, fc, _time.time() - t0))
         return out
+    except WaveMemoryError as exc:
+        # the per-receiver grids are the same size: no fallback through them
+        if float(cfg.fdtd_fcross) <= 0.0 and 60.0 <= exc.fc_fit < fc:
+            print("[Auralis] WAVE BAND REDUCED: source '%s', automatic crossover %.0f -> "
+                  "%.0f Hz, the grid at %.0f Hz does not fit this machine"
+                  % (source.name, fc, exc.fc_fit, fc))
+            return precompute_low_bands(scene, source, receivers,
+                                        replace(cfg, fdtd_fcross=exc.fc_fit))
+        print("[Auralis] WAVE BAND SKIPPED for source '%s': %s" % (source.name, exc))
+        return {}
     except ValueError as exc:
         print("[Auralis] grouped precompute impossible (%s): "
               "per-receiver fallback" % exc)
@@ -1132,6 +1291,153 @@ def source_low_bands(scene: SceneData, source: SourceDef,
         return {}, str(exc)
 
 
+def _source_wave_runs(source: SourceDef, cfg: BakeConfig, fc: float) -> int:
+    """Direct wave runs of a source: 2 for a first-order pattern (monopole and dipole), else 1."""
+    return 1 if wave_source_pattern(source, cfg, fc)[0] is None else 2
+
+
+def wave_plan(scene: SceneData, sources: List[SourceDef], receivers: List[ReceiverDef],
+              config: BakeConfig = None) -> dict:
+    """Wave runs of an ensemble both ways, and the path ensemble_low_bands takes.
+
+    direct: one run per source, two for a directional one. reciprocal: one run per probe of
+    every receiver (2 ears, 3 with the ambisonic centre, 7 or 19 for an 'hrtf' head), plus the
+    direct runs of vibrating surfaces, which have no reciprocal here. cfg.wave_reciprocal None
+    takes the path with fewer runs, the direct one on a tie."""
+    cfg = config or BakeConfig()
+    c, _duration, fc = low_band_setup(scene, cfg)
+    direct = sum(_source_wave_runs(s, cfg, fc) for s in sources)
+    points = [s for s in sources if not s.surface]
+    n_probes = sum(len(wave_probes(r, cfg, fc, c)) for r in receivers)
+    reciprocal = ((n_probes if points else 0)
+                  + sum(_source_wave_runs(s, cfg, fc) for s in sources if s.surface))
+    mode = getattr(cfg, "wave_reciprocal", None)
+    use = bool(mode) if mode is not None else reciprocal < direct
+    return {"direct": direct, "reciprocal": reciprocal, "fc": fc,
+            "path": "reciprocal" if (use and points and receivers and cfg.fdtd) else "direct"}
+
+
+def reciprocal_low_bands(scene: SceneData, sources: List[SourceDef],
+                         receivers: List[ReceiverDef], config: BakeConfig = None,
+                         domain_sources: Optional[List[SourceDef]] = None,
+                         progress: Optional[Callable[[int, int], None]] = None) -> dict:
+    """Wave band of point sources by reciprocity: {source name: low dict of
+    precompute_low_bands}.
+
+    One run per receiver probe, the source at the probe, every source position recorded
+    (position_low when given). A directional source is read through two more probes along
+    its axis, its grid dipole by reciprocity (fdtd.run_low_band rcv_patterns). Its spectrum
+    gains and the head decoding follow as in the direct path, and bake() applies gain_db.
+    The domain box holds every source of domain_sources (default: sources) and every probe,
+    so a resumed subset of the sources gets the same grid. A source outside the air of the
+    runs is left out of the result (the direct path then decides for it). progress(k, n)
+    is called before run k of n."""
+    from .fdtd import keep_grids, run_low_band
+    cfg = config or BakeConfig()
+    if not cfg.fdtd or not receivers or not sources:
+        return {}
+    if any(s.surface for s in sources):
+        raise ValueError("reciprocal wave band: vibrating surfaces have no reciprocal here")
+    c, duration, fc = low_band_setup(scene, cfg)
+    plan = [(r, wave_probes(r, cfg, fc, c)) for r in receivers]
+
+    def low_pos(s):
+        return np.asarray(s.position_low if s.position_low is not None else s.position,
+                          dtype=np.float64)
+    pos = [low_pos(s) for s in sources]
+    pats = []
+    for s in sources:
+        axis, a = wave_source_pattern(s, cfg, fc)
+        pats.append(None if axis is None else (axis, a))
+        if axis is not None:
+            print("[Auralis] wave band: directional source '%s', first-order pattern a = %s "
+                  "(125 Hz-1 kHz), by reciprocity: 3 probes"
+                  % (s.name, np.round(a[:4], 2).tolist()))
+    dom = ([low_pos(s) for s in (domain_sources or sources)]
+           + [q for _r, ps in plan for q in ps])
+    n_runs = sum(len(ps) for _r, ps in plan)
+    t0 = _time.time()
+    cols = []                                  # per receiver: per probe (n, n_sources)
+    k, finfo = 0, None
+    missing = set()
+    with keep_grids():
+        for _rcv, ps in plan:
+            per = []
+            for q in ps:
+                if progress is not None:
+                    progress(k, n_runs)
+                ir, finfo = run_low_band(
+                    scene, q, pos, fs=cfg.fs, duration=duration, f_cross=fc,
+                    speed_of_sound=c, engine=cfg.engine, max_cells=cfg.fdtd_max_cells,
+                    order=int(cfg.fdtd_order), boundary_absorber=cfg.fdtd_absorber,
+                    conformal=bool(cfg.fdtd_conformal),
+                    conformal_aniso=bool(cfg.fdtd_conformal_aniso),
+                    align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
+                    ppw=float(cfg.fdtd_ppw), rcv_patterns=pats, missing_rcv_ok=True,
+                    domain_points=dom)
+                missing.update(int(i) for i in finfo.missing)
+                per.append(np.asarray(ir, dtype=np.float64).reshape(len(ir), -1))
+                k += 1
+            cols.append(per)
+    out = {}
+    for j, s in enumerate(sources):
+        if j in missing:
+            print("[Auralis] WARNING: reciprocal wave band: source '%s' is outside the air of "
+                  "the listeners' runs: left to the direct path" % s.name, flush=True)
+            continue
+        low = {}
+        for (rcv, ps), per in zip(plan, cols):
+            ir_r = _wave_spectrum(np.stack([p_[:, j] for p_ in per], axis=1), s, cfg, fc)
+            if len(ps) in HEAD_PROBES:
+                ir_r = wave_head_decode(ir_r, cfg, fc, c)
+            low[rcv.name] = (ir_r if len(ps) > 1 else ir_r[:, 0], finfo, fc)
+        out[s.name] = low
+    print("[Auralis] low band by RECIPROCITY: %d sources, %d receivers, %d runs (one per "
+          "probe) instead of %d [%s, %d cells, crossover %.0f Hz, %.1f s]"
+          % (len(sources), len(receivers), n_runs,
+             sum(_source_wave_runs(s, cfg, fc) for s in sources),
+             finfo.engine, finfo.n_air, fc, _time.time() - t0), flush=True)
+    return out
+
+
+def ensemble_low_bands(scene: SceneData, sources: List[SourceDef],
+                       receivers: List[ReceiverDef], config: BakeConfig = None,
+                       fallback: bool = False, domain_sources: Optional[List[SourceDef]] = None,
+                       progress: Optional[Callable[[int, int], None]] = None) -> dict:
+    """Wave band of every source for all receivers: {source name: (low, error)} as
+    source_low_bands gives them, by the path of wave_plan. The direct path is
+    source_low_bands itself, source by source. The reciprocal path (reciprocal_low_bands)
+    falls back to it, loudly, for a source it cannot place and for every source when a
+    listener's run is impossible (probe outside the air, grid too large). An unstable wave
+    band (the watchdog's RuntimeError) with `fallback` fails every source, as each direct
+    run on that grid would."""
+    cfg = config or BakeConfig()
+    plan = wave_plan(scene, sources, receivers, cfg)
+    out = {}
+    if plan["path"] == "reciprocal":
+        points = [s for s in sources if not s.surface]
+        print("[Auralis] wave band of %d sources and %d receivers: %d runs by reciprocity "
+              "instead of %d direct" % (len(sources), len(receivers), plan["reciprocal"],
+                                        plan["direct"]), flush=True)
+        try:
+            lows = reciprocal_low_bands(scene, points, receivers, cfg,
+                                        domain_sources=[s for s in (domain_sources or sources)
+                                                        if not s.surface],
+                                        progress=progress)
+            out.update({name: (low, None) for name, low in lows.items()})
+        except ValueError as exc:
+            print("[Auralis] WARNING: reciprocal wave band impossible (%s): the direct path, "
+                  "source by source" % exc, flush=True)
+        except RuntimeError as exc:
+            if not fallback:
+                raise
+            out.update({s.name: ({}, str(exc)) for s in points})
+    for s in sources:
+        if s.name not in out:
+            out[s.name] = source_low_bands(scene, s, receivers, cfg, fallback=fallback)
+    return {s.name: out[s.name] for s in sources}
+
+
 def bake_pair(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
               config: BakeConfig = None, low: Optional[dict] = None,
               rcv_radius: Optional[float] = None, own_wave_pass: bool = True,
@@ -1168,6 +1474,8 @@ def apply_source_directivity(events: List[AcousticEvent],
         ev.amps = ev.amps * dirv.amp(ct)
         if getattr(ev, "incoherent", None) is not None:
             ev.incoherent = ev.incoherent * dirv.amp(ct) ** 2
+        if getattr(ev, "turbulent", None) is not None:
+            ev.turbulent = ev.turbulent * dirv.amp(ct) ** 2
 
 
 def add_incoherent(events, hist, dirs, bin_dt) -> None:
@@ -1177,6 +1485,9 @@ def add_incoherent(events, hist, dirs, bin_dt) -> None:
     n_bins = hist.shape[1]
     for ev in events:
         e = getattr(ev, "incoherent", None)
+        t = getattr(ev, "turbulent", None)
+        if t is not None:
+            e = t if e is None else e + t
         if e is None:
             continue
         k = int(ev.time / bin_dt)

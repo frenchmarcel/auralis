@@ -16,7 +16,8 @@ from .air import air_attenuation_db_per_m
 from .air import config_speed_of_sound
 from .bands import N_BANDS
 from .directivity import as_directivity
-from .diffraction import compute_diffraction, extract_edges
+from .diffraction import (compute_diffraction, compute_double_diffraction, edge_pairs,
+                          extract_edges)
 from .geometry import NumpyRaycaster, SceneData, extract_planes
 from .reflection import build_admittance_table
 from .ir_synthesis import _event_signs, event_correction, lengthen, scattered_part
@@ -26,7 +27,7 @@ from .hrtf import (FIR_TAPS, _FIR_NFFT, event_fir_pair, event_fir_stereo,
 from .ism import compute_direct, compute_image_sources
 from .pipeline import (BakeConfig, ReceiverDef, SourceDef,
                        apply_source_directivity, effective_max_bounces, estimate_max_time,
-                       wave_ear_half, _select_engine, resolve_spherical)
+                       wave_ear_half, _select_engine, resolve_order2, resolve_spherical)
 
 __all__ = ["Trajectory", "MovingSource", "MovingReceiver", "MotionConfig",
            "render_moving", "render_scene_moving"]
@@ -212,6 +213,11 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     wave_band_keys: the wave band replaces the geometry below the crossover."""
     mc = mconfig or MotionConfig()
     cfg = mc.base
+    if getattr(cfg, "weather", None) is not None:
+        print("[Auralis] weather IGNORED in animated renders: straight paths", flush=True)
+    if getattr(cfg, "turbulence", None) is not None:
+        print("[Auralis] turbulence IGNORED in animated renders: coherent paths "
+              "(turbulence.render_fluctuating renders a static pair)", flush=True)
     if getattr(cfg, "fdtd", False):
         print("[Auralis] FDTD skipped in motion (v1: static sources)")
         import dataclasses as _dc
@@ -245,6 +251,8 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     planes, tri_plane = extract_planes(scene, cfg.max_planes)
     edges = (extract_edges(scene, max_edges=cfg.max_edges)
              if getattr(cfg, "diffraction", True) else [])
+    pairs = edge_pairs(scene, max_edges=cfg.max_edges) \
+        if edges and resolve_order2(cfg, sph) else None
     refl_a = np.sqrt(scene.reflectance())
     dirv = as_directivity(msrc.directivity)
     g_lin = 10.0 ** (msrc.gain_db / 20.0)
@@ -273,6 +281,12 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     n_taps_ev = (FIR_TAPS if hset is None
                  else min(2 * int(hset.n_taps) + 1, 449))
     tails = []
+    wh_gains = None
+    if getattr(cfg, "waterhouse", False) and low_keys is None:
+        # geometrical solver alone, as in bake: one room, one factor for every key
+        from . import waterhouse as _wh
+        wh_gains = _wh.diffuse_gains(scene, np.atleast_2d(msrc.trajectory.position(0.0))[0], c,
+                                     np.atleast_2d(mrcv.trajectory.position(0.0))[0])
     for j, tj in enumerate(key_t):
         ps = msrc.trajectory.position(tj)
         pr = mrcv.trajectory.position(tj)
@@ -299,6 +313,8 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                 dir_table=(dirv.table if dirv is not None else None),
                 rcv_radius=cfg.rcv_radius, rbs=rbs_dims)
         hist *= g_lin * g_lin
+        if wh_gains is not None:
+            _wh.apply(hist, dirs, wh_gains)
         _f, _u, right = receiver_basis(fw, upv)
         rng = np.random.default_rng(tail_seed)      # same noise at each key
         if stereo_out:
@@ -382,6 +398,11 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                                           air, c, refl_amp=refl_a,
                                           planes=planes if sph else None, tri_plane=tri_plane,
                                           adm_table=adm, spherical=sph)
+            if pairs:
+                events += compute_double_diffraction(
+                    scene, tracer, edges, ps, pr, air, c, refl_amp=refl_a,
+                    planes=planes if sph else None, tri_plane=tri_plane, adm_table=adm,
+                    spherical=sph, pairs=pairs)
         if rbs_dims is not None:
             _rbs.weight_image_sources(events, scene, rbs_dims, _BC, c, ps, pr)
         events = [ev for ev in events if ev.time < max_time]
@@ -681,7 +702,8 @@ def _wave_band_keys(scene, sources, receiver, mc: MotionConfig, durations,
               conformal_aniso=bool(cfg.fdtd_conformal_aniso),
               align_grid=bool(getattr(cfg, "fdtd_align", False)),
               domain_box=getattr(cfg, "fdtd_box", None),
-              ppw=float(getattr(cfg, "fdtd_ppw", 9.0)))
+              ppw=float(getattr(cfg, "fdtd_ppw", 9.0)),
+              wall_order4=bool(getattr(cfg, "fdtd_wall_order4", False)))
     mr = _as_moving_receiver(receiver)
     ms = [_as_moving_source(s) for s in sources]
     pats = [_moving_pattern(m, cfg, fc) for m in ms]

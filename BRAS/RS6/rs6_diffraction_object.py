@@ -44,8 +44,13 @@ BODY_DX, BODY_LY, BODY_H = 0.72, 4.141, 0.72
 # RS6_CABINET=1: the rigid Genelec 8020C cabinet behind the source (datasheet: 242 mm high,
 #   151 mm wide, 142 mm deep); ASSUMED: the BRAS source position is the centre of the front
 #   baffle, which stands 1 cell in front of it (a source cell must stay in the air).
+# RS6_CABINET=drawing: the 230 mm cabinet placed from the maker's line drawing of the 8020: the
+#   reference point (on the acoustic axis, between the drivers) is 95.8 mm below its top.
+# RS6_SRC_DZ (m): the wave-band source moved that far above the reference point; the
+#   drawing puts the woofer centre 44 mm below it (-0.044), the band the wave solver covers.
 GENELEC_DIR = os.path.join(_HERE, "..", "RS5", "genelec8020_directivity.json")
 CAB_H, CAB_W, CAB_D = 0.242, 0.151, 0.142
+CAB_BODY_H, CAB_TOP_ABOVE_REF = 0.230, 0.0958
 
 
 def source_options():
@@ -62,12 +67,16 @@ def source_options():
 
 def cabinet_tris(src, dx):
     """Triangles of the closed cabinet box of RS6_CABINET (none by default)."""
-    if os.environ.get("RS6_CABINET", "0") == "0":
+    mode = os.environ.get("RS6_CABINET", "0")
+    if mode == "0":
         return []
     sx, sy, sz = (float(v) for v in src)
     x1 = sx - 1.0 * dx
     x0 = x1 - CAB_D
     y0, y1, z0, z1 = sy - CAB_W / 2, sy + CAB_W / 2, sz - CAB_H / 2, sz + CAB_H / 2
+    if mode == "drawing":
+        z1 = sz + CAB_TOP_ABOVE_REF
+        z0 = z1 - CAB_BODY_H
     P = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
          (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
     out = []
@@ -147,9 +156,14 @@ def do_one(args, meas, pair):
     dx = args.c / (9.0 * 1.5 * args.fc)
     z_true = float(mic[2])
     ir = info = None
+    src_w = src
+    dz = float(os.environ.get("RS6_SRC_DZ", "0"))
+    if dz != 0.0:
+        src_w = np.asarray(src, float) + np.array([0.0, 0.0, dz])
+        print("[rs6] RS6_SRC_DZ: wave-band source %+.1f mm from the reference point" % (1e3 * dz))
     for _ in range(6):
         try:
-            ir, info = run_low_band(sc, src, [mic], fs=fs, duration=dur,
+            ir, info = run_low_band(sc, src_w, [mic], fs=fs, duration=dur,
                                     f_cross=args.fc, speed_of_sound=args.c,
                                     engine=args.engine, order=4,
                                     conformal=True, max_cells=args.max_cells,

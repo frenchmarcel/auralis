@@ -313,8 +313,12 @@ Display only: the solvers never see it.
   `physical = {"type": "ground", "class", "sigma" (Pa.s/m2), "model": "delany_bazley"}`:
   Delany-Bazley on a semi-infinite ground, alphas from the model, scattering 0.1.
   A custom ground may add `"alpha_e"` (1/m: the two-parameter variable porosity model,
-  `"model": "variable_porosity"`) and `"roughness"` (m: part of each reflection becomes
-  diffuse, Nord2000).
+  `"model": "variable_porosity"`; negative when the porosity grows with depth),
+  `"roughness"` (m: part of each reflection becomes diffuse, Nord2000), `"bosses"` (small
+  hemispheres or semi-cylinders that change the admittance below k·spacing = 1:
+  `{"shape": "hemisphere" | "semicylinder", "radius" (m), "spacing" (m), "arrangement":
+  "random" | "periodic", "porosity"}`), and `"preset"` + `"source"` when it was made from a
+  published preset.
 - A library may be absent from the list when its data is not on disk. The examples add
   the local libraries `odeon_rooms` (the Odeon halls' own materials) and `bras` (the
   BRAS rooms' materials), both `"redistributable": false`.
@@ -333,7 +337,8 @@ Custom materials:
 | POST | `/api/materials/porous` | preview body + `"name", "category", "description", "scattering"` | Material. From a wool, `physical.sigma_from` keeps the wool, density, band and law (shown in the details' `phase_source`). |
 | POST | `/api/materials/perforated-preview` | `{"kind": "perforated" \| "slotted" \| "mpp", "size_mm" (hole diameter or slot width), "t_mm", "open_pct", "plenum_mm", "wool_mm"?, "wool_sigma"?, "fleece_rayl"?}` | `{"absorption": [7]}` |
 | POST | `/api/materials/perforated` | preview body + `"name", "category", "description", "scattering"` | Material, `physical.type = "perforated"` |
-| POST | `/api/materials/ground-preview` | `{"ground_class": "A".."G"}` or `{"sigma"}` (Pa.s/m2), optional `"alpha_e"` (1/m), `"roughness"` (`"N"`/`"S"`/`"M"`/`"L"` or m) | `{"absorption": [7], "physical"}` |
+| GET | `/api/materials/ground-presets` | none | `{"presets": [{"key", "label", "group", "model": "variable_porosity" \| "delany_bazley", "sigma" (Pa.s/m2), "alpha_e" (1/m or null), "fit_error_db" (or null), "source"}]}`: published fits by site or ground type |
+| POST | `/api/materials/ground-preview` | `{"preset"}` (a preset key: it sets `sigma` and `alpha_e`), or `{"ground_class": "A".."G"}`, or `{"sigma"}` (Pa.s/m2); optional `"alpha_e"` (1/m), `"roughness"` (`"N"`/`"S"`/`"M"`/`"L"` or m), `"bosses"` (see above). 400 for an unknown preset or impossible bosses (spacing under twice the radius). | `{"absorption": [7], "physical"}` |
 | POST | `/api/materials/ground` | preview body + `"name", "category", "description", "scattering"` | Material, `physical.type = "ground"` |
 | DELETE | `/api/materials/{id}` | none | ok (custom only, else 400) |
 | PATCH | `/api/materials/{id}` | `{"name"}` | Material: renamed, **same id** (custom only, else 400, and 404 if unknown) |
@@ -542,7 +547,7 @@ the stored Simulation. `DELETE` removes it.
               "diffraction": true, "conformal": true, "open_scene": false,
               "speech_effort": "normal|raised", "background_noise": "none|NC-35|[7 dB values]",
               "background_recording": null,
-              "head": "model|fabian"}}
+              "head": "model|fabian", "ambisonic_order": 2}}
 ```
 
 - Source `eq_db` (optional, absent or all zeros = flat): 7 octave gains in dB, 125 Hz-8
@@ -568,15 +573,35 @@ the stored Simulation. `DELETE` removes it.
   plane before and/or after the edge (a screen on a ground: the four-path model), with the
   complex UTD coefficient. Materials with a physical model (`ground`, `porous`,
   `table`…) use the model itself; alpha-only ones their fitted admittance.
+- `weather` (Advanced mode, open scenes only, default `null`): refraction by the weather,
+  `{"temperature_gradient": K/m (-0.2 to 0.2), "wind_speed": m/s at 10 m (0-30),
+  "wind_toward_deg": azimuth the wind blows towards, CCW from +X}`. Missing keys are 0.
+  Curved rays replace the direct sound and the flat-ground reflections of each pair, and
+  the parabolic equation gives their low band at long range (engine `BakeConfig.weather`).
+  Each pair needs one flat ground under its source and receiver, or the run fails with a
+  message. Ignored in closed rooms. Facades, screens, receiver grids and animated renders
+  keep straight paths.
 - `rbs_scattering` (default `true`, can be turned off in Advanced mode): adds scattering
   from the size of each surface hit, so a material's scattering should be its roughness
   only (e.g. 0.05 for a smooth wall).
+- `waterhouse` (Advanced mode, optional, `null` = the engine default, off): with the
+  geometrical solver alone, scales its diffuse echogram in the low octaves by Waterhouse's
+  factor 1 / (1 + S c / (8 V f)), the energy far from the walls. Pairs, receiver grids and
+  animated renders without the wave band follow. Ignored when the wave solver runs and in
+  open scenes.
 - `head` (all modes, default `"model"`): the listener head of the binaural IRs and of the
   head-tracked decoder. `"model"` is the parametric sphere (no pinnae). `"fabian"` is the
   measured FABIAN head and torso (TU Berlin, CC BY 4.0, credit mandatory).
   `GET /api/heads` → `[{"id", "name", "available", "credit"}]`. A head whose data is not installed locally
   (`data_hrtf/`, see its README) is listed with `available: false` and refused (400).
   Changing it makes the binaural results stale.
+- `ambisonic_order` (all modes, 1-5, default 2): the order of the ambisonic IRs, (order +
+  1)² channels (ACN/SN3D): `ambi.wav`, the zip, the ambisonic mixes and head tracking.
+  Anything else is refused (400). The engine never synthesises below order 2, and the late
+  noise of degrees 0-2 is drawn the same way at every order: W, so every parameter, and the
+  lower channels do not depend on the order. An order-N IR is the first (N + 1)² channels of
+  a higher-order one, and order 1 the first 4 channels of order 2. Each further channel costs
+  run time (in the estimate) and disk space. Changing it makes the results stale.
 - `speech_effort` and `background_noise` only feed the STI of the results (animated
   renders can also use them, see below): the speech level at 1 m (IEC 60268-16 male
   spectrum, 60 dB(A) normal / 66 dB(A) raised) and the background noise at the listeners
@@ -673,9 +698,21 @@ Show invalid sources and receivers in red. The Run button is disabled unless `ok
 ### Run
 
 `GET /api/simulations/{id}/estimate` → `{"pairs_s", "wave_s", "grids_s", "total_s",
-"transition_hz", "ir_length_s", "gpu", "note"}`: a rough run time from unit costs
-measured on this machine. `ir_length_s` is the IR length the wave solver will run (fixed,
-from `stop_decay_db`, or automatic). 409 while a layer is unassigned. Show it before Run.
+"transition_hz", "ir_length_s", "results_mb", "ambisonic_order", "gpu", "note"}`: a rough
+run time from unit costs measured on this machine. `ir_length_s` is the IR length the run
+will use (fixed, from `stop_decay_db`, or automatic). `pairs_s` includes the synthesis of
+the ambisonic channels above order 2. `results_mb` is the disk space of the pairs' IRs
+(float32: binaural, ambisonic, and the omni IR of each solver with the wave band). 409
+while a layer is unassigned. Show it before Run.
+`wave_s` counts the wave runs of the path the run will take: one or two per source, or one
+per ear and centre probe of each receiver (reciprocity) when that makes fewer runs. The
+receiver grids always run one wave pass per source.
+`memory` (null without a wave band) → `{"cells", "air_cells", "gpu_gb", "host_gb", "n_gpus",
+"gpu_usable_gb", "host_usable_gb", "fixed_cap", "fc_fit_hz", "refusal", "note"}`: the peak
+memory of the wave run, estimated from the mesh (`auralis.engine.memory`), against the free
+memory now less the safety margin. `gpu_gb` is per GPU, null on the CPU. `refusal` is why
+the run would skip its wave band (null when it fits), `fc_fit_hz` the largest transition that
+fits. With `AURALIS_FDTD_MAX_CELLS` set, `fixed_cap` holds it and replaces the memory check.
 
 `POST /api/simulations/{id}/run` → `Job` (409 if not `ok_to_run`).
 
@@ -728,6 +765,8 @@ the omni IR delivered. Above, they come from the geometrical solver's echogram.
 
 - `metrics_ir` (meta): `"omni"`: the ISO 3382 parameters (T20 … Ts, STI) are computed on
   the omnidirectional IR (wave band included). `"binaural mean"` when the run has no Ambisonics response.
+- `ambisonic_order` (meta): the order of the run's ambisonic IRs. Absent before this
+  setting existed: 2.
 - **STI** (IEC 60268-16:2020, indirect method): MTF of the full-band IR (wave band
   included). Speech at the listener = `speech_effort` spectrum at 1 m + G − 20 dB.
   Background noise from the settings. `MTI` per band, `STI_signal_db` the speech level
@@ -764,8 +803,9 @@ the omni IR delivered. Above, they come from the geometrical solver's echogram.
 
 `ir.omni` (and `"source": "omni"`) is the omnidirectional IR when the run produced it.
 The EDC and the frequency response are then computed on it (else on the mean of the
-ears). `GET .../results/{source_id}/{receiver_id}/ambi.wav` → the 9-channel ambisonic IR
-(2nd order, ACN/SN3D, world axes x, y, z, z up, float32, same scale as `ir.wav`).
+ears). `GET .../results/{source_id}/{receiver_id}/ambi.wav` → the ambisonic IR at the
+run's `ambisonic_order` ((order + 1)² channels: 4, 9, 16, 25 or 36; ACN/SN3D, world axes x,
+y, z, z up, float32, same scale as `ir.wav`; a plain PCM/float WAV header).
 
 The IR is decimated to at most ~4000 points (min/max per bucket, so peaks survive). EDC
 per band in dB. FR = magnitude (dB) on log-spaced frequencies 20 Hz–20 kHz, smoothed at
@@ -900,9 +940,10 @@ cards, chosen plots, auralizer strips and A/B/C set-ups). `{}` when nothing was 
   (one row per pair and parameter, columns = bands), Single numbers (STI, SPL Z/A/C),
   Points.
 - `GET /api/simulations/{id}/irs.zip` → per pair `<source>__<receiver>_binaural.wav`
-  (2 ch), `_omni.wav` (1 ch) and `_ambix.wav` (9 ch, 2nd order ACN/SN3D, world axes),
-  float32, one shared scale, plus `parameters.json` and `README.txt`. Runs made before
-  v0.5 have the binaural files only.
+  (2 ch), `_omni.wav` (1 ch) and `_ambix.wav` ((order + 1)² ch at the run's
+  `ambisonic_order`, ACN/SN3D, world axes), float32, one shared scale, plus
+  `parameters.json` and `README.txt` (which says the order). Runs made before v0.5 have the
+  binaural files only.
 - The UI makes graph data, PNG images and clipboard copies from the data above.
 
 ### Reflection tracking
@@ -1006,7 +1047,8 @@ offer it next to the WAV. `GET` on `url` / `credits_url` downloads them.
 The same body to `POST /api/simulations/{id}/mixes` runs it as a background task, in its
 own thread, never in the GPU queue. Bad requests are still refused at once (400 / 409).
 It returns the task `{"id": "x…", "status": "queued|running|done|failed|cancelled",
-"progress": 0-1, "stage": "track 3 / 15", "result": null | <the synchronous response>,
+"progress": 0-1, "stage": "track 3 / 15" (or "channel 12 / 36" in a mix with more channels
+than tracks), "result": null | <the synchronous response>,
 "error"}`.
 - Poll `GET .../mixes/{rid}`. `GET .../mixes` lists the tasks, newest first (a page
   reload picks up a running one).
@@ -1018,22 +1060,37 @@ It returns the task `{"id": "x…", "status": "queued|running|done|failed|cancel
 `"sample_format": "pcm16" | "float32"`: default float32 for binaural, pcm16 for
 ambisonic (half the size).
 
-`"format": "ambisonic"` (default `"binaural"`) mixes with the 9-channel ambisonic IRs
-instead (runs from v0.5). The WAV then has 9 channels (2nd order, ACN/SN3D, world axes)
-and `format` is echoed. It is the input of the head-tracked player:
+`"format": "ambisonic"` (default `"binaural"`) mixes with the ambisonic IRs instead (runs
+from v0.5). The WAV then has the run's (order + 1)² channels (ACN/SN3D, world axes).
+`format` is echoed, with `channels` (2, or (order + 1)²) and `ambisonic_order` (`null` for
+a binaural mix). A mix over the 4 GB limit of a WAV file is refused (400): at 48 kHz in
+16 bit, about 20 minutes at order 5, 80 minutes at order 2. It is the input of the
+head-tracked player:
 
-`GET /api/ambisonic/decoder?fs=48000&head=model` (44100 or 48000, `head` = a `/heads` id)
-→ `{"order": 2, "fs", "head", "n_taps", "latency_samples", "convention": "ACN/SN3D, x
-front, y left, z up", "filters": [9][2][n_taps]}`.
+`GET /api/ambisonic/decoder?fs=48000&head=model&order=2` (44100 or 48000, `head` = a
+`/heads` id, `order` 1-5, default 2) → `{"order", "fs", "head", "n_taps",
+"latency_samples", "convention": "ACN/SN3D, x front, y left, z up", "filters":
+[(order + 1)²][2][n_taps]}`.
 - `n_taps` is 256 with the model head, 1024 with a measured one (its HRIRs are longer).
+- Take the order of the mix: its channel count. The JSON is 0.2 MB (model head) to 0.8 MB
+  (FABIAN) at order 5. Up to order 2 the decoder uses 50 virtual loudspeakers, above
+  3 (order + 1)².
+- Browsers cap an `AudioBuffer` and a channel splitter at 32 channels. Order 5 (36) is
+  played as two groups of whole degrees (0-4: 25 channels, and 5: 11), started at the same
+  sample. The rotation never mixes degrees (286 non-zero entries at order 5): the player
+  applies it in an AudioWorklet, gain nodes being far heavier from order 4 up.
+- To spare the CPU, a client may play a lower order N: the first (N + 1)² channels of the
+  mix with the decoder of order N (an order-N response is exactly the first channels of a
+  higher one). The convolvers, one per channel, are most of the audio thread's load.
 - The ambisonic mix does not depend on the head. The player picks the decoder of the
   simulation's `settings.head`, no new run needed.
 - Binaural output: `ear_e = Σ_ch filters[ch][e] ⊛
   ambi_ch`, after rotating the field, with the head looking along +x. To render a
   listener whose head has yaw ψ (azimuth CCW from +X) and pitch θ, rotate the FIELD by
-  −ψ, −θ (engine: `auralis.engine.ambidecode.rotation_matrix`. For yaw only, (Y, X) and
-  (T, S) rotate by ψ, (V, U) by 2ψ). Initial yaw = the receiver's azimuth.
-- For head-fixed listening, use the direct binaural IR (2nd order limits the accuracy).
+  −ψ, −θ (engine: `auralis.engine.ambidecode.rotation_matrix`. For yaw only, the channels
+  (l, −m) and (l, m) of each degree rotate by mψ: at order 2, (Y, X) and (T, S) by ψ, (V, U)
+  by 2ψ). Initial yaw = the receiver's azimuth.
+- For head-fixed listening, use the direct binaural IR (a low order limits the accuracy).
 
 ## Animated renders (trajectories)
 

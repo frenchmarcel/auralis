@@ -33,7 +33,9 @@ set -x
 # the grid builder must reproduce the Python reference bit for bit: no FMA contraction
 "$CXX" -O3 -std=c++17 -fPIC -pthread -ffp-contract=off \
   -c src/aur_grid.cpp -o "$OUT_TMP/aur_grid.o"
-"$CXX" -O3 -std=c++17 -shared -fPIC -pthread \
+# the CPU solver must match the CUDA emulation bit for bit: aarch64 compilers contract a*b+c
+# into FMA by default (x86-64 does not without -mfma), so contraction is off here too
+"$CXX" -O3 -std=c++17 -shared -fPIC -pthread -ffp-contract=off \
   src/aur_native.cpp "$OUT_TMP/aur_grid.o" -o "$OUT" $EXTRA
 set +x
 echo "OK -> $OUT"

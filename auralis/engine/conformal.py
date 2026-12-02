@@ -361,7 +361,7 @@ def wall_face_areas(scene, vox):
     air = vox.air
     nx, ny, nz = air.shape
     idx = np.full(air.shape, -1, dtype=np.int64)
-    idx[air] = np.arange(int(air.sum()))
+    idx[air] = np.arange(int(np.count_nonzero(air)))
     from . import gridnative
     if gridnative.lib() is not None:
         W, cell_area, stats = gridnative.wall_faces(scene.tri_verts, vox.origin, vox.dx, air,
@@ -369,7 +369,7 @@ def wall_face_areas(scene, vox):
         return W, idx, stats, cell_area
     acc = face_projections(scene.tri_verts, vox.origin, vox.dx,
                            vox.shape, solid=~air)
-    W = np.zeros((int(air.sum()), 6), dtype=np.float64)
+    W = np.zeros((int(np.count_nonzero(air)), 6), dtype=np.float64)
     a_tot = 0.0
     a_mapped = 0.0
     a_dropped = 0.0
@@ -494,6 +494,59 @@ def _axis_inputs(air, frac, shifts):
     return direct, cnt_air, give
 
 
+def _corrections_native(scene, vox, dx, n_air, factor, w_floor, w_cap, phi_cap, smooth_sweeps,
+                        per_axis):
+    """conformal_corrections in a few threaded native calls, with the same floats: no index,
+    cell-area or face-area grid besides face_w, and without diffusion no donation grid."""
+    from . import gridnative
+    from .fdtd import _GridTimer
+    tm = _GridTimer("conformal")
+    air = vox.air
+    frac, F = fine_air_fractions(scene, vox, factor=factor)
+    tm("fine fractions")
+    rad_f = 0.5 * np.sqrt(3.0) * dx / F
+    face_w, fstats, n_wf, n_capped = gridnative.wall_faces_fw(
+        scene.tri_verts, vox.origin, dx, air, _MAX_WALK, frac, rad_f, dx ** 3, dx * dx,
+        w_floor, w_cap, n_air=n_air)
+    tm("wall faces")
+    excess_axis = None
+    if smooth_sweeps == 0:
+        phi, n_over, ex_cells, ex_vals, ex_phi, orph = gridnative.donate_axis(
+            air, frac, phi_cap, n_air=n_air)
+        v_orphan = float(frac.ravel()[orph].sum()) * dx ** 3
+        if per_axis:
+            tot = ex_vals.sum(axis=0)
+            capped = np.minimum(ex_phi, phi_cap) - 1.0
+            # the cap scales the three parts alike
+            ex_vals *= np.where(tot > 1e-12, capped / np.maximum(tot, 1e-12), 0.0)
+            excess_axis = (ex_cells, ex_vals)
+    else:
+        phi, orphan = gridnative.donate(air, frac, smooth_sweeps, _T_DIFF)
+        v_orphan = float(frac[orphan].sum()) * dx ** 3
+        del orphan
+        n_over = int((phi > phi_cap).sum())
+        phi = np.minimum(phi, phi_cap)
+    del frac
+    tm("donation")
+    v_air = n_air * dx ** 3
+    v_donated = float(phi.sum() - n_air) * dx ** 3
+    stats = dict(fstats)
+    stats.update({
+        "factor": int(F),
+        "vol_air_disc_m3": v_air,
+        "vol_donated_m3": v_donated,
+        "vol_orphan_m3": v_orphan,
+        "vol_gain_pct": 100.0 * v_donated / max(v_air, 1e-12),
+        "n_faces_data": n_wf,
+        "n_faces_capped": n_capped,
+        "n_phi_capped": n_over,
+    })
+    if per_axis:
+        stats["excess_axis"] = excess_axis
+    tm("stats", done=True)
+    return phi, face_w, stats
+
+
 def conformal_corrections(scene, vox, factor: int = 3,
                           w_floor: float = 0.05, w_cap: float = 3.0,
                           phi_cap: float = 4.0, smooth_sweeps: int = 8,
@@ -506,7 +559,12 @@ def conformal_corrections(scene, vox, factor: int = 3,
     It is sparse (only cells with an excess) and leaves phi itself unchanged."""
     dx = float(vox.dx)
     air = vox.air
-    n_air = int(air.sum())
+    n_air = int(np.count_nonzero(air))
+    from . import gridnative
+    if (gridnative.has_fast_conformal() and (not per_axis or int(smooth_sweeps) == 0)
+            and os.environ.get("AURALIS_CONFORMAL_AXIS_NUMPY", "0") != "1"):
+        return _corrections_native(scene, vox, dx, n_air, factor, w_floor, w_cap, phi_cap,
+                                   int(smooth_sweeps), per_axis)
     W_m2, idx, fstats, cell_area = wall_face_areas(scene, vox)
 
     # F_used = REAL factor (a memory fallback can lower it): it is the

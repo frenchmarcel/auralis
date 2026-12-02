@@ -81,6 +81,7 @@ def ir_zip(sim, meta, results_dir):
     src_n, rcv_n = _names(sim)
     buf = io.BytesIO()
     scale = float(meta.get("ir_scale", 1.0))
+    n_ambi = None
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for p in meta["pairs"]:
             path = os.path.join(results_dir, "irs", "%s__%s.npy" % (p["source_id"],
@@ -93,23 +94,29 @@ def ir_zip(sim, meta, results_dir):
             ap = path[:-4] + "_ambi.npy"
             if os.path.exists(ap):
                 ambi = np.load(ap) * scale
+                n_ambi = ambi.shape[1]
                 files += [("omni", ambi[:, 0]), ("ambix", ambi)]
             for kind, data in files:
                 tmp = io.BytesIO()
                 _wav_bytes(tmp, data, int(meta["fs"]))
                 z.writestr("%s_%s.wav" % (stem, kind), tmp.getvalue())
         z.writestr("parameters.json", json.dumps(meta, indent=1))
+        ambix = ""
+        if n_ambi:
+            from .sounds import ambi_order_of, ordinal
+            ambix = ("  *_ambix.wav     %d channels, %s-order ambisonics, ACN order, SN3D\n"
+                     "                  (AmbiX), world axes: x, y, z of the model, z up\n"
+                     % (n_ambi, ordinal(ambi_order_of(n_ambi))))
         z.writestr("README.txt",
                    "Auralis impulse responses - %s\n\n"
                    "Per source/receiver pair, float32 WAV at %d Hz:\n"
                    "  *_binaural.wav  2 channels (left, right) for headphones\n"
                    "  *_omni.wav      1 channel, omnidirectional pressure (the parameters are\n"
                    "                  computed on it)\n"
-                   "  *_ambix.wav     9 channels, 2nd-order ambisonics, ACN order, SN3D\n"
-                   "                  (AmbiX), world axes: x, y, z of the model, z up\n"
+                   "%s"
                    "All files share one scale factor (%.6g), so their relative levels are those\n"
                    "of the simulation. parameters.json holds the room-acoustic parameters.\n"
-                   % (sim["name"], int(meta["fs"]), scale))
+                   % (sim["name"], int(meta["fs"]), ambix, scale))
     return buf.getvalue()
 
 

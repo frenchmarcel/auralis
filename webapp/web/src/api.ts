@@ -318,14 +318,44 @@ export interface PorousBody {
 
 export type WoolKind = 'glass' | 'rock';
 
-/** Outdoor ground: a Nord2000 class (A-G) or an effective flow resistivity (Pa·s/m²). */
+/** Small bosses on a ground: they change its admittance below the frequency where k·spacing = 1. */
+export interface GroundBosses {
+  shape: 'hemisphere' | 'semicylinder';
+  /** m */
+  radius: number;
+  /** Mean centre-to-centre spacing (m). */
+  spacing: number;
+  arrangement: 'random' | 'periodic';
+  /** Air-filled porosity of the ground the bosses are made of (0 = hard). */
+  porosity: number;
+}
+
+/** Outdoor ground: a published preset, a Nord2000 class (A-G) or an effective flow resistivity (Pa·s/m²). */
 export interface GroundBody {
+  /** Key of a published preset (GET /materials/ground-presets): it sets sigma and alpha_e. */
+  preset?: string;
   ground_class?: string;
   sigma?: number;
   /** Two-parameter model: rate of porosity change with depth (1/m); null = Delany-Bazley. */
   alpha_e?: number | null;
   /** Nord2000 roughness class: N, S, M or L. */
   roughness?: string;
+  bosses?: GroundBosses | null;
+}
+
+/** GET /materials/ground-presets: published ground parameters, each with its source. */
+export interface GroundPreset {
+  key: string;
+  label: string;
+  group: string;
+  model: 'variable_porosity' | 'delany_bazley';
+  /** Pa·s/m² */
+  sigma: number;
+  /** 1/m, null for Delany-Bazley */
+  alpha_e: number | null;
+  /** Fitting error printed with the values (dB), when there is one. */
+  fit_error_db: number | null;
+  source: string;
 }
 
 export interface NewGroundMaterialBody extends GroundBody {
@@ -518,7 +548,7 @@ export interface RenderBody {
   receiver_id: string;
   master_db: number;
   strips: RenderStrip[];
-  /** binaural (default) or ambisonic: a 9-channel WAV (2nd order, ACN/SN3D, world axes). */
+  /** binaural (default) or ambisonic: a WAV at the run's order, (order + 1)^2 channels (ACN/SN3D, world axes). */
   format?: RenderFormat;
 }
 
@@ -532,7 +562,7 @@ export interface AmbisonicDecoder {
   n_taps: number;
   latency_samples: number;
   convention: string;
-  /** [9][2][n_taps] */
+  /** [(order + 1)^2][2][n_taps] */
   filters: number[][][];
 }
 
@@ -551,6 +581,33 @@ export interface RunEstimate {
   total_s: number;
   transition_hz: number | null;
   gpu: boolean;
+  /** IR length the run will use (s). */
+  ir_length_s?: number | null;
+  /** Disk space of the pairs' IRs (MB): binaural, ambisonic and per-solver omni, float32. */
+  results_mb?: number;
+  ambisonic_order?: number;
+  /** Memory of the wave run against what this machine has free now (null: no wave band). */
+  memory?: WaveMemoryEstimate | null;
+  note: string;
+}
+
+/** GPU and host memory of the wave run, estimated from the mesh before Run. */
+export interface WaveMemoryEstimate {
+  cells: number;
+  air_cells: number;
+  /** Peak on each GPU used (GB), null on the CPU. */
+  gpu_gb: number | null;
+  host_gb: number;
+  n_gpus: number;
+  /** Free memory less the safety margin (GB), null when unknown. */
+  gpu_usable_gb: number | null;
+  host_usable_gb: number | null;
+  /** AURALIS_FDTD_MAX_CELLS when set: a fixed limit replaces the memory check. */
+  fixed_cap: number | null;
+  /** Largest transition that fits, when the run does not. */
+  fc_fit_hz: number | null;
+  /** Why the wave band would be skipped, null when it fits. */
+  refusal: string | null;
   note: string;
 }
 
@@ -564,6 +621,10 @@ export interface RenderResult {
   n_sources: number;
   receiver_id?: string;
   format?: RenderFormat;
+  /** Channels of the WAV: 2 (binaural) or (order + 1)^2 (ambisonic). */
+  channels?: number;
+  /** Ambisonic mixes: the order of the run's ambisonic IRs. */
+  ambisonic_order?: number | null;
 }
 
 /** POST /simulations/{id}/mixes: the render of POST .../render as a background task. */
@@ -628,6 +689,20 @@ export interface SimulationSettings {
   rbs_scattering?: boolean;
   /** Listener head of the binaural rendering: a /heads id ("model" = spherical model). */
   head?: string;
+  /** Order of the ambisonic IRs (1-5, default 2): (order + 1)^2 channels. */
+  ambisonic_order?: number;
+  /** Advanced, open scenes only: refraction by the weather (null = still, uniform air). */
+  weather?: WeatherSettings | null;
+}
+
+/** Weather of an open scene: the effective sound speed profile the paths are bent by. */
+export interface WeatherSettings {
+  /** dT/dz in K/m (-0.2 to 0.2): > 0 an inversion (sound bends down), < 0 a lapse (up). */
+  temperature_gradient: number;
+  /** Wind speed at 10 m height, m/s (0-30), logarithmic profile over 0.1 m roughness. */
+  wind_speed: number;
+  /** Azimuth the wind blows towards, degrees counterclockwise from +X. */
+  wind_toward_deg: number;
 }
 
 /** GET /heads: listener heads of the binaural rendering. */
@@ -869,6 +944,8 @@ export interface Results {
   pairs: ResultPair[];
   /** "omni": ISO 3382 parameters from the omnidirectional IR; "binaural mean": runs before v0.5. */
   metrics_ir?: 'omni' | 'binaural mean';
+  /** Order of the ambisonic IRs of the run (absent: 2). */
+  ambisonic_order?: number;
   /** Sources whose wave band failed: they use the geometrical solver over the whole band. */
   wave_failed?: WaveFailure[];
   grids?: GridRunInfo[];
@@ -1177,6 +1254,7 @@ export const api = {
     request<PorousPreview>('POST', '/materials/porous-preview', body),
   createPorousMaterial: (body: NewPorousMaterialBody) =>
     request<Material>('POST', '/materials/porous', body),
+  groundPresets: () => request<{ presets: GroundPreset[] }>('GET', '/materials/ground-presets'),
   groundPreview: (body: GroundBody) => request<{ absorption: number[] }>('POST', '/materials/ground-preview', body),
   createGroundMaterial: (body: NewGroundMaterialBody) => request<Material>('POST', '/materials/ground', body),
   perforatedPreview: (body: PerforatedBody) =>
@@ -1240,8 +1318,8 @@ export const api = {
   startMix: (simId: string, body: RenderBody) => request<MixTask>('POST', `/simulations/${enc(simId)}/mixes`, body),
   getMix: (simId: string, rid: string) => request<MixTask>('GET', `/simulations/${enc(simId)}/mixes/${enc(rid)}`),
   cancelMix: (simId: string, rid: string) => request<MixTask>('POST', `/simulations/${enc(simId)}/mixes/${enc(rid)}/cancel`),
-  getAmbisonicDecoder: (fs: number, head = 'model') =>
-    request<AmbisonicDecoder>('GET', `/ambisonic/decoder?fs=${fs}&head=${enc(head)}`),
+  getAmbisonicDecoder: (fs: number, head = 'model', order = 2) =>
+    request<AmbisonicDecoder>('GET', `/ambisonic/decoder?fs=${fs}&head=${enc(head)}&order=${order}`),
   getHeads: () => request<HeadInfo[]>('GET', '/heads'),
   getEstimate: (id: string) => request<RunEstimate>('GET', `/simulations/${enc(id)}/estimate`),
 

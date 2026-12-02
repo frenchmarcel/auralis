@@ -345,11 +345,54 @@ def take_turns(tracks, fs, n, gap_s=0.5, start_s=0.5):
     return out, turns
 
 
+def _convolve_sum(tracks, hs, gains, n, tick):
+    """(n, ch) sum of the tracks convolved with their (m, ch) IRs, by FFT. The memory is
+    held to the output plus either the tracks' spectra (fewer tracks than channels: an
+    ambisonic mix) or one spectrum per channel (many tracks: an ensemble), never the
+    product of the two."""
+    n_ch = int(hs[0].shape[1])
+    nfft = 1 << int(math.ceil(math.log2(n)))
+    y = np.empty((n, n_ch))
+    if len(tracks) < n_ch:
+        spectra = []
+        for k, (x, g) in enumerate(zip(tracks, gains)):
+            tick(0.1 + 0.2 * k / len(tracks), "track %d / %d" % (k + 1, len(tracks)))
+            spectra.append(np.fft.rfft(x * g, nfft))
+        for c in range(n_ch):
+            tick(0.3 + 0.6 * c / n_ch, "channel %d / %d" % (c + 1, n_ch))
+            acc = np.zeros(nfft // 2 + 1, dtype=complex)
+            for X, h in zip(spectra, hs):
+                acc += X * np.fft.rfft(h[:, c], nfft)
+            y[:, c] = np.fft.irfft(acc, nfft)[:n]
+        return y
+    acc = np.zeros((n_ch, nfft // 2 + 1), dtype=complex)
+    for k, (x, h, g) in enumerate(zip(tracks, hs, gains)):
+        tick(0.1 + 0.8 * k / len(tracks), "track %d / %d" % (k + 1, len(tracks)))
+        X = np.fft.rfft(x * g, nfft)
+        for c in range(n_ch):
+            acc[c] += X * np.fft.rfft(h[:, c], nfft)
+    for c in range(n_ch):
+        y[:, c] = np.fft.irfft(acc[c], nfft)[:n]
+    return y
+
+
+def ambi_order_of(n_ch):
+    """Ambisonic order of a (order + 1)^2-channel signal."""
+    order = int(round(math.sqrt(n_ch))) - 1
+    if order < 1 or (order + 1) ** 2 != n_ch:
+        raise ValueError("%d channels is not a full ambisonic order" % n_ch)
+    return order
+
+
+def ordinal(n):
+    return "%d%s" % (n, {1: "st", 2: "nd", 3: "rd"}.get(n, "th"))
+
+
 def render(strips, irs, ir_fs, out_dir, master_db=0.0, tag="", pcm16=False, progress=None):
     """Mix: strips = [(sound_path, gain_db, label, credit)], irs = matching (n, ch) IRs at
-    ir_fs (2 ch binaural, or 9 ch ambisonic). Spectra are accumulated so each player
-    costs one track FFT. progress(frac, stage) returning False cancels (KeyboardInterrupt).
-    Returns (wav path, credits path, info)."""
+    ir_fs (2 ch binaural, or (order + 1)^2 ch ambisonic). Spectra are accumulated so each
+    player costs one track FFT. progress(frac, stage) returning False cancels
+    (KeyboardInterrupt). Returns (wav path, credits path, info)."""
     def tick(frac, stage):
         if progress is not None and progress(frac, stage) is False:
             raise KeyboardInterrupt("render cancelled")
@@ -360,27 +403,31 @@ def render(strips, irs, ir_fs, out_dir, master_db=0.0, tag="", pcm16=False, prog
     tracks = [_resample(x, f, fs) for x, f in tracks]
     hs = [_resample(np.asarray(h, dtype=np.float64), ir_fs, fs) for h in irs]
     n = max(len(x) for x in tracks) + max(len(h) for h in hs)
-    nfft = 1 << int(math.ceil(math.log2(n)))
-    acc = np.zeros((nfft // 2 + 1, hs[0].shape[1]), dtype=complex)
-    for k, (x, h, (_p, gain_db, *_rest)) in enumerate(zip(tracks, hs, strips)):
-        tick(0.1 + 0.8 * k / len(strips), "track %d / %d" % (k + 1, len(strips)))
-        acc += np.fft.rfft(x * 10 ** (gain_db / 20.0), nfft)[:, None] * np.fft.rfft(h, nfft, axis=0)
+    n_ch = int(hs[0].shape[1])
+    if 44 + n * n_ch * (2 if pcm16 else 4) >= 2 ** 32:
+        raise ValueError("the mix would be over the 4 GB limit of a WAV file (%d channels, "
+                         "%.0f s): shorten the recordings or lower the ambisonic order"
+                         % (n_ch, n / fs))
+    y = _convolve_sum(tracks, hs, [10 ** (st[1] / 20.0) for st in strips], n, tick)
     tick(0.9, "writing the file")
-    y = np.fft.irfft(acc, nfft, axis=0)[:n] * 10 ** (master_db / 20.0)
+    y *= 10 ** (master_db / 20.0)
     peak = float(np.abs(y).max()) or 1.0
     norm = 0.891 / peak                                   # -1 dBFS
     y *= norm
-    key = hashlib.sha1(json.dumps([(s[0], s[1]) for s in strips] + [master_db, tag, pcm16]).encode()
+    # the channel count is in the key: the same strips at another order are another file
+    key = hashlib.sha1(json.dumps([(s[0], s[1]) for s in strips]
+                                  + [master_db, tag, pcm16, n_ch]).encode()
                        ).hexdigest()[:10] + ("_" + tag if tag else "")
     os.makedirs(out_dir, exist_ok=True)
     wav = os.path.join(out_dir, "render_%s.wav" % key)
-    write_wav(wav, y.astype(np.float32), fs, float32=not pcm16)    # normalised: 16 bit is safe
+    y = y.astype(np.float32)                              # the float64 copy is let go
+    write_wav(wav, y, fs, float32=not pcm16)              # normalised: 16 bit is safe
     credits = sorted({s[3] for s in strips if s[3]})
     txt = os.path.join(out_dir, "render_%s_credits.txt" % key)
     with open(txt, "w", encoding="utf-8") as fh:
         fh.write("Auralis %s render - %d sources\n\n" % (
-            "2nd-order ambisonic (ACN/SN3D, 9 channels)" if tag == "ambix" else "binaural",
-            len(strips)))
+            "%s-order ambisonic (ACN/SN3D, %d channels)" % (ordinal(ambi_order_of(n_ch)), n_ch)
+            if tag == "ambix" else "binaural", len(strips)))
         if credits:
             fh.write("Credits (required by the recordings' licences):\n")
             for c in credits:

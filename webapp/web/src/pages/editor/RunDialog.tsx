@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, errorMessage, type Job, type RunEstimate, type Simulation, type Validation } from '../../api';
 import { Modal, ProgressBar, Spinner, StatusBadge } from '../../components/ui';
-import { fmtDate, fmtDuration, fmtHz, plural } from '../../lib/format';
+import { fmtDate, fmtDuration, fmtHz, fmtNum, plural } from '../../lib/format';
 import { href } from '../../lib/router';
 
 const ACTIVE = new Set(['queued', 'running']);
@@ -262,15 +262,46 @@ export function RunConfirmDialog({
                     ? '–'
                     : 'not used'}
               </dd>
+              {est.memory && (
+                <>
+                  <dt>Wave memory</dt>
+                  <dd>
+                    {est.memory.gpu_gb != null &&
+                      `GPU ${fmtNum(est.memory.gpu_gb, 1)} GB${est.memory.n_gpus > 1 ? ` on each of ${est.memory.n_gpus}` : ''}${
+                        est.memory.gpu_usable_gb != null ? ` of ${fmtNum(est.memory.gpu_usable_gb, 1)} usable` : ''
+                      } · `}
+                    host {fmtNum(est.memory.host_gb, 1)} GB
+                    {est.memory.host_usable_gb != null && ` of ${fmtNum(est.memory.host_usable_gb, 1)} usable`} ·{' '}
+                    {fmtNum(est.memory.cells / 1e6, est.memory.cells < 1e7 ? 1 : 0)} M cells
+                  </dd>
+                </>
+              )}
               <dt>Receiver grids</dt>
               <dd>{est.grids_s > 0 ? fmtDuration(est.grids_s) : 'none'}</dd>
+              {est.results_mb != null && est.results_mb > 0 && (
+                <>
+                  <dt>Results on disk</dt>
+                  <dd>
+                    about {fmtNum(est.results_mb, est.results_mb < 10 ? 1 : 0)} MB · IRs of {fmtNum(est.ir_length_s ?? null, 1)} s, ambisonic order {est.ambisonic_order ?? 2} ({((est.ambisonic_order ?? 2) + 1) ** 2} channels)
+                  </dd>
+                </>
+              )}
             </dl>
+            {est.memory?.refusal && (
+              <div className="warn-box small">
+                The wave band will be skipped: {est.memory.refusal}.
+                {est.memory.fc_fit_hz != null && est.memory.fc_fit_hz > 0
+                  ? ` A transition of about ${fmtHz(est.memory.fc_fit_hz)} fits${
+                      st.mode === 'advanced' && st.transition_hz ? '' : ' (an automatic transition is lowered to it)'
+                    }.`
+                  : ''}
+              </div>
+            )}
             {!est.gpu && est.wave_s > 0 && (
               <div className="warn-box small">No GPU available: the wave solver runs on the CPU (about 50× slower than on the GPU).</div>
             )}
             <div className="muted small">
-              {est.note}
-              {est.wave_s > 0 && !(st.mode === 'advanced' && st.ir_length_s) ? '; the wave-solver part assumes a 2 s IR unless a fixed IR length is set' : ''}.
+              {est.note}.
             </div>
           </>
         ) : estError ? (

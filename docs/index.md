@@ -72,8 +72,11 @@ user-guide/examples
 
 engine/overview
 engine/wave-solver
+engine/directivity-from-geometry
 engine/geometrical-solver
 engine/outdoor-ground
+engine/outdoor-weather
+engine/outdoor-turbulence
 engine/hybrid
 engine/moving-sources
 engine/binaural-ambisonics

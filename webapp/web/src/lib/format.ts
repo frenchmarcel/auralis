@@ -39,3 +39,8 @@ export function fmtHz(f: number | null | undefined): string {
 export function plural(n: number, word: string, pluralWord?: string): string {
   return `${n} ${n === 1 ? word : pluralWord ?? `${word}s`}`;
 }
+
+/** "1st", "2nd", "5th"… (small numbers). */
+export function ordinal(n: number): string {
+  return `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
+}

@@ -9,12 +9,35 @@ Pick a result, a sound and a listening mode:
 
 - **Binaural, fixed head.** The sound is convolved with the binaural impulse
   response. This is the exact result for one head direction.
-- **Head tracking.** The sound is convolved with the second-order Ambisonics
-  response. When you turn your head, the field turns and a binaural decoder
-  renders it. No acoustic computation runs again.
+- **Head tracking.** The sound is convolved with the Ambisonics response, at the
+  order set in the simulation settings (2 by default). When you turn your head,
+  the field turns and a binaural decoder renders it. No acoustic computation runs
+  again.
 
 You can switch between results (A, B and C) to compare them with the same
 sound.
+
+### Head tracking and the order
+
+The server mixes every source into one Ambisonics file at the receiver, at the order
+of the simulation. You can download the mix. The browser then turns the field and
+decodes it to binaural, with one convolver per channel. Order 5 has 36 channels.
+Browsers hold at most 32 channels in one buffer, so the player splits the file into
+two groups and starts them on the same sample.
+
+A higher order costs more:
+
+- The mix takes about five times longer at order 5 than at order 2.
+- The browser runs four times as many convolvers. With the measured head (FABIAN),
+  order 5 can be too heavy for the audio thread of a laptop.
+
+After loading a mix, the panel shows the audio load measured in your browser. Above
+70 % of real time, playback may stutter. Then pick a lower order in **Play at order**.
+The player keeps the first channels of the mix, which are exactly the response at
+that order, so no new mix is needed.
+
+A higher order is closer to the exact binaural response of the fixed head, but it is
+never the same.
 
 ```{figure} ../images/auralizer.jpg
 :alt: The Auralizer with a top view of the seminar room and the playback controls

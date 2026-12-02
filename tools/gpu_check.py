@@ -58,18 +58,29 @@ def main():
     from auralis.engine import air as airmod
     air = airmod.air_attenuation_db_per_m(
         np.array(rm.CENTERS, float), 20.0, 50.0)
+
+    def raw(eng):
+        return eng.trace(np.array([4.0, 1.8, 1.5]),
+                         np.array([2.1, 5.7, 1.3]), 400000, 200, 1.5,
+                         1e-3, 1500, 343.0, air, spec_exclude_order=2,
+                         seed=7)
+
     hists = {}
     for nom, lp in (("natif", None), ("cuda", gp)):
         eng = native.NativeEngine(scene, lib_path=lp)
         t0 = time.time()
-        h = eng.trace(np.array([4.0, 1.8, 1.5]),
-                      np.array([2.1, 5.7, 1.3]), 400000, 200, 1.5,
-                      1e-3, 1500, 343.0, air, spec_exclude_order=2,
-                      seed=7)[0]
+        h = raw(eng)[0]
         dt = time.time() - t0
         hists[nom] = (h, dt)
         print("raw trace %-5s : %6.2f s  (version %s)"
               % (nom, dt, eng.version))
+    # the GPU sums in fixed point: a second call must give the same bits
+    h0, d0, s0 = raw(eng)
+    h1, d1, s1 = raw(eng)
+    same = np.array_equal(h0, h1) and np.array_equal(d0, d1) and s0 == s1
+    print("raw trace cuda, twice: %s" % (
+        "bit-identical" if same else "DIFFERENT, max %.1e relative"
+        % (np.abs(h1 - h0).max() / max(np.abs(h0).max(), 1e-30))))
     eb = [(hists["cuda"][0][b].sum(), hists["natif"][0][b].sum())
           for b in range(7)]
     dmax = max(abs(a / max(b, 1e-30) - 1) for a, b in eb) * 100
@@ -121,7 +132,7 @@ def main():
           "(expected < ~3 %%)" % dE.max())
     print("T30(1k) gap: %.3f s | tracer speed-up: x%.1f"
           % (dT, out["native"][2] / max(out["gpu"][2], 1e-9)))
-    ok = dE.max() < 3.0 and dT < 0.05
+    ok = dE.max() < 3.0 and dT < 0.05 and same
     print("VERDICT:", "OK - the GPU reproduces the native engine" if ok
           else "SUSPECT GAP - report this output")
     return 0 if ok else 2

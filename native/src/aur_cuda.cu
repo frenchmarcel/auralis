@@ -14,6 +14,10 @@
 #include <mutex>
 #include <thread>
 
+/* weights of the first and second neighbours of the 4th-order stencil (mask 2 cells) */
+#define AUR_C4NB (4.0f / 3.0f)
+#define AUR_C4NB2 (-1.0f / 12.0f)
+
 #if defined(__CUDACC__)
   #define AUR_GPU 1
   #include <cuda_runtime.h>
@@ -70,7 +74,9 @@ struct APcg32 {
 
 /* Atomics: real on GPU, plain adds in emulation */
 #if AUR_GPU
-__device__ __forceinline__ void aurAtomicAddF(float* a, float v) { atomicAdd(a, v); }
+__device__ __forceinline__ void aurAtomicAddU(unsigned long long* a, unsigned long long v) {
+    atomicAdd(a, v);
+}
 __device__ __forceinline__ void aurAtomicAddD(double* a, double v) {
   #if __CUDA_ARCH__ >= 600
     atomicAdd(a, v);
@@ -84,9 +90,52 @@ __device__ __forceinline__ void aurAtomicAddD(double* a, double v) {
   #endif
 }
 #else
-DEVFN void aurAtomicAddF(float* a, float v) { *a += v; }
+DEVFN void aurAtomicAddU(unsigned long long* a, unsigned long long v) { *a += v; }
 DEVFN void aurAtomicAddD(double* a, double v) { *a += v; }
 #endif
+
+/* Tracer sums in fixed point. A deposit v adds K = round(|v| 2^S), with the sign of v, to three
+ * signed 64-bit counters: bits 0-31, bits 32-63 and bits 64 and up of K. Integer addition is
+ * associative, so the totals do not depend on the order of the atomics and two runs are
+ * bit-identical. A float mantissa spans at most two of these limbs: two atomics at most. */
+#define AUR_FIX_LIMBS 3
+/* each low limb adds less than 2^32: carries are folded every 2^30 additions at most */
+#define AUR_FIX_MAX_ADDS (1ll << 30)
+
+/* 1 if v is beyond the bound the scale was set for, or not finite (nothing is added). */
+KERNFN int fix_add(unsigned long long* acc, float v, int S, int sh_max) {
+    uint32_t u;
+#if AUR_GPU
+    u = __float_as_uint(v);
+#else
+    std::memcpy(&u, &v, sizeof u);
+#endif
+    int ex = (int)((u >> 23) & 0xffu);
+    uint64_t m = u & 0x7fffffu;
+    if (ex == 0) ex = 1; else m |= 0x800000u;
+    const int sh = ex - 150 + S;                 /* K = m 2^sh */
+    if (ex == 255 || sh > sh_max) return 1;
+    uint64_t lo, hi = 0;
+    if (sh >= 64)      { lo = 0; hi = m << (sh - 64); }
+    else if (sh > 40)  { lo = m << sh; hi = m >> (64 - sh); }
+    else if (sh >= 0)  lo = m << sh;
+    else if (sh > -26) lo = (m + (1ull << (-sh - 1))) >> -sh;
+    else return 0;
+    const unsigned long long k[AUR_FIX_LIMBS] = {lo & 0xffffffffull, lo >> 32, hi};
+    const bool neg = (u >> 31) != 0;
+    for (int i = 0; i < AUR_FIX_LIMBS; ++i)
+        if (k[i]) aurAtomicAddU(acc + i, neg ? 0ull - k[i] : k[i]);
+    return 0;
+}
+
+/* Folds the carries of the two low limbs into the next: they are back in [0, 2^32). */
+DEVFN void fix_fold(unsigned long long* acc) {
+    long long c0 = (long long)acc[0], c1 = (long long)acc[1], c2 = (long long)acc[2];
+    c1 += c0 >> 32; c0 &= 0xffffffffll;
+    c2 += c1 >> 32; c1 &= 0xffffffffll;
+    acc[0] = (unsigned long long)c0; acc[1] = (unsigned long long)c1;
+    acc[2] = (unsigned long long)c2;
+}
 
 /* Device scene: device pointers on GPU, host pointers in EMU */
 struct DevScene {
@@ -225,6 +274,8 @@ struct KParams {
     const float* rbs_w;
     float band_hz[16];
     int32_t has_rbs;
+    /* fixed-point sums: scale 2^fix_s, deposits of exponent above fix_sh_max are refused */
+    int32_t fix_s, fix_sh_max;
 };
 
 /* reflection-based scattering (Christensen & Rindel 2005, eqs. 1-5)  */
@@ -238,11 +289,13 @@ DEVFN float rbs_sd(float f, float l, float w, float cos_i, float astar, float c)
 DEVFN float rbs_combine(float sd, float ss) { return 1.f - (1.f - sd) * (1.f - ss); }
 DEVFN float rbs_astar(float di, float dr) { return di * dr / fmaxf(2.f * (di + dr), 1e-12f); }
 
-/* One ray, the physics of aur_native.cpp. A PCG32 stream per ray (CPU: per thread) and float
- * atomics (CPU: double per thread): statistically equal to the CPU, not bit for bit. The GPU
- * atomic order varies from run to run; EMU is deterministic. */
+/* One ray, the physics of aur_native.cpp. A PCG32 stream per ray (CPU: per thread) and
+ * fixed-point sums (CPU: double per thread): statistically equal to the CPU, not bit for bit.
+ * The sums are exact integers, so the GPU result does not depend on the order of the rays.
+ * acc: per time bin, the NB bands then the 3 direction components, AUR_FIX_LIMBS counters each.
+ * stats4: bounces, escaped rays, deposits, refused deposits. */
 KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
-                         float* hist, float* dirs, double* stats3) {
+                         unsigned long long* acc, double* stats4) {
     APcg32 rng;
     rng.init(kp.seed + 0x9e3779b97f4a7c15ULL * (uint64_t)(ri + 1),
              77 + (uint64_t)ri);
@@ -277,6 +330,8 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
                                   specular segment, (1 - s_b) / (1 - s_mean) */
     for (int b = 0; b < NB; ++b) wsp[b] = 1.f;
     double bounces = 0.0, escaped = 0.0, deposits = 0.0;
+    int refused = 0;
+    const int NE = NB + 3;
     const int K = kp.spec_exclude_order;
     const float cap = kp.energy_cap;
 
@@ -313,14 +368,17 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
                                 * expf(-kp.kair[b] * tc)
                                 * (double)kp.det_w * kp.inv_n);
                             if (kp.has_rbs) dep *= wsp[b];
-                            aurAtomicAddF(&hist[(size_t)b * kp.n_bins + bin],
-                                          dep);
+                            refused += fix_add(acc + ((size_t)bin * NE + b) * AUR_FIX_LIMBS,
+                                               dep, kp.fix_s, kp.fix_sh_max);
                             wsum += dep;
                         }
                         /* DOA: energy flies along d, arrives from -d  */
-                        aurAtomicAddF(&dirs[(size_t)bin * 3 + 0], -wsum * d.x);
-                        aurAtomicAddF(&dirs[(size_t)bin * 3 + 1], -wsum * d.y);
-                        aurAtomicAddF(&dirs[(size_t)bin * 3 + 2], -wsum * d.z);
+                        unsigned long long* ad = acc + ((size_t)bin * NE + NB) * AUR_FIX_LIMBS;
+                        refused += fix_add(ad, -wsum * d.x, kp.fix_s, kp.fix_sh_max);
+                        refused += fix_add(ad + AUR_FIX_LIMBS, -wsum * d.y, kp.fix_s,
+                                           kp.fix_sh_max);
+                        refused += fix_add(ad + 2 * AUR_FIX_LIMBS, -wsum * d.z, kp.fix_s,
+                                           kp.fix_sh_max);
                         deposits += 1.0;
                     }
                 }
@@ -389,16 +447,17 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
                                                  scat[b]);
                             float dep = (float)((double)Eref[b] * sv * geo
                                        * expf(-kp.kair[b] * dR) * kp.inv_n);
-                            aurAtomicAddF(&hist[(size_t)b * kp.n_bins + bin],
-                                          dep);
+                            refused += fix_add(acc + ((size_t)bin * NE + b) * AUR_FIX_LIMBS,
+                                               dep, kp.fix_s, kp.fix_sh_max);
                             wsum += dep;
                         }
-                        aurAtomicAddF(&dirs[(size_t)bin * 3 + 0],
-                                      wsum * (hp.x - kp.rcv.x) / dR);
-                        aurAtomicAddF(&dirs[(size_t)bin * 3 + 1],
-                                      wsum * (hp.y - kp.rcv.y) / dR);
-                        aurAtomicAddF(&dirs[(size_t)bin * 3 + 2],
-                                      wsum * (hp.z - kp.rcv.z) / dR);
+                        unsigned long long* ad = acc + ((size_t)bin * NE + NB) * AUR_FIX_LIMBS;
+                        refused += fix_add(ad, wsum * (hp.x - kp.rcv.x) / dR, kp.fix_s,
+                                           kp.fix_sh_max);
+                        refused += fix_add(ad + AUR_FIX_LIMBS, wsum * (hp.y - kp.rcv.y) / dR,
+                                           kp.fix_s, kp.fix_sh_max);
+                        refused += fix_add(ad + 2 * AUR_FIX_LIMBS, wsum * (hp.z - kp.rcv.z) / dR,
+                                           kp.fix_s, kp.fix_sh_max);
                         deposits += 1.0;
                     }
                 }
@@ -433,24 +492,50 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
         }
         o = vadd(hp, vscale(n, AUR_RAY_EPS * 4.f));
     }
-    aurAtomicAddD(&stats3[0], bounces);
-    aurAtomicAddD(&stats3[1], escaped);
-    aurAtomicAddD(&stats3[2], deposits);
+    /* integer-valued: exact, whatever the order of the additions */
+    aurAtomicAddD(&stats4[0], bounces);
+    aurAtomicAddD(&stats4[1], escaped);
+    aurAtomicAddD(&stats4[2], deposits);
+    if (refused) aurAtomicAddD(&stats4[3], (double)refused);
 }
 
 #if AUR_GPU
-/* AUR_HIST_REPL histogram replicas, block b writing into b % R, merged on the host: atomics on
- * one shared histogram serialize on the hot early bins (48x slower than the CPU). */
+/* Histogram replicas, block b writing into b % n_rep, summed at the end: atomics on one shared
+ * histogram serialize on the hot early bins (48x slower than the CPU). The sums are exact
+ * integers, so the result does not depend on n_rep. At most AUR_HIST_REPL replicas, and fewer
+ * for long responses (AUR_HIST_BYTES). */
 #define AUR_HIST_REPL 64
-GLOBALFN void aur_trace_kernel(DevScene s, KParams kp,
-                               float* hist, float* dirs, double* stats3) {
-    int32_t ri = blockIdx.x * blockDim.x + threadIdx.x;
-    if (ri >= kp.n_rays) return;
-    const size_t nh = (size_t)kp.n_bands * kp.n_bins;
-    const size_t nd = (size_t)kp.n_bins * 3;
-    const int rep = blockIdx.x % AUR_HIST_REPL;
-    trace_one_ray(ri, s, kp, hist + (size_t)rep * nh,
-                  dirs + (size_t)rep * nd, stats3 + (size_t)rep * 3);
+#define AUR_HIST_BYTES (128ll << 20)
+/* 3 blocks of 256 per SM, as with the float sums: the fixed-point code would otherwise take
+ * 106 registers and 2 blocks: 20 % slower than the float sums on an RTX 2000 Ada, 4 % with the
+ * bound (80 registers, no spills) */
+GLOBALFN void __launch_bounds__(256, 3)
+aur_trace_kernel(DevScene s, KParams kp, int32_t r0, int32_t r1, int32_t n_rep,
+                 unsigned long long* acc, int64_t n_acc, double* stats4) {
+    int32_t ri = r0 + (int32_t)(blockIdx.x * blockDim.x + threadIdx.x);
+    if (ri >= r1) return;
+    const int rep = (int)(blockIdx.x % (unsigned)n_rep);
+    trace_one_ray(ri, s, kp, acc + (size_t)rep * n_acc * AUR_FIX_LIMBS,
+                  stats4 + (size_t)rep * 4);
+}
+
+/* n counter triples: fold their carries, in place */
+GLOBALFN void aur_fix_fold_kernel(unsigned long long* acc, int64_t n) {
+    int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) fix_fold(acc + i * AUR_FIX_LIMBS);
+}
+
+/* n_rep replicas of n counter triples: their sum, into the first */
+GLOBALFN void aur_fix_merge_kernel(unsigned long long* acc, int64_t n, int32_t n_rep) {
+    int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    unsigned long long t[AUR_FIX_LIMBS] = {0ull, 0ull, 0ull};
+    for (int32_t r = 0; r < n_rep; ++r) {
+        unsigned long long* a = acc + ((size_t)r * n + i) * AUR_FIX_LIMBS;
+        fix_fold(a);                 /* low limbs < 2^32: 64 replicas cannot overflow */
+        for (int k = 0; k < AUR_FIX_LIMBS; ++k) t[k] += a[k];
+    }
+    for (int k = 0; k < AUR_FIX_LIMBS; ++k) acc[i * AUR_FIX_LIMBS + k] = t[k];
 }
 #endif
 
@@ -736,6 +821,119 @@ AUR_API int32_t aur_cuda_available(void) {
 #endif
 }
 
+static float box_dist(AV3 lo, AV3 hi, AV3 p) {
+    const float dx = std::max(std::max(lo.x - p.x, p.x - hi.x), 0.f);
+    const float dy = std::max(std::max(lo.y - p.y, p.y - hi.y), 0.f);
+    const float dz = std::max(std::max(lo.z - p.z, p.z - hi.z), 0.f);
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/* A lower bound on the distance from p to every triangle: for each one, the larger of the
+ * distances to its plane and to its box. The BVH prunes the nodes already farther. */
+static float scene_min_dist(const HostScene& h, AV3 p) {
+    float best = 1e30f;
+    int32_t stack[AUR_STACK];
+    int sp = 0;
+    stack[sp++] = 0;
+    while (sp) {
+        const int32_t ni = stack[--sp];
+        const ABvhNode& n = h.nodes[ni];
+        if (box_dist(n.lo, n.hi, p) >= best) continue;
+        if (!n.count) {
+            stack[sp++] = h.right[ni];
+            stack[sp++] = n.left;
+            continue;
+        }
+        for (int32_t i = n.left; i < n.left + n.count; ++i) {
+            const AV3 a = h.v0[i], b = vadd(a, h.e1[i]), c = vadd(a, h.e2[i]);
+            const AV3 lo = av3(std::min(a.x, std::min(b.x, c.x)), std::min(a.y, std::min(b.y, c.y)),
+                               std::min(a.z, std::min(b.z, c.z)));
+            const AV3 hi = av3(std::max(a.x, std::max(b.x, c.x)), std::max(a.y, std::max(b.y, c.y)),
+                               std::max(a.z, std::max(b.z, c.z)));
+            /* the plane of the stored float edges, in double: slivers keep a true normal; a
+             * flat triangle is never hit (box only) */
+            const AV3 e = h.e1[i], f = h.e2[i];
+            const double cx = (double)e.y * f.z - (double)e.z * f.y,
+                         cy = (double)e.z * f.x - (double)e.x * f.z,
+                         cz = (double)e.x * f.y - (double)e.y * f.x;
+            const double l = std::sqrt(cx * cx + cy * cy + cz * cz);
+            const double dot = cx * ((double)p.x - a.x) + cy * ((double)p.y - a.y)
+                             + cz * ((double)p.z - a.z);
+            const double dp = l > 0.0 ? std::fabs(dot) / l : 0.0;
+            best = std::min(best, std::max((float)dp, box_dist(lo, hi, p)));
+        }
+    }
+    return best;
+}
+
+/* Sets the fixed-point scale 2^S of one trace. With physical inputs a deposit is at most
+ * dmax = NB E_max max(NB det_w, 4 / dR^2) / n_rays: sphere detection (rbs weight below NB) or
+ * diffuse rain from dR, no closer than the nearest triangle and never below 1e-4 m; summed over
+ * the bands for the directions; x2 for float rounding. One counter receives at most
+ * n_rays 2 max_bounces of them: with |deposit| < 2^tb, every sum stays below 2^126. Larger
+ * deposits are refused, loudly. */
+static bool fix_scale(KParams& kp, const AurTraceParams* p, const HostScene& h) {
+    double emax = 1.0;
+    if (kp.has_dir) {
+        emax = 0.0;
+        for (size_t i = 0; i < (size_t)kp.n_bands * kp.n_dir_samples; ++i)
+            emax = std::max(emax, (double)std::fabs(p->dir_table[i]));
+    }
+    emax = std::max(emax, 4.0 * kp.energy_cap);      /* roulette: E * 4 below the cap */
+    /* hit points carry float errors of the size of the scene: half the distance, less 1e-5
+     * of the largest coordinate */
+    const ABvhNode& root = h.nodes[0];
+    const float ext = std::max({std::fabs(root.lo.x), std::fabs(root.lo.y), std::fabs(root.lo.z),
+                                std::fabs(root.hi.x), std::fabs(root.hi.y), std::fabs(root.hi.z),
+                                std::fabs(kp.rcv.x), std::fabs(kp.rcv.y), std::fabs(kp.rcv.z)});
+    const double d_rain = std::max(1e-4, 0.5 * (double)scene_min_dist(h, kp.rcv) - 1e-5 * ext);
+    const double dmax = 2.0 * kp.n_bands * emax
+                      * std::max((double)kp.n_bands * kp.det_w, 4.0 / (d_rain * d_rain))
+                      * kp.inv_n;
+    if (!(dmax > 0.0) || !std::isfinite(dmax)) return false;
+    int tb = 0;
+    std::frexp(dmax, &tb);                            /* dmax <= 2^tb */
+    const unsigned long long n = (unsigned long long)std::max(1, kp.n_rays) * 2ull
+                               * (unsigned long long)std::max(1, kp.max_bounces);
+    int lg = 0;
+    while (lg < 63 && (1ull << lg) < n) ++lg;
+    kp.fix_s = 126 - tb - lg;
+    kp.fix_sh_max = tb + kp.fix_s - 24;               /* |deposit| < 2^tb */
+    return true;
+}
+
+/* The exact sum of one counter triple, scaled back by 2^-S. */
+static double fix_value(const unsigned long long* a, int S) {
+    unsigned long long t[AUR_FIX_LIMBS] = {a[0], a[1], a[2]};
+    fix_fold(t);
+    unsigned long long lo = (t[1] << 32) | t[0], hi = t[2];
+    const bool neg = (long long)hi < 0;
+    if (neg) { lo = 0ull - lo; hi = ~hi + (lo == 0ull ? 1ull : 0ull); }
+    const double v = std::ldexp((double)hi * 18446744073709551616.0 + (double)lo, -S);
+    return neg ? -v : v;
+}
+
+/* Counters (per bin: NB bands then 3 directions) -> the float histogram and directions. */
+static void fix_output(const unsigned long long* acc, int NB, int n_bins, int S,
+                       float* out_hist, float* out_dir) {
+    const size_t NE = (size_t)NB + 3;
+    for (int bin = 0; bin < n_bins; ++bin) {
+        const unsigned long long* a = acc + (size_t)bin * NE * AUR_FIX_LIMBS;
+        for (int b = 0; b < NB; ++b)
+            out_hist[(size_t)b * n_bins + bin] = (float)fix_value(a + b * AUR_FIX_LIMBS, S);
+        for (int k = 0; k < 3; ++k)
+            out_dir[(size_t)bin * 3 + k] = (float)fix_value(a + (NB + k) * AUR_FIX_LIMBS, S);
+    }
+}
+
+/* Rays traced between two folds of the counters: `safe`, or fewer with AURALIS_TRACE_FOLD_RAYS
+ * (tests of the chunked path; the result does not change). */
+static int64_t fold_rays(int64_t safe) {
+    const char* env = std::getenv("AURALIS_TRACE_FOLD_RAYS");
+    const long long v = env ? std::atoll(env) : 0;
+    return v > 0 ? std::min<int64_t>(safe, v) : safe;
+}
+
 static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
                           const AurRbs* rbs,
                           float* out_hist, float* out_dir,
@@ -786,23 +984,34 @@ static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
     kp.fwd = kp.has_dir ? vscale(fwd, 1.f / fl) : av3(0, 0, 1);
     kp.n_dir_samples = kp.has_dir ? p->n_dir_samples : 0;
 
-    const size_t nh = (size_t)kp.n_bands * kp.n_bins;
-    const size_t nd = (size_t)kp.n_bins * 3;
+    if (!fix_scale(kp, p, w->h)) return 4;
+    const int32_t NB = kp.n_bands;
+    const int64_t n_acc = (int64_t)kp.n_bins * (NB + 3);     /* counter triples */
+    /* rays between two carry folds: one counter receives at most 2 deposits per bounce */
+    const int64_t per_ray = 2 * (int64_t)std::max(1, kp.max_bounces);
+    if (per_ray > AUR_FIX_MAX_ADDS / 256) {
+        std::fprintf(stderr, "[aur_cuda] max_bounces %d is beyond the tracer's limit (%lld)\n",
+                     kp.max_bounces, (long long)(AUR_FIX_MAX_ADDS / 512));
+        return 5;
+    }
+    double st[4] = {0, 0, 0, 0};
+    std::vector<unsigned long long> acc((size_t)n_acc * AUR_FIX_LIMBS, 0ull);
 
 #if AUR_GPU
     if (!w->dev_ok) return 20;
-    float *d_hist = nullptr, *d_dirs = nullptr;
+    unsigned long long* d_acc = nullptr;
     double* d_stats = nullptr;
     float *d_abs = nullptr, *d_sct = nullptr, *d_tau = nullptr,
           *d_dir = nullptr, *d_rl = nullptr, *d_rw = nullptr;
+    const size_t acc_bytes = (size_t)n_acc * AUR_FIX_LIMBS * sizeof(unsigned long long);
+    const int32_t n_rep = (int32_t)std::max<int64_t>(
+        8, std::min<int64_t>(AUR_HIST_REPL, AUR_HIST_BYTES / (int64_t)acc_bytes));
     cudaError_t e = cudaSuccess;
     #define CK(x) do { e = (x); if (e != cudaSuccess) { gpu_note(#x, e); goto fail; } } while (0)
-    CK(cudaMalloc(&d_hist, AUR_HIST_REPL * nh * sizeof(float)));
-    CK(cudaMalloc(&d_dirs, AUR_HIST_REPL * nd * sizeof(float)));
-    CK(cudaMalloc(&d_stats, AUR_HIST_REPL * 3 * sizeof(double)));
-    CK(cudaMemset(d_hist, 0, AUR_HIST_REPL * nh * sizeof(float)));
-    CK(cudaMemset(d_dirs, 0, AUR_HIST_REPL * nd * sizeof(float)));
-    CK(cudaMemset(d_stats, 0, AUR_HIST_REPL * 3 * sizeof(double)));
+    CK(cudaMalloc(&d_acc, n_rep * acc_bytes));
+    CK(cudaMalloc(&d_stats, n_rep * 4 * sizeof(double)));
+    CK(cudaMemset(d_acc, 0, n_rep * acc_bytes));
+    CK(cudaMemset(d_stats, 0, n_rep * 4 * sizeof(double)));
     {
         size_t mb = (size_t)kp.n_mats * kp.n_bands * sizeof(float);
         CK(cudaMalloc(&d_abs, mb));
@@ -830,14 +1039,29 @@ static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
         }
     }
     {
-        int block = 256;
-        int grid = (kp.n_rays + block - 1) / block;
+        const int block = 256;
+        /* each replica gets at most blocks_per_rep blocks between two folds */
+        const int64_t blocks_per_rep = AUR_FIX_MAX_ADDS / (per_ray * block);
+        const int64_t chunk = fold_rays(std::min<int64_t>(blocks_per_rep * n_rep * block,
+                                                          INT32_MAX));
         const bool dbg = std::getenv("AUR_GPU_DEBUG") != nullptr;
         cudaEvent_t ev0, ev1;
         if (dbg) { cudaEventCreate(&ev0); cudaEventCreate(&ev1);
                    cudaEventRecord(ev0); }
-        aur_trace_kernel<<<grid, block>>>(w->dev_view, kp,
-                                          d_hist, d_dirs, d_stats);
+        int n_chunks = 0;
+        for (int64_t r0 = 0; r0 < kp.n_rays; r0 += chunk, ++n_chunks) {
+            const int64_t r1 = std::min<int64_t>(kp.n_rays, r0 + chunk);
+            if (r0 > 0) {
+                const int64_t nt = (int64_t)n_rep * n_acc;
+                aur_fix_fold_kernel<<<(unsigned)((nt + 255) / 256), 256>>>(d_acc, nt);
+                CK(cudaGetLastError());
+            }
+            const unsigned grid = (unsigned)((r1 - r0 + block - 1) / block);
+            aur_trace_kernel<<<grid, block>>>(w->dev_view, kp, (int32_t)r0, (int32_t)r1,
+                                              n_rep, d_acc, n_acc, d_stats);
+            CK(cudaGetLastError());
+        }
+        aur_fix_merge_kernel<<<(unsigned)((n_acc + 255) / 256), 256>>>(d_acc, n_acc, n_rep);
         CK(cudaGetLastError());
         if (dbg) cudaEventRecord(ev1);
         CK(cudaDeviceSynchronize());
@@ -845,48 +1069,23 @@ static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
             float ms = 0.f;
             cudaEventElapsedTime(&ms, ev0, ev1);
             std::fprintf(stderr,
-                         "[aur_cuda] kernel: %.1f ms  (%d blocs x %d, "
-                         "%d repliques)\n", ms, grid, block,
-                         AUR_HIST_REPL);
+                         "[aur_cuda] kernel: %.1f ms  (%d rays in %d launches of blocks x %d, "
+                         "%d replicas, scale 2^%d)\n", ms, kp.n_rays, n_chunks, block,
+                         n_rep, kp.fix_s);
             cudaEventDestroy(ev0); cudaEventDestroy(ev1);
         }
     }
     {
-        std::vector<float> hh((size_t)AUR_HIST_REPL * nh),
-                           dd((size_t)AUR_HIST_REPL * nd);
-        std::vector<double> stv((size_t)AUR_HIST_REPL * 3);
-        double st[3] = {0, 0, 0};
-        CK(cudaMemcpy(hh.data(), d_hist,
-                      hh.size() * sizeof(float),
+        std::vector<double> stv((size_t)n_rep * 4);
+        CK(cudaMemcpy(acc.data(), d_acc, acc_bytes, cudaMemcpyDeviceToHost));
+        CK(cudaMemcpy(stv.data(), d_stats, stv.size() * sizeof(double),
                       cudaMemcpyDeviceToHost));
-        CK(cudaMemcpy(dd.data(), d_dirs,
-                      dd.size() * sizeof(float),
-                      cudaMemcpyDeviceToHost));
-        CK(cudaMemcpy(stv.data(), d_stats,
-                      stv.size() * sizeof(double),
-                      cudaMemcpyDeviceToHost));
-        std::memset(out_hist, 0, nh * sizeof(float));
-        std::memset(out_dir, 0, nd * sizeof(float));
-        for (int r = 0; r < AUR_HIST_REPL; ++r) {
-            const float* ph = hh.data() + (size_t)r * nh;
-            const float* pd = dd.data() + (size_t)r * nd;
-            for (size_t i = 0; i < nh; ++i) out_hist[i] += ph[i];
-            for (size_t i = 0; i < nd; ++i) out_dir[i] += pd[i];
-            st[0] += stv[(size_t)r * 3 + 0];
-            st[1] += stv[(size_t)r * 3 + 1];
-            st[2] += stv[(size_t)r * 3 + 2];
-        }
-        if (out_stats) {
-            out_stats[0] = (double)kp.n_rays;
-            out_stats[1] = st[0] / std::max(1, kp.n_rays);
-            out_stats[2] = st[1];
-            out_stats[3] = st[2];
-        }
+        for (int32_t r = 0; r < n_rep; ++r)
+            for (int k = 0; k < 4; ++k) st[k] += stv[(size_t)r * 4 + k];
     }
     e = cudaSuccess;
 fail:
-    if (d_hist) cudaFree(d_hist);
-    if (d_dirs) cudaFree(d_dirs);
+    if (d_acc) cudaFree(d_acc);
     if (d_stats) cudaFree(d_stats);
     if (d_abs) cudaFree(d_abs);
     if (d_sct) cudaFree(d_sct);
@@ -895,19 +1094,28 @@ fail:
     if (d_rl) cudaFree(d_rl);
     if (d_rw) cudaFree(d_rw);
     #undef CK
-    return e == cudaSuccess ? 0 : (100 + (int)e);
+    if (e != cudaSuccess) return 100 + (int)e;
 #else
-    /* EMU: the same kernel, one ray after another */
+    /* EMU: the same kernel, one ray after another, the same fixed-point sums */
     kp.absorption = p->absorption;
     kp.scattering = p->scattering;
     kp.transmission = p->transmission;
     kp.dir_table = kp.has_dir ? p->dir_table : nullptr;
     if (rbs) { kp.rbs_l = rl.data(); kp.rbs_w = rw.data(); }
-    std::memset(out_hist, 0, nh * sizeof(float));
-    std::memset(out_dir, 0, nd * sizeof(float));
-    double st[3] = {0, 0, 0};
-    for (int32_t ri = 0; ri < kp.n_rays; ++ri)
-        trace_one_ray(ri, w->host_view, kp, out_hist, out_dir, st);
+    const int64_t chunk = fold_rays(AUR_FIX_MAX_ADDS / per_ray);
+    for (int32_t ri = 0; ri < kp.n_rays; ++ri) {
+        if (ri > 0 && ri % chunk == 0)
+            for (int64_t i = 0; i < n_acc; ++i) fix_fold(acc.data() + i * AUR_FIX_LIMBS);
+        trace_one_ray(ri, w->host_view, kp, acc.data(), st);
+    }
+#endif
+    if (st[3] > 0) {
+        std::fprintf(stderr, "[aur_cuda] %.0f tracer deposits refused: not finite, or beyond the "
+                     "bound set by the inputs (absorption + transmission < 0, scattering outside "
+                     "[0, 1] or negative air absorption?)\n", st[3]);
+        return 30;
+    }
+    fix_output(acc.data(), NB, kp.n_bins, kp.fix_s, out_hist, out_dir);
     if (out_stats) {
         out_stats[0] = (double)kp.n_rays;
         out_stats[1] = st[0] / std::max(1, kp.n_rays);
@@ -915,9 +1123,7 @@ fail:
         out_stats[3] = st[2];
     }
     return 0;
-#endif
 }
-
 
 AUR_API int32_t aur_trace(const AurScene* scene, const AurTraceParams* p,
                           float* out_hist, float* out_dir,
@@ -969,7 +1175,8 @@ GLOBALFN void aur_fdtd_drive_csr(int64_t n_wc, const int32_t* w_cell, const int6
                                  const int32_t* w_fi, const int64_t* w_rp, const int32_t* w_ri,
                                  const float* f_l, const float* f_Asum, const float* phi,
                                  const float* r_A, const float* r_c1, const float* r_c2,
-                                 const float* psiR, const float* p1, float* D) {
+                                 const float* psiR, const float* p1, float* D,
+                                 const int32_t* w_slot = nullptr) {
     int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n_wc) return;
     const int64_t c = w_cell[i];
@@ -984,7 +1191,7 @@ GLOBALFN void aur_fdtd_drive_csr(int64_t n_wc, const int32_t* w_cell, const int6
             const int64_t f = w_ri[k];
             acc += r_A[f] * p1[c] - (r_c1[f] * psiR[2 * f] + r_c2[f] * psiR[2 * f + 1]);
         }
-    D[c] = acc;
+    D[w_slot ? (int64_t)w_slot[i] : c] = acc;     /* w_slot: the cell's coefficient row */
 }
 #endif
 
@@ -1089,7 +1296,8 @@ GLOBALFN void aur_fdtd_psir(int64_t n_rfaces, const int32_t* r_cell,
                     + r_G[2 * f + 1] * pc;
 }
 
-/* run4 stencil, as the native cell_range: 4th order where mask4, else 2nd order - c_drv*D */
+/* run4 stencil, as the native cell_range: mask 1 = 4th order, mask 2 = 4th order with the
+   cell's own coefficients (- c_drv*D), else 2nd order - c_drv*D */
 GLOBALFN void aur_fdtd_step4(const int32_t* nb, const int32_t* nb2,
                              const uint8_t* mask4,
                              const float* c_now, const float* c_old,
@@ -1104,14 +1312,70 @@ GLOBALFN void aur_fdtd_step4(const int32_t* nb, const int32_t* nb2,
     const int32_t* q = nb + 6 * i;
     float sq = p1[q[0]] + p1[q[1]] + p1[q[2]]
              + p1[q[3]] + p1[q[4]] + p1[q[5]];
-    if (mask4[i]) {
+    const uint8_t m4 = mask4[i];
+    if (m4) {
         const int32_t* q2 = nb2 + 6 * i;
         float s2 = p1[q2[0]] + p1[q2[1]] + p1[q2[2]]
                  + p1[q2[3]] + p1[q2[4]] + p1[q2[5]];
-        p2[i] = c4c * p1[i] + c4nb * sq + c4nb2 * s2 - p0[i];
+        if (m4 == 1) {
+            p2[i] = c4c * p1[i] + c4nb * sq + c4nb2 * s2 - p0[i];
+        } else {
+            /* 4th order up to the walls with the cell's own coefficients */
+            float v = c_now[i] * p1[i] + c_nb[i] * (AUR_C4NB * sq + AUR_C4NB2 * s2)
+                    + c_old[i] * p0[i];
+            if (have_f) v -= c_drv[i] * D[i];
+            p2[i] = v;
+        }
     } else {
         float v = c_now[i] * p1[i] + c_nb[i] * sq + c_old[i] * p0[i];
         if (have_f) v -= c_drv[i] * D[i];
+        p2[i] = v;
+    }
+}
+
+/* aur_fdtd_step4 with the neighbours read from a padded index map of the owned x planes
+   (slabs, aur_fdtd_slabs_map): one thread per box cell of the owned planes (grid: z chunks,
+   y, x; no index division), solid cells (ghost) return at once. Same cells read in the same
+   order as the nb / nb2 rows. cls (or null): the coefficient row of every cell (build_rows). */
+GLOBALFN void aur_fdtd_step4_map(const int32_t* map, int64_t Y, int64_t Z,
+                                 int32_t ghost, const uint32_t* cls, const uint8_t* mask4,
+                                 const float* c_now, const float* c_old,
+                                 const float* c_nb, const float* c_drv,
+                                 float c4c, float c4nb, float c4nb2, int32_t have_f,
+                                 const float* D, const float* p0, const float* p1,
+                                 float* p2) {
+    const int64_t z = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (z >= Z) return;
+    const int64_t sy = Z + 4, sx = (Y + 4) * sy;
+    const int64_t pos = ((int64_t)blockIdx.z + 2) * sx + ((int64_t)blockIdx.y + 2) * sy + z + 2;
+    const int32_t i = map[pos];
+    if (i == ghost) return;
+    const int32_t q0 = map[pos - sx], q1 = map[pos + sx], q2 = map[pos - sy],
+                  q3 = map[pos + sy], q4 = map[pos - 1], q5 = map[pos + 1];
+    float sq = p1[q0] + p1[q1] + p1[q2]
+             + p1[q3] + p1[q4] + p1[q5];
+    const int64_t c = cls ? (int64_t)cls[i] : (int64_t)i;     /* coefficient row */
+    const uint8_t m4 = mask4[c];
+    if (m4) {
+        const int32_t r0 = q0 == ghost ? ghost : map[pos - 2 * sx];
+        const int32_t r1 = q1 == ghost ? ghost : map[pos + 2 * sx];
+        const int32_t r2 = q2 == ghost ? ghost : map[pos - 2 * sy];
+        const int32_t r3 = q3 == ghost ? ghost : map[pos + 2 * sy];
+        const int32_t r4 = q4 == ghost ? ghost : map[pos - 2];
+        const int32_t r5 = q5 == ghost ? ghost : map[pos + 2];
+        float s2 = p1[r0] + p1[r1] + p1[r2]
+                 + p1[r3] + p1[r4] + p1[r5];
+        if (m4 == 1) {
+            p2[i] = c4c * p1[i] + c4nb * sq + c4nb2 * s2 - p0[i];
+        } else {
+            float v = c_now[c] * p1[i] + c_nb[c] * (AUR_C4NB * sq + AUR_C4NB2 * s2)
+                    + c_old[c] * p0[i];
+            if (have_f) v -= c_drv[c] * D[c];
+            p2[i] = v;
+        }
+    } else {
+        float v = c_now[c] * p1[i] + c_nb[c] * sq + c_old[c] * p0[i];
+        if (have_f) v -= c_drv[c] * D[c];
         p2[i] = v;
     }
 }
@@ -1906,11 +2170,18 @@ fail:
             const int32_t* q = nb + 6 * i;
             float s = p1[q[0]] + p1[q[1]] + p1[q[2]]
                     + p1[q[3]] + p1[q[4]] + p1[q[5]];
-            if (mask4[i]) {
+            const uint8_t m4 = mask4[i];
+            if (m4) {
                 const int32_t* q2 = nb2 + 6 * i;
                 float s2 = p1[q2[0]] + p1[q2[1]] + p1[q2[2]]
                          + p1[q2[3]] + p1[q2[4]] + p1[q2[5]];
-                p2[i] = c4c * p1[i] + c4nb * s + c4nb2 * s2 - p0[i];
+                if (m4 == 1) {
+                    p2[i] = c4c * p1[i] + c4nb * s + c4nb2 * s2 - p0[i];
+                } else {
+                    p2[i] = c_now[i] * p1[i] + c_nb[i] * (AUR_C4NB * s + AUR_C4NB2 * s2)
+                          + c_old[i] * p0[i];
+                    if (have_d) p2[i] -= c_drv[i] * D[i];
+                }
             } else {
                 p2[i] = c_now[i] * p1[i] + c_nb[i] * s + c_old[i] * p0[i];
                 if (have_d) p2[i] -= c_drv[i] * D[i];
@@ -2078,7 +2349,23 @@ struct MSlab {
     std::vector<int64_t> lp;
     std::vector<float> lk;
     int64_t nf = 0, nr = 0, np = 0, nsi = 0, nlr = 0;
+    /* compact neighbours (aur_fdtd_slabs_map): the local index of every cell of the owned x
+     * planes and two planes around, padded by two ghost cells in y and z; nb and nb2 are then
+     * read from it and not stored. mX = 0: the explicit tables. */
+    std::vector<int32_t> map;
+    int64_t mX = 0, mY = 0, mZ = 0;
+    /* compact coefficients (with the map): cls[i] is the row of cell i in m4, cn, co, cb, cd
+     * and D; row 0 (order mask 1) serves every constant 4th-order cell without wall faces,
+     * the others have a row each, in cell order. Empty: one row per cell. */
+    std::vector<uint32_t> cls;
+    bool want_rows = false;
+    int64_t n_rows() const { return cls.empty() ? n_own() : (int64_t)m4.size(); }
+    const int32_t* map_src = nullptr;   /* registered sub-grid index, read by fill_mslab only */
+    int64_t map_p0 = 0, map_np = 0, map_own0 = 0;
+    int64_t bytes[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};   /* slab_bytes, before release */
     void release() {                    /* host copies, once uploaded */
+        std::vector<int32_t>().swap(map);
+        std::vector<uint32_t>().swap(cls);
         std::vector<int32_t>().swap(nb); std::vector<int32_t>().swap(nb2);
         std::vector<int32_t>().swap(fc); std::vector<int32_t>().swap(rc);
         std::vector<int32_t>().swap(pc); std::vector<int32_t>().swap(pm);
@@ -2177,6 +2464,138 @@ int32_t assign_points(std::vector<MSlab>& S, int64_t n_air, const IX* src_idx,
     return 0;
 }
 
+/* f(lo, hi) over [0, n) on the host threads. */
+template <typename F>
+void par_ranges(int64_t n, F f) {
+    unsigned hc = std::thread::hardware_concurrency();
+    const int64_t nt = std::max<int64_t>(1, std::min<int64_t>(hc ? hc : 4, 32));
+    const int64_t chunk = (n + nt - 1) / nt;
+    std::vector<std::thread> pool;
+    for (int64_t t = 0; t < nt; ++t) {
+        const int64_t lo = t * chunk, hi = std::min(n, (t + 1) * chunk);
+        if (lo < hi) pool.emplace_back([&f, lo, hi]() { f(lo, hi); });
+    }
+    for (auto& th : pool) th.join();
+}
+
+/* Map offsets of the six faces, in the nb order (-x, +x, -y, +y, -z, +z). */
+inline void map_offsets(const MSlab& s, int64_t o[6]) {
+    const int64_t sy = s.mZ + 4, sx = (s.mY + 4) * sy;
+    o[0] = -sx; o[1] = sx; o[2] = -sy; o[3] = sy; o[4] = -1; o[5] = 1;
+}
+
+/* The compact neighbours of slab s from its registered sub-grid index (aur_fdtd_slabs_map).
+ * Accepted only if the map numbers the owned cells 0, 1, ... in its scan order and gives every
+ * owned cell exactly its nb row, and its nb2 row where the order mask reads it (mask != 0):
+ * the kernels then read the same cells as with the tables, bit for bit. 0, or the reason. */
+const char* build_map(MSlab& s, const MArgs& A, int64_t p0) {
+    const int64_t X = s.mX, Y = s.mY, Z = s.mZ;
+    const int64_t sy = Z + 4, sx = (Y + 4) * sy;
+    const int32_t gh = (int32_t)s.ghost();
+    const int64_t n = s.n_own();
+    if (X > 65535 || Y > 65535) return "more than 65535 planes or rows (launch grid)";
+    s.map.assign((size_t)((X + 4) * sx), gh);
+    std::atomic<int> bad(0);
+    par_ranges(X + 4, [&](int64_t u0, int64_t u1) {
+        for (int64_t u = u0; u < u1; ++u) {
+            const int64_t sp = s.map_own0 - 2 + u;          /* sub-box plane */
+            if (sp < s.map_p0 || sp >= s.map_p0 + s.map_np) continue;
+            const int32_t* src = s.map_src + (sp - s.map_p0) * Y * Z;
+            for (int64_t y = 0; y < Y; ++y)
+                for (int64_t z = 0; z < Z; ++z) {
+                    const int32_t j = src[y * Z + z];
+                    if (j < 0) continue;
+                    int32_t v;
+                    if (!mremap(vix(A, j), s, A.n_air, &v)) { bad.store(1); return; }
+                    s.map[(size_t)(u * sx + (y + 2) * sy + z + 2)] = v;
+                }
+        }
+    });
+    if (bad.load()) return "a cell of the map lies outside the slab copy";
+    /* the owned planes must hold the owned cells in scan order */
+    std::vector<int64_t> first((size_t)X, -1), cnt((size_t)X, 0);
+    std::atomic<int> gap(0);
+    par_ranges(X, [&](int64_t x0, int64_t x1) {
+        for (int64_t x = x0; x < x1; ++x) {
+            int64_t prev = -1;
+            for (int64_t y = 0; y < Y; ++y)
+                for (int64_t z = 0; z < Z; ++z) {
+                    const int32_t v = s.map[(size_t)((x + 2) * sx + (y + 2) * sy + z + 2)];
+                    if (v == gh) continue;
+                    if (prev < 0) first[(size_t)x] = v;
+                    else if (v != prev + 1) gap.store(1);
+                    prev = v;
+                    ++cnt[(size_t)x];
+                }
+        }
+    });
+    if (gap.load()) return "owned cells not consecutive in a plane";
+    int64_t next = 0;
+    for (int64_t x = 0; x < X; ++x) {
+        if (cnt[(size_t)x] == 0) continue;
+        if (first[(size_t)x] != next) return "owned cells not consecutive across planes";
+        next += cnt[(size_t)x];
+    }
+    if (next != n) return "owned cell count differs";
+    int64_t o[6];
+    map_offsets(s, o);
+    std::atomic<int> diff(0);
+    par_ranges(X, [&](int64_t x0, int64_t x1) {
+        for (int64_t x = x0; x < x1 && !diff.load(); ++x)
+            for (int64_t y = 0; y < Y; ++y)
+                for (int64_t z = 0; z < Z; ++z) {
+                    const int64_t pos = (x + 2) * sx + (y + 2) * sy + z + 2;
+                    const int32_t i = s.map[(size_t)pos];
+                    if (i == gh) continue;
+                    const bool m4 = A.mask4[p0 + i] != 0;
+                    for (int f = 0; f < 6; ++f) {
+                        const int32_t q = s.map[(size_t)(pos + o[f])];
+                        int32_t e;
+                        if (!mremap(vix(A, A.nb[6 * (p0 + i) + f]), s, A.n_air, &e) || e != q) {
+                            diff.store(1);
+                            return;
+                        }
+                        if (!m4) continue;
+                        const int32_t q2 = (q == gh) ? gh : s.map[(size_t)(pos + 2 * o[f])];
+                        if (!mremap(vix(A, A.nb2[6 * (p0 + i) + f]), s, A.n_air, &e) || e != q2) {
+                            diff.store(1);
+                            return;
+                        }
+                    }
+                }
+    });
+    if (diff.load()) return "a neighbour row differs from the map (mirrored rows?)";
+    return nullptr;
+}
+
+/* Compact coefficients of a filled slab: one row per cell that reads them (order mask 0 or 2)
+ * or has wall faces, row 0 for all the others (constant 4th order, coefficients unused). */
+void build_rows(MSlab& s) {
+    const int64_t n = s.n_own();
+    std::vector<uint8_t> wall((size_t)n, 0);
+    for (int32_t c : s.fc) wall[(size_t)c] = 1;
+    for (int32_t c : s.rc) wall[(size_t)c] = 1;
+    s.cls.assign((size_t)n, 0u);
+    uint32_t r = 0;
+    for (int64_t i = 0; i < n; ++i)
+        if (s.m4[(size_t)i] != 1 || wall[(size_t)i]) s.cls[(size_t)i] = ++r;
+    std::vector<uint8_t>().swap(wall);
+    const bool hd = !s.cd.empty();
+    std::vector<uint8_t> m4((size_t)r + 1);
+    std::vector<float> cn((size_t)r + 1), co((size_t)r + 1), cb((size_t)r + 1),
+        cd(hd ? (size_t)r + 1 : 0);
+    m4[0] = 1; cn[0] = co[0] = cb[0] = 0.f;
+    if (hd) cd[0] = 0.f;
+    for (int64_t i = 0; i < n; ++i) {
+        const uint32_t k = s.cls[(size_t)i];
+        if (!k) continue;
+        m4[k] = s.m4[(size_t)i]; cn[k] = s.cn[(size_t)i]; co[k] = s.co[(size_t)i];
+        cb[k] = s.cb[(size_t)i];
+        if (hd) cd[k] = s.cd[(size_t)i];
+    }
+    s.m4.swap(m4); s.cn.swap(cn); s.co.swap(co); s.cb.swap(cb); s.cd.swap(cd);
+}
+
 /* The arrays of slab s (global order kept, indices made local). 0, or 42 when a reference
  * leaves the slab copy (a cut through a PML layer, a slab thinner than its neighbour's halo). */
 int32_t fill_mslab(MSlab& s, const MArgs& A) {
@@ -2186,9 +2605,25 @@ int32_t fill_mslab(MSlab& s, const MArgs& A) {
         for (int a = 0; a < 3; ++a) off[a + 1] = off[a] + A.pml_counts[a];
     const int64_t n = s.n_own();
     const int64_t p0 = s.g0 - A.shift;          /* position of the slab's first cell in A */
-    s.nb.resize((size_t)(6 * n));
-    s.nb2.resize((size_t)(6 * n));
-    {   /* neighbour remap, the bulk of the work: threaded */
+    bool use_map = false;
+    if (s.map_src) {
+        const char* why = build_map(s, A, p0);
+        s.map_src = nullptr;
+        use_map = why == nullptr;
+        if (!use_map) {
+            std::fprintf(stderr, "[aur_fdtd] WARNING: slab [%lld, %lld): compact neighbours "
+                         "refused (%s), explicit tables kept\n", (long long)s.g0,
+                         (long long)s.g1, why);
+            std::vector<int32_t>().swap(s.map);
+            s.mX = s.mY = s.mZ = 0;
+        }
+    }
+    if (use_map) {
+        std::vector<int32_t>().swap(s.nb);
+        std::vector<int32_t>().swap(s.nb2);
+    } else {   /* neighbour remap, the bulk of the work: threaded */
+        s.nb.resize((size_t)(6 * n));
+        s.nb2.resize((size_t)(6 * n));
         unsigned hc = std::thread::hardware_concurrency();
         const int64_t nt = std::max<int64_t>(1, std::min<int64_t>(hc ? hc : 4, 32));
         const int64_t chunk = (n + nt - 1) / nt;
@@ -2270,7 +2705,34 @@ int32_t fill_mslab(MSlab& s, const MArgs& A) {
     }
     s.nf = (int64_t)s.fc.size(); s.nr = (int64_t)s.rc.size();
     s.np = (int64_t)s.pc.size(); s.nlr = (int64_t)s.lr.size();
+    s.cls.clear();
+    if (use_map && s.want_rows) build_rows(s);
     return 0;
+}
+
+/* Device bytes of a filled slab by kind, as upload_mslab allocates them: neighbours (tables
+ * or map), per-cell coefficients (order mask, c_now, c_old, c_nb, c_drv), pressure states,
+ * wall drive D, wall faces (tables, filter states, by-cell CSR), CPML (tables, psi, phi),
+ * tangential links; then the owned cells, 1 if the map is used, the copy cells. */
+void slab_bytes(MSlab& s, bool have_d) {
+    auto b = [](const auto& v) { return (int64_t)(v.size() * sizeof(v[0])); };
+    int64_t* o = s.bytes;
+    o[0] = b(s.map) + b(s.nb) + b(s.nb2);
+    o[1] = b(s.m4) + b(s.cn) + b(s.co) + b(s.cb) + b(s.cd) + b(s.cls);
+    o[2] = 3 * 4 * (s.n_loc() + 1);
+    o[3] = have_d ? 4 * s.n_rows() : 0;
+    DriveCsr W;
+    drive_csr((int64_t)s.fc.size(), s.fc.data(), (int64_t)s.rc.size(), s.rc.data(), W);
+    if (!s.cls.empty()) o[4] += b(W.cell);           /* the D row of every wall cell */
+    o[4] = b(s.fc) + b(s.fe) + b(s.fg) + b(s.fl) + b(s.fA) + b(s.rc) + b(s.rA) + b(s.rc1)
+         + b(s.rc2) + b(s.rE) + b(s.rG) + 4 * (int64_t)s.fe.size() + 8 * (int64_t)s.rc.size()
+         + b(W.cell) + b(W.fi) + b(W.ri) + b(W.fp) + b(W.rp);
+    o[5] = b(s.pc) + b(s.pm) + b(s.pp) + b(s.pl) + b(s.pb) + b(s.pa) + b(s.ps)
+         + 8 * (int64_t)s.pc.size();
+    o[6] = b(s.lr) + b(s.lp) + b(s.ln) + b(s.lk);
+    o[7] = s.n_own();
+    o[8] = (s.mX > 0 ? 1 : 0) + (s.cls.empty() ? 0 : 2);
+    o[9] = s.n_loc();
 }
 
 /* EMU multi-slab run: the single-domain loop slab by slab, halo copies between update and gather. */
@@ -2287,7 +2749,7 @@ int32_t fill_mslab(MSlab& s, const MArgs& A) {
         B1[k].assign((size_t)s.n_loc() + 1, 0.f);
         B2[k].assign((size_t)s.n_loc() + 1, 0.f);
         p0[k] = B0[k].data() + s.L(); p1[k] = B1[k].data() + s.L(); p2[k] = B2[k].data() + s.L();
-        if (have_d) D[k].assign((size_t)s.n_own(), 0.f);
+        if (have_d) D[k].assign((size_t)s.n_rows(), 0.f);
         phiF[k].assign(s.fe.size(), 0.f);
         psiR[k].assign(2 * s.rc.size(), 0.f);
         psi[k].assign(s.pc.size(), 0.f);
@@ -2299,30 +2761,64 @@ int32_t fill_mslab(MSlab& s, const MArgs& A) {
             const MSlab& s = S[k];
             float* P0 = p0[k]; float* P1 = p1[k]; float* P2 = p2[k];
             if (have_d) std::fill(D[k].begin(), D[k].end(), 0.f);
+            const bool rows = !s.cls.empty();
             if (have_f)
                 for (size_t f = 0; f < s.fc.size(); ++f) {
                     const int64_t c = s.fc[f];
-                    D[k][(size_t)c] += s.fA[f] * P1[c]
+                    D[k][rows ? s.cls[(size_t)c] : (size_t)c] += s.fA[f] * P1[c]
                         - (s.fl[2 * f] * phiF[k][2 * f] + s.fl[2 * f + 1] * phiF[k][2 * f + 1]);
                 }
             if (have_r)
                 for (size_t f = 0; f < s.rc.size(); ++f) {
                     const int64_t c = s.rc[f];
-                    D[k][(size_t)c] += s.rA[f] * P1[c]
+                    D[k][rows ? s.cls[(size_t)c] : (size_t)c] += s.rA[f] * P1[c]
                         - (s.rc1[f] * psiR[k][2 * f] + s.rc2[f] * psiR[k][2 * f + 1]);
                 }
-            for (int64_t i = 0; i < s.n_own(); ++i) {
-                const int32_t* q = &s.nb[(size_t)(6 * i)];
+            /* explicit rows, or the same rows read from the map (cells in index order) */
+            const bool mp = s.mX > 0;
+            int64_t mo[6] = {0, 0, 0, 0, 0, 0};
+            if (mp) map_offsets(s, mo);
+            const int64_t msy = s.mZ + 4, msx = (s.mY + 4) * msy;
+            const int32_t gh = (int32_t)s.ghost();
+            const int64_t n_it = mp ? s.mX * s.mY * s.mZ : s.n_own();
+            int32_t qm[6], q2m[6];
+            for (int64_t t = 0; t < n_it; ++t) {
+                int64_t i = t;
+                const int32_t* q;
+                const int32_t* q2;
+                if (mp) {
+                    const int64_t z = t % s.mZ, r = t / s.mZ;
+                    const int64_t pos = (r / s.mY + 2) * msx + (r % s.mY + 2) * msy + z + 2;
+                    const int32_t c = s.map[(size_t)pos];
+                    if (c == gh) continue;
+                    i = c;
+                    for (int f = 0; f < 6; ++f) {
+                        qm[f] = s.map[(size_t)(pos + mo[f])];
+                        q2m[f] = qm[f] == gh ? gh : s.map[(size_t)(pos + 2 * mo[f])];
+                    }
+                    q = qm; q2 = q2m;
+                } else {
+                    q = &s.nb[(size_t)(6 * i)];
+                    q2 = s.nb2.data() + 6 * i;
+                }
                 float sm = P1[q[0]] + P1[q[1]] + P1[q[2]] + P1[q[3]] + P1[q[4]] + P1[q[5]];
-                if (s.m4[(size_t)i]) {
-                    const int32_t* q2 = &s.nb2[(size_t)(6 * i)];
+                const size_t cr = rows ? (size_t)s.cls[(size_t)i] : (size_t)i;   /* coefficient row */
+                const uint8_t m4 = s.m4[cr];
+                if (m4) {
                     float s2 = P1[q2[0]] + P1[q2[1]] + P1[q2[2]]
                              + P1[q2[3]] + P1[q2[4]] + P1[q2[5]];
-                    P2[i] = c4c * P1[i] + c4nb * sm + c4nb2 * s2 - P0[i];
+                    if (m4 == 1) {
+                        P2[i] = c4c * P1[i] + c4nb * sm + c4nb2 * s2 - P0[i];
+                    } else {
+                        P2[i] = s.cn[cr] * P1[i]
+                              + s.cb[cr] * (AUR_C4NB * sm + AUR_C4NB2 * s2)
+                              + s.co[cr] * P0[i];
+                        if (have_d) P2[i] -= s.cd[cr] * D[k][cr];
+                    }
                 } else {
-                    P2[i] = s.cn[(size_t)i] * P1[i] + s.cb[(size_t)i] * sm
-                          + s.co[(size_t)i] * P0[i];
-                    if (have_d) P2[i] -= s.cd[(size_t)i] * D[k][(size_t)i];
+                    P2[i] = s.cn[cr] * P1[i] + s.cb[cr] * sm
+                          + s.co[cr] * P0[i];
+                    if (have_d) P2[i] -= s.cd[cr] * D[k][cr];
                 }
             }
             for (int64_t r = 0; r < s.nlr; ++r) {
@@ -2405,6 +2901,9 @@ GLOBALFN void aur_fdtd_gather_n(const float* p2, const int32_t* rec_idx, const f
 struct MDev {
     int dev = 0;
     std::vector<void*> owned;
+    int32_t* map = nullptr;                                  /* compact neighbours */
+    uint32_t* cls = nullptr;                                 /* compact coefficients */
+    int32_t* wslot = nullptr;                                /* D row of every wall cell */
     int32_t *nb = nullptr, *nb2 = nullptr, *fc = nullptr, *rc = nullptr, *pc = nullptr,
             *pm = nullptr, *pp = nullptr, *pl = nullptr, *si = nullptr, *ri = nullptr;
     uint8_t* m4 = nullptr;
@@ -2518,14 +3017,21 @@ void sess_peers(MSession& X) {
 /* The device arrays of a filled slab, then its host copies released. 0, or 31. */
 int32_t upload_mslab(MSlab& s, MDev& d, bool have_d) {
         d.nl = (size_t)s.n_loc() + 1;
-        d.nD = have_d ? (size_t)s.n_own() : 0;
+        d.nD = have_d ? (size_t)s.n_rows() : 0;
         d.nF = s.fe.size(); d.nR = 2 * s.rc.size(); d.nP = s.pc.size();
         DriveCsr W;
         drive_csr((int64_t)s.fc.size(), s.fc.data(), (int64_t)s.rc.size(), s.rc.data(), W);
         d.nwc = W.n();
-        bool ok = m_up(d, &d.wc, W.cell, "multi wc") && m_up(d, &d.wfp, W.fp, "multi wfp")
+        std::vector<int32_t> slot;
+        if (!s.cls.empty()) {
+            slot.resize(W.cell.size());
+            for (size_t w = 0; w < W.cell.size(); ++w) slot[w] = (int32_t)s.cls[(size_t)W.cell[w]];
+        }
+        bool ok = m_up(d, &d.wslot, slot, "multi wslot") && m_up(d, &d.cls, s.cls, "multi cls")
+            && m_up(d, &d.wc, W.cell, "multi wc") && m_up(d, &d.wfp, W.fp, "multi wfp")
             && m_up(d, &d.wfi, W.fi, "multi wfi") && m_up(d, &d.wrp, W.rp, "multi wrp")
             && m_up(d, &d.wri, W.ri, "multi wri")
+            && m_up(d, &d.map, s.map, "multi map")
             && m_up(d, &d.nb, s.nb, "multi nb") && m_up(d, &d.nb2, s.nb2, "multi nb2")
             && m_up(d, &d.m4, s.m4, "multi m4") && m_up(d, &d.cn, s.cn, "multi cn")
             && m_up(d, &d.co, s.co, "multi co") && m_up(d, &d.cb, s.cb, "multi cb")
@@ -2639,10 +3145,18 @@ int32_t sess_run_gpu(MSession& X, const float* pulse, int32_t n_pulse, int32_t n
             if (have_d && d.nwc > 0)    /* D of the other cells stays 0 (zeroed per run) */
                 aur_fdtd_drive_csr<<<(int)((d.nwc + B - 1) / B), B, 0, q>>>(
                     d.nwc, d.wc, d.wfp, d.wfi, d.wrp, d.wri, d.fl, d.fA, d.phiF, d.rA, d.rc1,
-                    d.rc2, d.psiR, p1, d.D);
-            aur_fdtd_step4<<<(int)((s.n_own() + B - 1) / B), B, 0, q>>>(
-                d.nb, d.nb2, d.m4, d.cn, d.co, d.cb, d.cd, c4c, c4nb, c4nb2, s.n_own(),
-                have_d ? 1 : 0, d.D, p0, p1, p2);
+                    d.rc2, d.psiR, p1, d.D, d.wslot);
+            if (s.mX > 0) {
+                const int BZ = 128;
+                const dim3 gm((unsigned)((s.mZ + BZ - 1) / BZ), (unsigned)s.mY, (unsigned)s.mX);
+                aur_fdtd_step4_map<<<gm, BZ, 0, q>>>(
+                    d.map, s.mY, s.mZ, (int32_t)s.ghost(), d.cls, d.m4, d.cn, d.co, d.cb, d.cd,
+                    c4c, c4nb, c4nb2, have_d ? 1 : 0, d.D, p0, p1, p2);
+            } else {
+                aur_fdtd_step4<<<(int)((s.n_own() + B - 1) / B), B, 0, q>>>(
+                    d.nb, d.nb2, d.m4, d.cn, d.co, d.cb, d.cd, c4c, c4nb, c4nb2, s.n_own(),
+                    have_d ? 1 : 0, d.D, p0, p1, p2);
+            }
             if (s.nlr > 0)
                 aur_fdtd_links<<<(int)((s.nlr + B - 1) / B), B, 0, q>>>(
                     s.nlr, d.lr, d.lp, d.ln, d.lk, p1, p2);
@@ -2992,6 +3506,7 @@ AUR_API int32_t aur_fdtd_slabs_add(void* sess, int32_t k, int64_t shift, int64_t
     MSlab& s = X.S[(size_t)k];
     if (s.hl - shift < 0 || s.hr - shift > n_sub) return 42;
     if (int32_t rc = fill_mslab(s, A)) return rc;
+    slab_bytes(s, X.have_f || X.have_r);
 #if AUR_GPU
     MDev& d = X.M[(size_t)k];
     cudaError_t e = cudaSetDevice(d.dev);
@@ -3000,6 +3515,43 @@ AUR_API int32_t aur_fdtd_slabs_add(void* sess, int32_t k, int64_t shift, int64_t
 #else
     return 0;
 #endif
+}
+
+/* Compact neighbours for slab k (ABI 2.10, additive), to call just before aur_fdtd_slabs_add(k),
+ * which reads idx: the slab then stores, instead of its nb / nb2 tables (48 bytes per cell),
+ * a padded index map of its owned x planes and two planes around (4 bytes per box cell).
+ * idx: the sub grid's cell index (air index, -1 = solid) of the sub-box x planes
+ * [first_plane, first_plane + n_planes), C order, ny * nz per plane; own_first, n_own_planes:
+ * the slab's owned planes in the same sub-box numbering. aur_fdtd_slabs_add keeps the tables
+ * (with a warning) unless the map gives every owned cell exactly its rows. rows != 0: the
+ * per-cell coefficients (order mask, c_now, c_old, c_nb, c_drv, 17 bytes, and the wall drive D,
+ * 4 bytes) become a 4-byte row number per cell and one row per cell that reads them (build_rows);
+ * same floats, same operations. 0, or 1. */
+AUR_API int32_t aur_fdtd_slabs_map(void* sess, int32_t k, const int32_t* idx,
+                                   int64_t first_plane, int64_t n_planes, int64_t ny,
+                                   int64_t nz, int64_t own_first, int64_t n_own_planes,
+                                   int32_t rows) {
+    if (!sess || !idx) return 1;
+    MSession& X = *static_cast<MSession*>(sess);
+    if (k < 0 || k >= (int32_t)X.S.size() || n_planes <= 0 || ny <= 0 || nz <= 0
+        || n_own_planes <= 0 || own_first < first_plane
+        || own_first + n_own_planes > first_plane + n_planes)
+        return 1;
+    MSlab& s = X.S[(size_t)k];
+    s.map_src = idx;
+    s.map_p0 = first_plane; s.map_np = n_planes; s.map_own0 = own_first;
+    s.mX = n_own_planes; s.mY = ny; s.mZ = nz;
+    s.want_rows = rows != 0;
+    return 0;
+}
+
+/* The device bytes of slab k by kind (slab_bytes): out[10]. 0, or 1. */
+AUR_API int32_t aur_fdtd_slabs_bytes(void* sess, int32_t k, int64_t* out) {
+    if (!sess || !out) return 1;
+    MSession& X = *static_cast<MSession*>(sess);
+    if (k < 0 || k >= (int32_t)X.S.size()) return 1;
+    for (int j = 0; j < 10; ++j) out[j] = X.S[(size_t)k].bytes[j];
+    return 0;
 }
 
 AUR_API int32_t aur_fdtd_session6m_run(void* sess, const float* pulse, int32_t n_pulse,
@@ -3567,9 +4119,9 @@ AUR_API int32_t aur_fdtd_dense_empty_m(int32_t n_dev, const int32_t* dev_ids,
 
 AUR_API const char* aur_version(void) {
 #if AUR_GPU
-    return "auralis-cuda 2.8.1";
+    return "auralis-cuda 2.10.0";
 #else
-    return "auralis-cuda-emu 2.8.1";
+    return "auralis-cuda-emu 2.10.0";
 #endif
 }
 

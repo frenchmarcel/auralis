@@ -22,8 +22,7 @@ from webapp.server.store import Store, default_settings  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _cpu_only(monkeypatch):
-    """Bit-for-bit comparisons: the CPU tracer (the GPU's atomics are not deterministic,
-    and a validation run may hold the GPU)."""
+    """Bit-for-bit comparisons on the CPU tracer: a validation run may hold the GPU."""
     monkeypatch.setenv("AURALIS_GPU", "0")
 
 

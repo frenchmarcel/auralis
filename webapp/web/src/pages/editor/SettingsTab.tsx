@@ -272,6 +272,36 @@ export function SettingsTab({
               On by default: validated on the three BRAS rooms, and it also counts the image sources at their specular share only (no double count with the scattered rays). The materials&apos; scattering should describe their roughness only (e.g. 0.05 for smooth walls).
             </div>
 
+            {openScene && (
+              <>
+                <div className="section-title">Weather</div>
+                <div className="form-grid compact">
+                  <label title="Curved rays and the parabolic equation bend the direct sound and the ground reflections">Refraction</label>
+                  <Toggle
+                    checked={!!settings.weather}
+                    onChange={(v) => onChange({ weather: v ? { temperature_gradient: 0, wind_speed: 0, wind_toward_deg: 0 } : null })}
+                    label={settings.weather ? 'on' : 'off'}
+                  />
+                  {settings.weather && (
+                    <>
+                      <label title="Positive: temperature inversion, sound bends down. Negative: sound bends up, shadow zone.">Temperature gradient (K/m)</label>
+                      <NumField value={settings.weather.temperature_gradient} min={-0.2} max={0.2} step={0.01} digits={3}
+                        onChange={(v) => onChange({ weather: { ...settings.weather!, temperature_gradient: v ?? 0 } })} width={80} />
+                      <label>Wind speed at 10 m (m/s)</label>
+                      <NumField value={settings.weather.wind_speed} min={0} max={30} step={0.5} digits={1}
+                        onChange={(v) => onChange({ weather: { ...settings.weather!, wind_speed: v ?? 0 } })} width={80} />
+                      <label title="Azimuth the wind blows towards, counterclockwise from +X">Wind towards (deg)</label>
+                      <NumField value={settings.weather.wind_toward_deg} min={-360} max={360} step={5} digits={0}
+                        onChange={(v) => onChange({ weather: { ...settings.weather!, wind_toward_deg: v ?? 0 } })} width={80} />
+                    </>
+                  )}
+                </div>
+                <div className="muted small">
+                  Bends the direct sound and the ground reflections of each pair over a flat ground. Downwind or in an inversion, sound bends down; upwind or in a lapse, it bends up and leaves a shadow zone. Facades, screens, receiver grids and animated renders keep straight paths.
+                </div>
+              </>
+            )}
+
             <div className="section-title">Wave solver</div>
             <div className="form-grid compact">
               <label>Conformal correction</label>
@@ -309,6 +339,8 @@ export function SettingsTab({
         )}
 
         <HeadSettings settings={settings} onChange={onChange} />
+
+        <AmbisonicSettings settings={settings} onChange={onChange} />
 
         <StiSettings settings={settings} onChange={onChange} />
       </fieldset>
@@ -349,6 +381,32 @@ function HeadSettings({ settings, onChange }: { settings: SimulationSettings; on
           ? 'Sphere without pinnae: sounds tend to stay inside the head, front and back get confused.'
           : 'Measured head and torso: sound outside the head, front/back cues. Head tracking uses it at once; the fixed-head IRs need a new run.'}
         {info?.credit ? ` ${info.credit}.` : ''}
+      </div>
+    </>
+  );
+}
+
+const AMBI_ORDERS = [1, 2, 3, 4, 5];
+
+/** Order of the ambisonic IRs: the exports and the head-tracked listening. */
+function AmbisonicSettings({ settings, onChange }: { settings: SimulationSettings; onChange: (patch: Partial<SimulationSettings>) => void }) {
+  const order = settings.ambisonic_order ?? 2;
+  const nCh = (order + 1) ** 2;
+  return (
+    <>
+      <div className="section-title">Ambisonics</div>
+      <div className="form-grid compact">
+        <label>Order</label>
+        <select value={order} onChange={(e) => onChange({ ambisonic_order: Number(e.target.value) })} aria-label="Ambisonic order">
+          {AMBI_ORDERS.map((o) => (
+            <option key={o} value={o}>
+              {o} ({(o + 1) ** 2} channels){o === 2 ? ' – default' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="muted small">
+        The ambisonic IRs (ACN/SN3D) of the exports and of head tracking: {nCh} channels per pair, {fmtNum(nCh / 9, nCh % 9 ? 1 : 0)}× the size of order 2. Higher orders keep the level difference between the ears up to higher frequencies (spherical head at 45°: within 0.26 dB up to 1.6 kHz at order 5, 0.55 dB at order 2) and each pair takes longer to compute. The room parameters do not depend on the order. Changing it marks the results stale.
       </div>
     </>
   );

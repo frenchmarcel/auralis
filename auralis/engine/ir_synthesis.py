@@ -29,18 +29,38 @@ def event_correction(ev, adm_table, freqs, fs):
     if getattr(ev, "exact", False):
         return (np.ones_like(amps), None,
                 long_event_fir(amps, bounces if adm_table is not None else None,
-                               adm_table, fs, wedge=getattr(ev, "wedge", None)))
+                               adm_table, fs, wedge=getattr(ev, "wedge", None),
+                               spectrum=getattr(ev, "spectrum", None)))
     if adm_table is None or not bounces:
         return amps, None, None
     return amps, event_reflection_spectrum(freqs, bounces, adm_table), None
 
 
 def scattered_part(ev, adm_table, fs, seed):
-    """FIR and arrival tap of the diffuse share of a rough-ground event, or None."""
-    if adm_table is None or getattr(ev, "incoherent", None) is None or not ev.bounces:
+    """FIR and arrival tap of the diffuse share of a rough-ground event and of the share that
+    turbulence takes from a coherent path, or None."""
+    turb = getattr(ev, "turbulent", None)
+    rough = (adm_table is not None and getattr(ev, "incoherent", None) is not None
+             and ev.bounces)
+    if turb is None and not rough:
         return None
     key = (int(seed) * 1000003 + int(round(ev.time * 1e6)) * 31 + int(ev.order)) & 0x7FFFFFFF
-    return scattered_event_fir(ev.incoherent, ev.bounces, adm_table, fs, key)
+    out = None
+    if rough:
+        out = scattered_event_fir(ev.incoherent, ev.bounces, adm_table, fs, key)
+    if turb is None:
+        return out
+    from .turbulence import incoherent_fir
+    h, pre = incoherent_fir(turb, fs, key ^ 0x7B5C3A1)
+    if out is None:
+        return h, pre
+    h0, p0 = out
+    lead = max(pre, p0)
+    n = max(len(h) - pre, len(h0) - p0) + lead
+    acc = np.zeros(n)
+    acc[lead - p0:lead - p0 + len(h0)] += h0
+    acc[lead - pre:lead - pre + len(h)] += h
+    return acc, lead
 
 
 def lengthen(fir, extra):
@@ -253,6 +273,7 @@ def sh_sn3d(directions, order: int = 2):
 
 
 MAX_AMBI_ORDER = 5
+BASE_NOISE_ORDER = 2       # synthesize_ambisonic: degrees whose late noise does not depend on the order
 
 
 def _sh_sn3d_high(x, y, z, order):
@@ -329,10 +350,19 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     y_pw = sh_sn3d(unit, order)[sample_bin]                       # (n, n_ch)
     diff_gain = 1.0 / np.sqrt(2.0 * _sh_degree(n_ch) + 1.0)
     rng = np.random.default_rng(seed)
+    # above order 2, degrees 0-2 are drawn exactly as at order 2 and each higher degree
+    # from a stream of its own: W (so the room parameters) and the lower degrees do not
+    # change with the order, and an order-N response is the first (N + 1)^2 channels of
+    # a higher one. One draw for all the channels gave another realisation per order:
+    # up to 35 % on EDT and 3 dB on C50 at 125-250 Hz.
+    n_lo = min(n_ch, (BASE_NOISE_ORDER + 1) ** 2)
+    rng_hi = [np.random.default_rng(s) for s in
+              np.random.SeedSequence(seed).spawn(max(order - BASE_NOISE_ORDER, 0))]
     # band noises drawn in the frequency domain at a power-of-two length, all the
     # channels of a band in one inverse FFT: the IR length can have large prime
     # factors, which makes FFTs at that length slow
     nfft = 1 << int(np.ceil(np.log2(n)))
+    n_f = nfft // 2 + 1
     masks = band_masks(np.fft.rfftfreq(nfft, 1.0 / fs), fs)
     edges = np.minimum((np.arange(n_bins + 1) * spb).astype(np.int64), n)
     centers = (np.arange(n_bins) + 0.5) * spb
@@ -341,9 +371,14 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     for b in range(nb):
         if hist[b].max() <= 0.0:
             continue
-        spec = (rng.standard_normal((n_ch + 1, nfft // 2 + 1))
-                + 1j * rng.standard_normal((n_ch + 1, nfft // 2 + 1))) * masks[b]
-        noises = np.fft.irfft(spec, nfft, axis=1)[:, :n]
+        spec = (rng.standard_normal((n_lo + 1, n_f))
+                + 1j * rng.standard_normal((n_lo + 1, n_f))) * masks[b]
+        noises = [np.fft.irfft(spec, nfft, axis=1)[:, :n]]
+        for deg, r_hi in enumerate(rng_hi, BASE_NOISE_ORDER + 1):
+            spec = (r_hi.standard_normal((2 * deg + 1, n_f))
+                    + 1j * r_hi.standard_normal((2 * deg + 1, n_f))) * masks[b]
+            noises.append(np.fft.irfft(spec, nfft, axis=1)[:, :n])
+        noises = np.concatenate(noises) if len(noises) > 1 else noises[0]
         n_p, n_d = noises[0], noises[1]
         w = sa * n_p + sd * n_d
         p = np.add.reduceat(w * w, np.minimum(edges[:-1], n - 1)) * (edges[1:] > edges[:-1])

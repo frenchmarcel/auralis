@@ -3,6 +3,8 @@
 alphas (Paris) then anchored per band on the tables."""
 from __future__ import annotations
 
+import contextlib
+
 import numpy as np
 
 from .bands import CENTERS, N_BANDS, interp_band_gains
@@ -309,9 +311,75 @@ def _res_B_z(res, z, dt):
     return B
 
 
+_WALL_CLOSURE = ["order2"]
+
+
+@contextlib.contextmanager
+def wall_closure(kind: str):
+    """Within this block, wall_R_discrete models the wall closure of the grid: 'order2' (the
+    default, second-order cells next to the walls) or 'order4' (FdtdGrid wall_order4)."""
+    prev = _WALL_CLOSURE[0]
+    _WALL_CLOSURE[0] = "order4" if kind == "order4" else "order2"
+    try:
+        yield
+    finally:
+        _WALL_CLOSURE[0] = prev
+
+
+def current_wall_closure() -> str:
+    """The wall closure wall_R_discrete models now."""
+    return _WALL_CLOSURE[0]
+
+
+def _wall_B(f, A, l, dt, res):
+    """Discrete drive of the wall filter branches and resonant sections, per unit pressure."""
+    z = np.exp(1j * 2.0 * np.pi * np.asarray(f, dtype=np.float64) * dt)
+    A = np.asarray(A, dtype=np.float64)
+    l = np.asarray(l, dtype=np.float64)
+    B = np.full(z.shape, float(A.sum()), dtype=np.complex128)
+    for A_, l_ in zip(A, l):
+        fe = np.exp(-l_ * dt)
+        fg = A_ / max(l_, 1e-30) * (1.0 - fe)
+        B = B - l_ * fg * (z + 1.0) / (2.0 * (z - fe))
+    if res:
+        B = B + _res_B_z(res, z, dt)
+    return z, B
+
+
+def _wall_R_discrete4(f, gi, A, l, dt, lam, res=None):
+    """wall_R_discrete for the 4th-order wall closure: normal plane wave on the order-4
+    lattice whose two cells next to the wall read their mirror images, the wall flux on the
+    first cell; the evanescent mode of the order-4 stencil is kept. Same reference as the
+    order-2 model (amplitudes at the first cell centre)."""
+    w = 2.0 * np.pi * np.asarray(f, dtype=np.float64)
+    z, B = _wall_B(f, A, l, dt, res)
+    lam2 = lam * lam
+    Lam = -4.0 * np.sin(0.5 * w * dt) ** 2 / lam2
+    rt = np.sqrt(9.0 - 3.0 * Lam)
+    u = np.exp(1j * np.arccos(np.clip(4.0 - rt, -1.0, 1.0)))     # incident wave e^{ik dx j}
+    c2 = 4.0 + rt
+    z2 = c2 - np.sqrt(c2 * c2 - 1.0)                               # evanescent, |z2| < 1
+    gam = 0.5 * lam * gi
+    t0 = (1.0 + gam) * z - 2.0 - (gam - 1.0) / z + lam * dt * B
+    t1 = z - 2.0 + 1.0 / z
+
+    def rows(q):
+        p0, p1, p2, p3 = q(0), q(1), q(2), q(3)
+        r0 = t0 * p0 - lam2 * (-7.0 / 6.0 * p0 + 1.25 * p1 - p2 / 12.0)
+        r1 = t1 * p1 - lam2 * (1.25 * p0 - 2.5 * p1 + 4.0 / 3.0 * p2 - p3 / 12.0)
+        return r0, r1
+    a0, a1 = rows(lambda j: u ** j)
+    b0, b1 = rows(lambda j: u ** (-j))
+    e0, e1 = rows(lambda j: z2 ** j + 0j)
+    det = b0 * e1 - e0 * b1
+    return (-a0 * e1 + e0 * a1) / det
+
+
 def wall_R_discrete(f, gi, A, l, dt, lam, res=None):
     """EXACT discrete NORMAL reflection of the filtering wall (axial
     plane wave). lam: Courant number of the RUN."""
+    if _WALL_CLOSURE[0] == "order4":
+        return _wall_R_discrete4(f, gi, A, l, dt, lam, res=res)
     f = np.asarray(f, dtype=np.float64)
     w = 2.0 * np.pi * f
     z = np.exp(1j * w * dt)
@@ -662,9 +730,12 @@ def _lead_window(n, pre):
 
 
 def _wedge_spectrum(fq, wedge):
-    """Complex UTD coefficient of a diffracted event on the grid fq, and its magnitude at the
-    band centres (already in the event's band amplitudes)."""
+    """Complex diffraction coefficient of a diffracted event on the grid fq (UTD, or the
+    uniform coefficient of a path over two edges), and its magnitude at the band centres
+    (already in the event's band amplitudes)."""
     from .diffraction import utd_coefficient
+    if hasattr(wedge, "spectrum"):                 # a path over two edges
+        return wedge.spectrum(fq, interp_band_gains)
     phi, phi0, n, L, R0, Rn, c = wedge
     k = 2.0 * np.pi * fq / c
     r0 = None if R0 is None else interp_band_gains(fq, R0)
@@ -674,7 +745,18 @@ def _wedge_spectrum(fq, wedge):
     return d, dc
 
 
-def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=None):
+def _fill_ratio(amps, mags):
+    """amps / mags per band, bands where mags vanishes taking the nearest valid ratio."""
+    ok = mags > 1e-12 * max(float(np.max(mags)), 1e-300)
+    if not np.any(ok):
+        return np.zeros_like(amps)
+    idx = np.flatnonzero(ok)
+    near = idx[np.argmin(np.abs(np.arange(len(mags))[:, None] - idx[None, :]), axis=1)]
+    return amps[near] / mags[near]
+
+
+def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=None,
+                   spectrum=None):
     """FIR of an event's whole spectrum with low-frequency detail, and the tap of its arrival.
 
     The spectrum is the exact product of the reflection coefficients (none for the direct
@@ -685,17 +767,31 @@ def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=Non
     keep a third of the 50 Hz reflection. The direct sound needs the same precision, or the
     deep interference dips of a grazing path move by several dB. The window keeps 12 ms
     before the arrival (the smooth part is zero-phase) and lasts at least 43 ms. Its length
-    doubles until the product alone is within `tol` from 40 Hz to 1 kHz.
+    doubles until the product alone is within `tol` from 40 Hz to 1 kHz. spectrum: an extra
+    complex factor of frequency (its modulus at the band centres is in amps).
     """
     pre = int(round(0.012 * fs))
     amps = np.asarray(amps, dtype=np.float64)
     n = 1 << int(np.ceil(np.log2(0.04 * fs)))
     n_max = 1 << int(np.ceil(np.log2(0.2 * fs)))
+    support = getattr(spectrum, "support", None)
+    if support is not None and not bounces and wedge is None:
+        # a spectrum that is exactly a kernel over (-before, after) s: the window is flat over
+        # all of it, so the filter is that kernel (a relative stopping test would let a weak
+        # band, a shadow zone at 100 Hz beside its 40 Hz, carry tens of dB of error)
+        pre = max(pre, 2 * int(np.ceil(support[0] * fs)) + 16)
+        n = 1 << int(np.ceil(np.log2(1.25 * (pre + support[1] * fs) + 16)))
+        f = np.fft.rfftfreq(4 * n, 1.0 / fs)
+        fq = np.maximum(f, 1.0)
+        mags = np.abs(spectrum(CENTERS))
+        u = interp_band_gains(fq, _fill_ratio(amps, mags)) * spectrum(fq)
+        h = np.roll(np.fft.irfft(u, 4 * n), pre)[:n] * _lead_window(n, pre)
+        return h, pre
     while True:
         nfft = 4 * n
         f = np.fft.rfftfreq(nfft, 1.0 / fs)
         fq = np.maximum(f, 1.0)
-        if not bounces and wedge is None:
+        if not bounces and wedge is None and spectrum is None:
             u = interp_band_gains(fq, amps)
             break
         prod = (_bounce_product(fq, bounces, table) if bounces
@@ -705,6 +801,9 @@ def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=Non
             d, dc = _wedge_spectrum(fq, wedge)
             prod = prod * d
             mags = mags * dc
+        if spectrum is not None:
+            prod = prod * spectrum(fq)
+            mags = mags * np.abs(spectrum(CENTERS))
         band = (f >= 40.0) & (f <= 1000.0)
         ref = max(float(np.abs(prod[band]).max()), 1e-30)
         g = np.roll(np.fft.irfft(prod, nfft), pre)[:n] * _lead_window(n, pre)
@@ -715,11 +814,18 @@ def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=Non
                 _CAP_WARNED.append(True)
                 print("WARNING: event filter capped at %.0f ms, error %.2f %% below 1 kHz "
                       "(reported once)" % (1e3 * n / fs, 100 * err), flush=True)
-            u = interp_band_gains(fq, amps / np.maximum(mags, 1e-12)) * prod
+            if spectrum is None:
+                u = interp_band_gains(fq, amps / np.maximum(mags, 1e-12)) * prod
+            else:
+                # a band the factor silences (a crossover) has no smooth part in amps
+                u = interp_band_gains(fq, _fill_ratio(amps, mags)) * prod
             break
         n *= 2
     h = np.roll(np.fft.irfft(u, nfft), pre)[:n] * _lead_window(n, pre)
     return h, pre
+
+
+_NO_SCIPY_TOLD = False
 
 
 def fit_wall_table(f_tgt, gamma_tgt, dt, lam, n_sections: int = 3,
@@ -807,6 +913,14 @@ def fit_wall_table(f_tgt, gamma_tgt, dt, lam, n_sections: int = 3,
         x = best_x
         c_best = best_c / (2 * len(f_tgt))
     except ImportError:
+        # without scipy the fit falls back to a coordinate search: its sections differ slightly,
+        # so a run without scipy does not reproduce one with it
+        global _NO_SCIPY_TOLD
+        if not _NO_SCIPY_TOLD:
+            _NO_SCIPY_TOLD = True
+            print("[Auralis] WARNING: scipy is missing: the resonant-section wall fit uses a "
+                  "coordinate search instead of least squares (results differ slightly)",
+                  flush=True)
         c_best = cost(x)
         step = 0.4 * np.ones_like(x)
         for it in range(iters):

@@ -87,6 +87,14 @@ In a box, the geometrical solver is compared with image sources of all orders
 and with radiosity. C50 and EDT match these exact references to the second
 decimal.
 
+## Outdoor propagation
+
+Outdoor sound has its own references. The ground reflection is checked against
+the exact solution for a point source over an impedance plane (see
+{doc}`../engine/outdoor-ground`). Refraction by weather is checked against
+exact modes and against the 1995 benchmark cases of Attenborough et al. (see
+{doc}`../engine/outdoor-weather`).
+
 ## Reproduce the results
 
 The BRAS data goes in `data_bras/`. Each scene has a README next to its

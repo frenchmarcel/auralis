@@ -9,6 +9,23 @@
 #include <thread>
 #include <vector>
 #include <cstdio>
+#if defined(__linux__)
+#include <sched.h>
+#endif
+
+namespace {
+/** Default thread count: the CPUs this process may run on (a batch job's share), not every CPU
+    of the machine. */
+int default_threads() {
+#if defined(__linux__)
+    cpu_set_t set;
+    if (sched_getaffinity(0, sizeof(set), &set) == 0 && CPU_COUNT(&set) > 0)
+        return CPU_COUNT(&set);
+#endif
+    unsigned h = std::thread::hardware_concurrency();
+    return h ? static_cast<int>(h) : 1;
+}
+}  // namespace
 
 namespace {
 
@@ -404,7 +421,7 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
         kair[b] = 0.2302585093f * (p->air_db_per_m ? p->air_db_per_m[b] : 0.f);
 
     int n_threads = p->n_threads > 0 ? p->n_threads
-                                     : (int)std::max(1u, std::thread::hardware_concurrency());
+                                     : default_threads();
     n_threads = std::min(n_threads, 128);
 
     std::vector<std::vector<double>> hists((size_t)n_threads),
@@ -685,7 +702,7 @@ AUR_API int32_t aur_fdtd_run(const int32_t* nb,
     float* p0 = P0.data(); float* p1 = P1.data(); float* p2 = P2.data();
 
     int nt = n_threads > 0 ? n_threads
-             : (int)std::max(1u, std::thread::hardware_concurrency());
+             : default_threads();
     nt = std::min<int>(nt, 64);
     int64_t chunk = (n_air + nt - 1) / nt;
 
@@ -760,7 +777,7 @@ AUR_API int32_t aur_fdtd_run2(const int32_t* nb,
     float* p0 = P0.data(); float* p1 = P1.data(); float* p2 = P2.data();
 
     int nt = n_threads > 0 ? n_threads
-             : (int)std::max(1u, std::thread::hardware_concurrency());
+             : default_threads();
     nt = std::min<int>(nt, 64);
     int64_t chunk = (n_air + nt - 1) / nt;
 
@@ -834,6 +851,10 @@ AUR_API int32_t aur_fdtd_run2(const int32_t* nb,
     return 0;
 }
 
+/* weights of the first and second neighbours of the 4th-order stencil (mask 2 cells) */
+#define AUR_C4NB (4.0f / 3.0f)
+#define AUR_C4NB2 (-1.0f / 12.0f)
+
 static int32_t fdtd_run4_impl(const int32_t* nb, const int32_t* nb2,
                               const uint8_t* mask4,
                               const float* c_now, const float* c_old,
@@ -895,7 +916,7 @@ static int32_t fdtd_run4_impl(const int32_t* nb, const int32_t* nb2,
     std::vector<float> psi((size_t)n_pml, 0.f), phiP((size_t)n_pml, 0.f);
 
     int nt = n_threads > 0 ? n_threads
-             : (int)std::max(1u, std::thread::hardware_concurrency());
+             : default_threads();
     nt = std::min<int>(nt, 64);
     int64_t chunk = (n_air + nt - 1) / nt;
     const bool have_f = (n_faces > 0 && f_cell && c_drv);
@@ -903,14 +924,22 @@ static int32_t fdtd_run4_impl(const int32_t* nb, const int32_t* nb2,
 
     auto cell_range = [&](int64_t a, int64_t b) {
         for (int64_t i = a; i < b; ++i) {
-            if (mask4[i]) {
+            const uint8_t m4 = mask4[i];
+            if (m4) {
                 const int32_t* q = nb + 6 * i;
                 const int32_t* q2 = nb2 + 6 * i;
                 float s = p1[q[0]] + p1[q[1]] + p1[q[2]]
                         + p1[q[3]] + p1[q[4]] + p1[q[5]];
                 float s2 = p1[q2[0]] + p1[q2[1]] + p1[q2[2]]
                          + p1[q2[3]] + p1[q2[4]] + p1[q2[5]];
-                p2[i] = c4c * p1[i] + c4nb * s + c4nb2 * s2 - p0[i];
+                if (m4 == 1) {
+                    p2[i] = c4c * p1[i] + c4nb * s + c4nb2 * s2 - p0[i];
+                } else {
+                    /* 4th order up to the walls with the cell's own coefficients */
+                    p2[i] = c_now[i] * p1[i] + c_nb[i] * (AUR_C4NB * s + AUR_C4NB2 * s2)
+                          + c_old[i] * p0[i];
+                    if (have_d) p2[i] -= c_drv[i] * D[i];
+                }
             } else {
                 const int32_t* q = nb + 6 * i;
                 float s = p1[q[0]] + p1[q[1]] + p1[q[2]]
@@ -1169,6 +1198,6 @@ AUR_API const char* aur_last_gpu_error(void) { return ""; }
 
 AUR_API int32_t aur_dev_ok(void* handle) { return handle ? 1 : 0; }
 
-AUR_API const char* aur_version(void) { return "auralis-native 2.6.0"; }
+AUR_API const char* aur_version(void) { return "auralis-native 2.8.0"; }
 
 } /* extern "C" */

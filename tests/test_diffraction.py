@@ -128,7 +128,7 @@ def test_extraction():
     check("room (concave corners): 0 edge",
           len(extract_edges(room)) == 0)
     sc = make_shoebox((8.0, 6.0, 3.0))
-    sc = add_box(sc, (1.0, 1.0, 1.0), (3.0, 2.0, 0.0),
+    sc = add_box(sc, (1.0, 1.0, 1.0), (3.0, 2.0, 1.0),
                  mat_lib.get_preset("wood_panel"))
     ed = extract_edges(sc)
     n15 = [e for e in ed if abs(e.n - 1.5) < 1e-6]
@@ -136,6 +136,13 @@ def test_extraction():
           len(n15) == 12)
     lens = sorted(round(e.length, 3) for e in n15)
     check("edge lengths = 1 m", lens == [1.0] * 12)
+    # on the floor, its 4 bottom edges are concave corners with the floor
+    sc = add_box(make_shoebox((8.0, 6.0, 3.0)), (1.0, 1.0, 1.0), (3.0, 2.0, 0.0),
+                 mat_lib.get_preset("wood_panel"))
+    on_floor = extract_edges(sc)
+    check("box on the floor: 8 edges, none on the floor (%d)" % len(on_floor),
+          len(on_floor) == 8 and all(min(e.a[2], e.b[2]) > 0.5 or e.length > 0.9
+                                     and abs(e.a[2] - e.b[2]) > 0.9 for e in on_floor))
     scr = _screen_scene(quad=True)
     eds = extract_edges(scr)
     n2 = [e for e in eds if abs(e.n - 2.0) < 1e-6]
@@ -233,6 +240,30 @@ def test_scene_continuity():
                                np.array([16.0, 7.0, 1.7]), air, C)
     check("thick pillar up to the ceiling: deep shadow = 0 path "
           "at first order (documented limit)", len(evs2) == 0)
+
+
+def test_a_slab_standing_on_a_ground_has_no_foot_path():
+    """The edges of a slab that lie on the ground are concave corners with it. No path may
+    graze the ground to reach them: the merged foot of a 2 cm screen used to give the strongest
+    path behind it, about 10 dB too much."""
+    tv, _ = box_triangles((0.02, 40.0, 3.0), (4.99, -20.0, 0.0), inward=False)
+    g = np.array([[[-30, -30, 0], [40, -30, 0], [40, 30, 0]],
+                  [[-30, -30, 0], [40, 30, 0], [-30, 30, 0]]], float)
+    mats = [mat_lib.get_preset("concrete")] * 2
+    sc = SceneData.from_materials(np.concatenate([g, tv]),
+                                  np.array([0, 0] + [1] * len(tv), np.int32), mats,
+                                  ["ground", "screen"])
+    edges = extract_edges(sc)
+    near = [e for e in edges
+            if max(abs(e.a[0] - 5.0), abs(e.b[0] - 5.0)) < 0.1 and e.length > 1.0]
+    check("slab edges kept: top and two ends (%d)" % len(near), len(near) == 3)
+    check("no slab edge on the ground",
+          all(max(e.a[2], e.b[2]) > 1.0 for e in near))
+    src, rcv = np.array([0.0, 0.0, 0.5]), np.array([10.0, 0.0, 1.5])
+    evs = [e for e in compute_diffraction(sc, NumpyRaycaster(sc), edges, src, rcv,
+                                          np.zeros(7), C) if e.time * C < 15.0]
+    check("one path, over the top (%d)" % len(evs),
+          len(evs) == 1 and abs(evs[0].points[0][2] - 3.0) < 1e-6)
 
 
 def test_open_doorway():

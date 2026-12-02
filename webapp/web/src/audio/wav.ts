@@ -37,36 +37,38 @@ export function parseWavHeader(buf: ArrayBuffer): WavInfo {
   throw new Error('WAV: no data chunk');
 }
 
+/** Reader of one sample at a byte offset of the data chunk. */
+function sampleReader(v: DataView, format: number, bits: number): (o: number) => number {
+  if (format === 3 && bits === 32) return (o) => v.getFloat32(o, true);
+  if (format === 3 && bits === 64) return (o) => v.getFloat64(o, true);
+  if (format === 1 && bits === 16) return (o) => v.getInt16(o, true) / 32768;
+  if (format === 1 && bits === 24) return (o) => (v.getUint8(o) | (v.getUint8(o + 1) << 8) | (v.getInt8(o + 2) << 16)) / 8388608;
+  if (format === 1 && bits === 32) return (o) => v.getInt32(o, true) / 2147483648;
+  throw new Error(`WAV: unsupported sample format ${format}/${bits} bit`);
+}
+
 /**
- * Decode a WAV into an AudioBuffer at the file's own rate and channel count, without
- * the browser's decoder (which resamples to the context rate and may refuse 9 channels).
+ * Decode a WAV into AudioBuffers at the file's own rate, one per [first channel, count] group,
+ * without the browser's decoder (which resamples to the context rate, may refuse 9 channels
+ * and cannot hold more than 32). Default: one buffer with every channel.
  */
-export function decodeWav(buf: ArrayBuffer): AudioBuffer {
+export function decodeWavGroups(buf: ArrayBuffer, groups?: [number, number][]): AudioBuffer[] {
   const info = parseWavHeader(buf);
   const { channels: nc, frames, format, bits, dataOffset } = info;
   if (!nc || !frames) throw new Error('WAV: empty');
-  const out = new AudioBuffer({ numberOfChannels: nc, length: frames, sampleRate: info.sampleRate });
+  const parts = groups ?? [[0, nc]];
+  if (parts.some(([first, count]) => first < 0 || count < 1 || first + count > nc)) throw new Error(`WAV: ${nc} channels, not the expected ${parts.map((g) => g[1]).join(' + ')}`);
   const v = new DataView(buf);
+  const read = sampleReader(v, format, bits);
   const bps = bits / 8;
-  const read: (o: number) => number =
-    format === 3 && bits === 32
-      ? (o) => v.getFloat32(o, true)
-      : format === 3 && bits === 64
-        ? (o) => v.getFloat64(o, true)
-        : format === 1 && bits === 16
-          ? (o) => v.getInt16(o, true) / 32768
-          : format === 1 && bits === 24
-            ? (o) => ((v.getUint8(o) | (v.getUint8(o + 1) << 8) | (v.getInt8(o + 2) << 16)) / 8388608)
-            : format === 1 && bits === 32
-              ? (o) => v.getInt32(o, true) / 2147483648
-              : (() => {
-                  throw new Error(`WAV: unsupported sample format ${format}/${bits} bit`);
-                })();
-  for (let c = 0; c < nc; c++) {
-    const ch = out.getChannelData(c);
-    let o = dataOffset + c * bps;
-    const stride = nc * bps;
-    for (let n = 0; n < frames; n++, o += stride) ch[n] = read(o);
-  }
-  return out;
+  const stride = nc * bps;
+  return parts.map(([first, count]) => {
+    const out = new AudioBuffer({ numberOfChannels: count, length: frames, sampleRate: info.sampleRate });
+    for (let k = 0; k < count; k++) {
+      const ch = out.getChannelData(k);
+      let o = dataOffset + (first + k) * bps;
+      for (let n = 0; n < frames; n++, o += stride) ch[n] = read(o);
+    }
+    return out;
+  });
 }

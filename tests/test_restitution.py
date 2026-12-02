@@ -304,8 +304,7 @@ def test_motion_tail_by_keys_is_exact():
     mrcv = MovingReceiver("r", Trajectory(times=[0.2, 1.1],
                                           positions=[[6.0, 2.0, 1.5], [7.0, 3.0, 1.5]],
                                           forwards=[[0, 1, 0], [1, 0, 0]]))
-    # CPU tracer: the GPU one differs by ~1e-9 from one call to the next (float atomics)
-    cfg = BakeConfig(fs=FS, n_rays=800, seed=7, max_time=0.4, normalize=False, engine="native")
+    cfg = BakeConfig(fs=FS, n_rays=800, seed=7, max_time=0.4, normalize=False)
     outs = [render_moving(sc, msrc, mrcv, dry,
                           MotionConfig(base=cfg, reverb_dt=0.3, tail_by_keys=b))[0]
             for b in (False, True)]

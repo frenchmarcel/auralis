@@ -53,13 +53,53 @@ def variable_porosity(f, sigma_e: float, alpha_e: float):
     """Normalised surface impedance Zs / (rho0 c0) of Attenborough's two-parameter model.
 
     A rigid porous ground whose porosity falls exponentially with depth, in its
-    low-frequency, high-flow-resistivity limit (Attenborough, J. Sound Vib. 99, 1985):
-    effective flow resistivity sigma_e (Pa.s/m2) and rate of porosity change alpha_e (1/m).
-    Zs = (1 - j) sqrt(sigma_e / (pi gamma rho0 f)) - j c0 alpha_e / (4 pi gamma f) in the
-    e^{+jwt} convention (0.436 and 19.48 in the usual numerical form)."""
+    low-frequency, high-flow-resistivity limit: effective flow resistivity sigma_e (Pa.s/m2)
+    and effective rate of porosity change alpha_e (1/m). The form of Attenborough, Bashir and
+    Taherzadeh, "Outdoor ground impedance models", JASA 129 (2011), Eq. 10, also Eq. 3.38 of
+    Attenborough, Li and Horoshenkov, Predicting Outdoor Sound (2007):
+    Z = (1 + i) sqrt(sigma_e / (pi gamma rho0 f)) + i c0 alpha_e / (8 pi gamma f) for
+    exp(-i w t), so 0.436 and 9.74 numerically. Here conjugated for e^{+jwt}.
+    Attenborough, J. Sound Vib. 99 (1985), Eq. 31, has 0.218 and 9.74: its sigma_e is four
+    times this one. Texts that print 19.48 or 19.74 for the second constant use another
+    alpha_e: the published fits of ground.GROUND_PRESETS go with this form."""
     f = np.maximum(np.asarray(f, dtype=np.float64), 1e-3)
     return ((1.0 - 1j) * np.sqrt(float(sigma_e) / (np.pi * GAM * RHO0 * f))
-            - 1j * C0 * float(alpha_e) / (4.0 * np.pi * GAM * f))
+            - 1j * C0 * float(alpha_e) / (8.0 * np.pi * GAM * f))
+
+
+def _j1_over_j0(x):
+    """J1(x) / J0(x) for complex x, by Miller's backward recurrence of the ratio."""
+    x = np.asarray(x, dtype=np.complex128)
+    n = int(np.max(np.abs(x))) + 40 if x.size else 40
+    r = np.zeros_like(x)
+    for k in range(n, 0, -1):
+        r = 1.0 / (2.0 * k / x - r)
+    return r
+
+
+def four_parameter(f, sigma: float, porosity: float, sp: float = 0.25, n_prime: float = 0.5):
+    """(Zc, k) of Attenborough's four-parameter rigid-porous model.
+
+    Flow resistivity sigma (Pa.s/m2), porosity, pore shape factor sp, grain shape factor
+    n_prime (tortuosity porosity ** -n_prime), with Bessel functions for the viscous and
+    thermal effects in the pores (Attenborough, J. Sound Vib. 99, 1985). The form follows
+    Attenborough et al., "Benchmark cases for outdoor sound propagation models", JASA 97,
+    1995, Eq. 2, written there in the exp(-i w t) convention and conjugated here."""
+    f = np.asarray(f, dtype=np.float64)
+    w = 2.0 * np.pi * np.maximum(f, 1e-3)
+    om = float(porosity)
+    q2 = om ** (-float(n_prime))
+    lam = np.sqrt(8.0 * RHO0 * q2 * w / (om * float(sigma))) / (2.0 * float(sp))
+    si = np.sqrt(1j)
+    x = lam * si
+    y = np.sqrt(PR) * lam * si
+    visc = 1.0 - 2.0 * _j1_over_j0(x) / x
+    therm = 1.0 + 2.0 * (GAM - 1.0) * _j1_over_j0(y) / y
+    kb = (np.sqrt(q2) * w / C0) * np.sqrt(therm / visc)
+    kb = np.where(kb.imag < 0.0, -kb, kb)          # decaying wave in exp(-i w t)
+    rho_b = (q2 / om) * RHO0 / visc
+    zc = w * rho_b / kb                              # Pa.s/m
+    return np.conj(zc), np.conj(kb)
 
 
 def jca(f, phi: float, sigma: float, alpha_inf: float,
@@ -98,6 +138,9 @@ def _layer_fluid(f, layer: dict):
         return miki(f, float(layer["sigma"]))
     if m == "delany_bazley":
         return delany_bazley(f, float(layer["sigma"]))
+    if m == "four_parameter":
+        return four_parameter(f, float(layer["sigma"]), float(layer["porosity"]),
+                              float(layer.get("sp", 0.25)), float(layer.get("n_prime", 0.5)))
     if m == "jca":
         return jca(f, float(layer.get("phi", 0.98)),
                    float(layer["sigma"]),
@@ -122,11 +165,92 @@ def _safe_sin_over(x):
     return out
 
 
+BOSS_SHAPES = ("hemisphere", "semicylinder")
+BOSS_ARRANGEMENTS = ("random", "periodic")
+
+
+def boss_parameters(bosses: dict) -> dict:
+    """Effective parameters of small rigid-frame bosses on a porous ground, at grazing incidence.
+
+    bosses: {"shape": "hemisphere" | "semicylinder", "radius" (m), "spacing" (m, mean centre
+    to centre; one hemisphere per spacing^2), "arrangement": "random" | "periodic",
+    "porosity": air-filled porosity of the ground the bosses are made of (0 for a hard one)},
+    optionally "density" (hemispheres per m2, for another packing than one per spacing^2).
+    Returns the raised volume per unit area V (m), the dipole coupling delta, the effective
+    volume eps (m) such that the admittance gains -i k eps (exp(-i w t)), the incoherent
+    factor of semi-cylinders, and the frequency up to which the model holds (k spacing = 1).
+    Formulas from Attenborough, Li and Horoshenkov, Predicting Outdoor Sound (2007), section
+    3.3.2: semi-cylinders after Twersky (Eqs. 3.44, 3.59: axes across the path), hemispheres
+    after Tolstoy (Eqs. 3.52-3.56: rigid-frame bosses of the ground's own material)."""
+    shape = str(bosses.get("shape", "")).strip().lower()
+    arrangement = str(bosses.get("arrangement", "random")).strip().lower()
+    if shape not in BOSS_SHAPES:
+        raise ValueError("boss shape must be one of %s" % ", ".join(BOSS_SHAPES))
+    if arrangement not in BOSS_ARRANGEMENTS:
+        raise ValueError("boss arrangement must be one of %s" % ", ".join(BOSS_ARRANGEMENTS))
+    a = float(bosses.get("radius", 0.0))
+    b = float(bosses.get("spacing", 0.0))
+    poro = float(bosses.get("porosity", 0.0))
+    if not a > 0.0:
+        raise ValueError("boss radius must be positive")
+    if not b >= 2.0 * a:
+        raise ValueError("boss spacing must be at least twice the radius (bosses do not overlap)")
+    if not 0.0 <= poro < 1.0:
+        raise ValueError("ground porosity must be in [0, 1)")
+    periodic = arrangement == "periodic"
+    if shape == "semicylinder":
+        V = np.pi * a * a / (2.0 * b)
+        # Twersky's dipole coupling: none for random spacing, I = (pi a)^2 / (3 b^2) periodic
+        delta = 2.0 / (1.0 + (np.pi * a) ** 2 / (3.0 * b * b)) if periodic else 2.0
+        eps = V * (delta - 1.0 + GAM * poro)
+        # incoherent scatter, Eq. 3.44c at grazing incidence across the axes: zero if periodic
+        incoherent = 0.0 if periodic else 0.5 * b * V * V * (1.0 + 0.5 * delta * delta)
+    else:
+        n = float(bosses.get("density") or 1.0 / (b * b))
+        V = n * 2.0 * np.pi * a ** 3 / 3.0
+        # Tolstoy's interaction factor of a regular array (sparse or random: 1)
+        nu = 1.0 + 3.0 * np.pi * V / (8.0 * n * b ** 3) if periodic else 1.0
+        delta = 1.5 / nu
+        eps = V * (delta - 1.0 + GAM * poro)
+        incoherent = 0.0
+    return {"V": V, "delta": delta, "eps": eps, "incoherent": incoherent,
+            "f_valid": C0 / (2.0 * np.pi * b)}
+
+
+def boss_admittance(f, bosses: dict):
+    """Normalised admittance that small bosses add to a smooth ground, e^{+jwt} convention.
+
+    exp(-i w t) form of the book: eta - i k eps with eta = incoherent k^3 (semi-cylinders,
+    random spacing only), conjugated here. The model assumes k spacing < 1. Above that
+    frequency the added admittance fades out over one octave, so the ground returns to its
+    smooth admittance: like Nord2000 (Part 1, Appendix C), the bosses act on the low
+    frequencies only."""
+    p = boss_parameters(bosses)
+    f = np.asarray(f, dtype=np.float64)
+    k = 2.0 * np.pi * f / C0
+    x = np.clip(np.log2(np.maximum(f, 1e-3) / p["f_valid"]), 0.0, 1.0)
+    fade = 0.5 * (1.0 + np.cos(np.pi * x))
+    return fade * (p["incoherent"] * k ** 3 + 1j * k * p["eps"])
+
+
 def surface_impedance(spec: dict, f, mu: float = 1.0):
     """NORMAL surface impedance Zs(f) at incidence cos(theta) = mu, with
     rigid backing. spec = {"layers": [{"model", "d" (m), ...} front->back]}.
     A last layer with "semi_infinite": true has no backing (a deep ground). A
-    "variable_porosity" layer is a whole locally reacting ground (variable_porosity)."""
+    "variable_porosity" layer is a whole locally reacting ground (variable_porosity).
+    spec["bosses"] (see boss_parameters) adds the admittance of small bosses on the
+    surface, the same at every angle: its grazing-incidence value."""
+    Zs = _stack_impedance(spec, f, mu)
+    bosses = spec.get("bosses")
+    if not bosses:
+        return Zs
+    with np.errstate(divide="ignore", invalid="ignore"):
+        beta = np.where(np.isfinite(Zs) & (np.abs(Zs) > 0.0), Z0 / Zs, 0.0)
+        return Z0 / (beta + boss_admittance(f, bosses))
+
+
+def _stack_impedance(spec: dict, f, mu: float = 1.0):
+    """surface_impedance of the smooth stack."""
     f = np.asarray(f, dtype=np.float64)
     w = 2.0 * np.pi * np.maximum(f, 1e-3)
     mu = float(np.clip(mu, 1e-6, 1.0))

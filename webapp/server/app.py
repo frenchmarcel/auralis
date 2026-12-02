@@ -646,32 +646,55 @@ def create_perforated(body: dict):
 
 
 def _ground_from_body(body: dict):
-    """(physical description, spec) of a ground from a request body: a Nord2000 class or a
-    flow resistivity (Pa.s/m2), an optional porosity rate alpha_e (1/m, two-parameter model)
-    and an optional roughness (Nord2000 class N/S/M/L or m)."""
+    """(physical description, spec) of a ground from a request body: a published preset
+    (its key), a Nord2000 class or a flow resistivity (Pa.s/m2), an optional porosity rate
+    alpha_e (1/m, two-parameter model), an optional roughness (Nord2000 class N/S/M/L or m)
+    and optional small bosses (shape, radius and spacing in m, arrangement, porosity)."""
     from auralis.engine import ground
-    cls = (body.get("ground_class") or "").strip().upper() or None
-    sigma = float(ground.GROUND_CLASSES[cls][0]) if cls else float(body["sigma"])
-    alpha_e = body.get("alpha_e")
-    alpha_e = None if alpha_e in (None, "") else float(alpha_e)
+    preset = (body.get("preset") or "").strip() or None
+    if preset is not None and preset not in ground.GROUND_PRESETS:
+        raise HTTPException(400, "unknown ground preset %r" % preset)
+    cls = None if preset else (body.get("ground_class") or "").strip().upper() or None
+    if preset:
+        sigma, alpha_e = (ground.GROUND_PRESETS[preset][k] for k in ("sigma", "alpha_e"))
+    else:
+        sigma = float(ground.GROUND_CLASSES[cls][0]) if cls else float(body["sigma"])
+        alpha_e = body.get("alpha_e")
+        alpha_e = None if alpha_e in (None, "") else float(alpha_e)
     rough = body.get("roughness")
     if isinstance(rough, str) and rough.strip().upper() in ground.ROUGHNESS_CLASSES:
         rough_m = ground.ROUGHNESS_CLASSES[rough.strip().upper()]
     else:
         rough_m = float(rough or 0.0)
+    bosses = body.get("bosses") or None
+    if bosses is not None and not isinstance(bosses, dict):
+        raise HTTPException(400, "bosses must be an object")
     try:
-        spec = ground.ground_spec(sigma, roughness=rough_m or None, alpha_e=alpha_e)
-    except ValueError as exc:
+        spec = ground.ground_spec(sigma, roughness=rough_m or None, alpha_e=alpha_e,
+                                  bosses=bosses)
+    except (ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc))
     phys = {"type": "ground", "sigma": sigma,
             "model": "delany_bazley" if alpha_e is None else "variable_porosity"}
     if cls:
         phys["class"] = cls
+    if preset:
+        phys["preset"] = preset
+        phys["source"] = ground.GROUND_PRESETS[preset]["source"]
     if alpha_e is not None:
         phys["alpha_e"] = alpha_e
     if rough_m > 0.0:
         phys["roughness"] = rough_m
+    if "bosses" in spec:
+        phys["bosses"] = dict(spec["bosses"])
     return phys, spec
+
+
+@app.get("/api/materials/ground-presets")
+def ground_presets():
+    """Published ground parameters, by site or ground type, each with its source."""
+    from auralis.engine import ground
+    return {"presets": [dict(p, key=k) for k, p in ground.GROUND_PRESETS.items()]}
 
 
 @app.post("/api/materials/ground-preview")
@@ -757,14 +780,19 @@ def material_details(mid: str):
     elif phys.get("type") == "ground":
         from auralis.engine.ground import ground_spec
         spec = ground_spec(float(phys["sigma"]), roughness=phys.get("roughness"),
-                           alpha_e=phys.get("alpha_e"))
+                           alpha_e=phys.get("alpha_e"), bosses=phys.get("bosses"))
         gi, A, l = fit_admittance_complex(fg, poromat.gamma_normal(spec, fg))
         source = ("ground model (%s): phase known. In an open scene the image sources use the "
-                  "model itself, with the spherical-wave coefficient%s" % (
+                  "model itself, with the spherical-wave coefficient%s%s%s" % (
                       "Delany-Bazley, semi-infinite" if phys.get("alpha_e") is None
                       else "two-parameter variable porosity",
                       "; roughness %.2f m makes the reflection partly diffuse"
-                      % phys["roughness"] if phys.get("roughness") else ""))
+                      % phys["roughness"] if phys.get("roughness") else "",
+                      "; small %ss change the admittance below %.0f Hz" % (
+                          phys["bosses"]["shape"],
+                          poromat.boss_parameters(phys["bosses"])["f_valid"])
+                      if phys.get("bosses") else "",
+                      "; parameters from %s" % phys["source"] if phys.get("source") else ""))
     elif phys.get("type") == "table":
         spec = {"gamma_table": phys["gamma_table"]}
         gi, A, l = fit_admittance_complex(fg, poromat._gamma_table(spec, fg))
@@ -985,6 +1013,10 @@ def put_simulation(mid: str, body: dict):
             if not 1000 <= st["grid_rays"] <= 2_000_000:
                 raise ValueError("grid_rays must be within 1000-2000000")
             st["rbs_scattering"] = bool(st["rbs_scattering"])
+            st["ambisonic_order"] = simlib.ambisonic_order(st)
+            if st["waterhouse"] is not None:
+                st["waterhouse"] = bool(st["waterhouse"])
+            st["weather"] = simlib.clean_weather(st["weather"])
             changed |= st != dict(default_settings(), **m["settings"])   # new keys: not a change
             m["settings"] = st
         for k in ("name", "description"):
@@ -1103,7 +1135,7 @@ def result_curves(mid: str, src: str, rcv: str, fr_smoothing: int = 0, part: str
 
 @app.get("/api/simulations/{mid}/results/{src}/{rcv}/ambi.wav")
 def result_ambi_wav(mid: str, src: str, rcv: str):
-    """Ambisonic IR, order 2, ACN / SN3D (AmbiX), world axes, 9 channels float32."""
+    """Ambisonic IR of the run's order, ACN / SN3D (AmbiX), world axes, float32."""
     meta = _meta(mid)
     _ir_, path = _ir(mid, src, rcv)
     ap = path[:-4] + "_ambi.npy"
@@ -1256,6 +1288,9 @@ def _mix_request(mid, body):
         irs.append(ir * meta["ir_scale"])
     if not strips:
         raise ValueError("no source with a sound to render")
+    if len({ir.shape[1] for ir in irs}) > 1:
+        raise HTTPException(409, "the responses of this receiver have different channel "
+                                 "counts: run the simulation again")
     sample = body.get("sample_format") or ("pcm16" if fmt == "ambisonic" else "float32")
     if sample not in ("pcm16", "float32"):
         raise ValueError("sample_format must be 'pcm16' or 'float32'")
@@ -1264,12 +1299,15 @@ def _mix_request(mid, body):
 
 def _mix(mid, body, prep, progress=None):
     strips, irs, ir_fs, fmt, sample = prep
+    n_ch = int(irs[0].shape[1])
+    order = soundlib.ambi_order_of(n_ch) if fmt == "ambisonic" else None
     wav, txt, info = soundlib.render(strips, irs, ir_fs, os.path.join(store.results_dir(mid), "renders"),
                                      float(body.get("master_db", 0.0)),
                                      tag="ambix" if fmt == "ambisonic" else "",
                                      pcm16=sample == "pcm16", progress=progress)
     base = "/api/simulations/%s/renders/" % mid
     return dict(info, receiver_id=body.get("receiver_id"), n_sources=len(strips), format=fmt,
+                channels=n_ch, ambisonic_order=order,
                 sample_format=sample, url=base + os.path.basename(wav),
                 credits_url=base + os.path.basename(txt))
 
@@ -1717,20 +1755,23 @@ def list_heads():
 
 
 @app.get("/api/ambisonic/decoder")
-def ambisonic_decoder(fs: int = 48000, head: str = "model"):
-    """Binaural decoding filters for 2nd-order ambisonics (ACN/SN3D), head along +x."""
+def ambisonic_decoder(fs: int = 48000, head: str = "model", order: int = 2):
+    """Binaural decoding filters for ambisonics of order 1-5 (ACN/SN3D), head along +x."""
     if fs not in (44100, 48000):
         raise ValueError("fs must be 44100 or 48000")
+    if order not in simlib.AMBI_ORDERS:
+        raise ValueError("order must be one of %s" % ", ".join(map(str, simlib.AMBI_ORDERS)))
     path = headlib.hrtf_path(head)
-    if (fs, head) not in _DECODERS:
+    key = (fs, head, order)
+    if key not in _DECODERS:
         from auralis.engine.ambidecode import decoder_filters
         from auralis.engine.hrtf_sofa import load_hrtf
-        f, lat = decoder_filters(2, fs, hrtf_set=load_hrtf(path, fs))
-        _DECODERS[(fs, head)] = {"order": 2, "fs": fs, "head": head, "n_taps": int(f.shape[-1]),
-                                 "latency_samples": int(lat),
-                                 "convention": "ACN/SN3D, x front, y left, z up",
-                                 "filters": np.round(f, 7).tolist()}
-    return _DECODERS[(fs, head)]
+        f, lat = decoder_filters(order, fs, hrtf_set=load_hrtf(path, fs))
+        _DECODERS[key] = {"order": order, "fs": fs, "head": head, "n_taps": int(f.shape[-1]),
+                          "latency_samples": int(lat),
+                          "convention": "ACN/SN3D, x front, y left, z up",
+                          "filters": np.round(f, 7).tolist()}
+    return _DECODERS[key]
 
 
 @app.get("/api/simulations/{mid}/export.xlsx")

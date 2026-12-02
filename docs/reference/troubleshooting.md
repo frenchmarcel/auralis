@@ -39,11 +39,16 @@ even when `nvidia-smi` shows it. A restart of the machine fixes it.
 
 ## "FDTD grid too large"
 
-The grid needs more cells than the limit allows. You can:
+The grid needs more memory than the GPU or the host has free, or more cells
+than a fixed limit allows. The message says which, and the transition
+frequency that would fit. The Run dialog shows the same estimate before the
+run. You can:
 
 - lower the transition frequency,
 - simplify the model, for example remove far parts that do not matter,
-- on a large GPU, raise the limit with `AURALIS_FDTD_MAX_CELLS`.
+- close other programs that use the GPU,
+- split the grid over several GPUs with `AURALIS_FDTD_GPUS`,
+- remove or raise a fixed limit set with `AURALIS_FDTD_MAX_CELLS`.
 
 ## "position outside the air"
 

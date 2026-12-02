@@ -155,6 +155,8 @@ AUR_API int32_t aur_grid_voxelize(const double* tv, int32_t n_tri, const int32_t
                                   int32_t n_threads);
 AUR_API int64_t aur_grid_flood(const uint8_t* solid, const int32_t* n, int64_t seed,
                                uint8_t* air);
+AUR_API int64_t aur_grid_flood_mt(const uint8_t* solid, const int32_t* n, int64_t seed,
+                                  uint8_t* air, int32_t n_threads);
 AUR_API int32_t aur_grid_fine_fraction(const double* tv, int32_t n_tri, const double* org_f,
                                        double dx_f, const int32_t* n_coarse, int32_t F,
                                        const uint8_t* air_coarse, int32_t n_iter,
@@ -168,6 +170,20 @@ AUR_API int64_t aur_grid_wall_faces(const double* tv, int32_t n_tri,
 AUR_API int32_t aur_grid_donate(const int32_t* n, const uint8_t* air, const double* frac,
                                 int32_t smooth_sweeps, double t_diff, double* phi,
                                 uint8_t* orphan, int32_t n_threads);
+
+/* Faster conformal path (ABI 2.7, additive): the wall faces written straight into face_w with
+ * the cell slab added to frac, and the donation without diffusion with its split by axis,
+ * both without grid-sized temporaries.                                                  */
+AUR_API int64_t aur_grid_wall_faces_fw(const double* tv, int32_t n_tri,
+                                       const double* origin_center, double dx, const int32_t* n,
+                                       const uint8_t* air, int32_t max_walk, double rad_f,
+                                       double dx3, double dx2, double w_floor, double w_cap,
+                                       double* frac, double* face_w, double* stats,
+                                       int64_t* counts, int32_t n_threads);
+AUR_API int32_t aur_grid_donate_axis(const int32_t* n, const uint8_t* air, const double* frac,
+                                     double phi_cap, double* phi, int64_t* n_over,
+                                     int64_t* ex_cells, double* ex_vals, double* ex_phi,
+                                     int64_t* orph, int64_t* sizes, int32_t n_threads);
 
 /* Integer part of FdtdGrid (aur_grid.cpp), bit for bit: index, neighbours, second
  * neighbours, CPML cell lists and collar.                                               */
@@ -187,6 +203,34 @@ AUR_API void aur_grid_coefficients(int64_t n_air, double half_lam, double lam2, 
                                    int32_t n_threads);
 AUR_API void aur_grid_collar(const int32_t* nb, const int32_t* nb2, int64_t n_air,
                              const uint8_t* pmlm, uint8_t* out, int32_t n_threads);
+
+/* Threaded elementwise passes of FdtdGrid and of the solver's arguments (ABI 2.7): the same
+ * values as the numpy expressions they replace.                                           */
+AUR_API void aur_grid_to_f32(const double* src, int64_t n, float* dst, int32_t n_threads);
+AUR_API void aur_grid_max_scalar(const double* src, int64_t n, double lo, double* dst,
+                                 int32_t n_threads);
+AUR_API int64_t aur_grid_count_outside(const int32_t* x, int64_t n, int64_t ghost, int64_t lo,
+                                       int64_t hi, int32_t n_threads);
+AUR_API void aur_grid_order4(const uint8_t* full, const double* s_half, const double* phi,
+                             const uint8_t* has_link, const uint8_t* collar, int64_t n_air,
+                             uint8_t* out, int32_t n_threads);
+AUR_API int64_t aur_grid_wall_coeffs(const int32_t* cells, const int32_t* nb, int64_t n_air,
+                                     const int32_t* n, const int32_t* mat, const uint8_t* nrmq,
+                                     const double* face_area_w, const double* gm, int32_t n_mat,
+                                     const double* fA, const double* fL, double gamma_border,
+                                     double* gam, uint8_t* touch, int32_t* f_cell, double* f_A,
+                                     double* f_l, int32_t n_threads);
+AUR_API int64_t aur_grid_links(const int32_t* nb, int64_t n_air, const int64_t* ecell,
+                               const double* ex, int64_t n_e, const double* ph,
+                               const double* Gamma, const double* s_half, double lam2,
+                               int32_t* l_cell, int32_t* l_nb, double* l_k, int32_t* l_rows,
+                               int64_t* l_ptr, uint8_t* has_link, int64_t* n_rows,
+                               int32_t n_threads);
+AUR_API int64_t aur_grid_pml_axis2(const int32_t* cells, const int32_t* nb, int64_t n_air,
+                                   const int32_t* n, int32_t npml, int32_t axis,
+                                   int32_t offset, int32_t eff, int64_t* sel, int32_t* locm,
+                                   int32_t* locp, int32_t* nbm, int32_t* nbp, double* us,
+                                   int32_t n_threads);
 
 /* "<library name> <major>.<minor>.<patch>"; callers parse the last word.   */
 AUR_API const char* aur_version(void);

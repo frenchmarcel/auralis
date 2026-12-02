@@ -6,6 +6,7 @@ Weyl-Van der Pol solutions, and the wave solver alone with the exact solution be
 same time gate (the GPU helps: 30-40 M cells).
 Usage: python tools/ground_effect_check.py [--sigma 200e3 [--depth 1.0] | --ground D]
        [--hs 1.0] [--hr 1.5] [--dist 10 25] [--fc 600] [--no-fdtd]
+       [--box MARGIN] [--conformal aniso|default|staircase] [--pml 14]
 """
 import argparse
 import os
@@ -79,29 +80,44 @@ def _plate_for_gate(src, rcv, path_min):
     raise ValueError("no plate size found")
 
 
-def wave_rows(spec, hs, hr, d, c, fc, gate_ms=40.0):
+def wave_rows(spec, hs, hr, d, c, fc, gate_ms=40.0, box_margin=None, conformal="aniso",
+              pml_cells=14):
     """Wave solver alone over a finite plate whose edges are heard only after the gate. Both
     responses and the exact solution are cut at the same time (ground reflection + gate_ms,
     5 ms taper), so the plate acts as an infinite ground in the window. The free-field
     reference is the same run over a 1 cm triangle (same grid step, pulse and length, so the
-    same calibration band). Thirds up to 1.2 fc; the gate smooths the lowest ones alike."""
+    same calibration band). Thirds up to 1.2 fc; the gate smooths the lowest ones alike.
+    box_margin (m): an infinite ground through the absorbing layer instead, in a domain box
+    that far from the source and the receiver. conformal: aniso, default or staircase."""
     from auralis.engine.fdtd import run_low_band
     src, rcv = np.array([0.0, 0.0, hs]), np.array([d, 0.0, hr])
     r2 = np.hypot(d, hr + hs)
     t_gate, taper = r2 / c + gate_ms / 1e3, 0.005
-    lx, ly, _ = _plate_for_gate(src, rcv, c * (t_gate + taper + 0.002))
-    plate = plane(-lx, d + lx, -ly, ly, 0.0)
+    tiny = plane(d / 2, d / 2 + 0.01, 0.0, 0.01, max(hs, hr) + 1.0)
+    # the anisotropic conformal correction by default, as the app uses for open scenes: the
+    # default one slows the waves that graze a wall (here +50 mm of path over 10 m, the dip
+    # 4 dB off)
+    kw = dict(fs=FS, duration=t_gate + taper + 0.02, f_cross=fc, speed_of_sound=c,
+              max_cells=80_000_000, conformal_aniso=conformal == "aniso",
+              conformal=conformal != "staircase", pml_cells=pml_cells)
+    if box_margin is None:
+        lx, ly, _ = _plate_for_gate(src, rcv, c * (t_gate + taper + 0.002))
+        plate = plane(-lx, d + lx, -ly, ly, 0.0)
+        what = "plate %.1f x %.1f m" % (d + 2 * lx, 2 * ly)
+    else:
+        m = float(box_margin)
+        plate = plane(-1e4, 1e4, -1e4, 1e4, 0.0)
+        if conformal == "default":
+            # a domain box takes the anisotropic correction unless asked otherwise
+            os.environ["AURALIS_FDTD_CONFORMAL_ANISO"] = "0"
+        kw["domain_box"] = ((-m, -m, -0.3), (d + m, m, max(hs, hr) + m))
+        what = "infinite ground, box margin %.1f m" % m
     sc = SceneData(plate, np.zeros(2, np.int32), poromat.alpha_bands(spec)[None],
                    np.zeros((1, 7)), np.zeros((1, 7)), mat_phys=[spec], mat_names=["ground"])
-    tiny = plane(d / 2, d / 2 + 0.01, 0.0, 0.01, max(hs, hr) + 1.0)
     sc0 = SceneData(tiny, np.zeros(2, np.int32), np.zeros((1, 7)), np.zeros((1, 7)),
                     np.zeros((1, 7)), mat_names=["probe"])
-    # the anisotropic conformal correction, as the app uses for open scenes: the default one
-    # slows the waves that graze a wall (here +50 mm of path over 10 m, the dip 4 dB off)
-    kw = dict(fs=FS, duration=t_gate + taper + 0.02, f_cross=fc, speed_of_sound=c,
-              max_cells=80_000_000, conformal_aniso=True)
     h, info = run_low_band(sc, src, rcv, **kw)
-    h0, _ = run_low_band(sc0, src, rcv, **kw)
+    h0, _ = run_low_band(sc0, src, rcv, **{k: v for k, v in kw.items() if k != "domain_box"})
     n = 1 << 16
     t = np.arange(len(h)) / FS
     w = np.where(t < t_gate, 1.0, np.where(t < t_gate + taper,
@@ -123,9 +139,9 @@ def wave_rows(spec, hs, hr, d, c, fc, gate_ms=40.0):
             wav[i] = 10 * np.log10(G[m].sum() / G0[m].sum())
             ana[i] = 10 * np.log10(A[m].sum() / G0[m].sum())
             wm[i] = 10 * np.log10(Gm[m].sum() / G0m[m].sum())
-    print("wave solver: plate %.1f x %.1f m, gate %.0f ms, dx %.1f cm, %.1f M cells, %.0f s, %s"
-          % (d + 2 * lx, 2 * ly, gate_ms, 100 * info.dx, info.n_cells / 1e6, info.runtime_s,
-             info.engine), flush=True)
+    print("wave solver: %s, %s conformal correction, gate %.0f ms, dx %.1f cm, %.1f M cells, "
+          "%.0f s, %s" % (what, conformal, gate_ms, 100 * info.dx, info.n_cells / 1e6,
+                          info.runtime_s, info.engine), flush=True)
     return {"waves, gated": wav, "waves, matched direct": wm, "exact, same gate": ana}
 
 
@@ -186,22 +202,37 @@ def main():
     ap.add_argument("--sigma", type=float, default=200e3, help="flow resistivity, Pa.s/m2")
     ap.add_argument("--depth", type=float, default=1.0, help="porous layer depth, m")
     ap.add_argument("--ground", default="", help="Nord2000 ground class A-G (Delany-Bazley, "
-                    "semi-infinite) instead of --sigma and --depth")
+                    "semi-infinite) or a key of ground.GROUND_PRESETS, instead of --sigma and "
+                    "--depth")
     ap.add_argument("--roughness", default="", help="Nord2000 roughness class N/S/M/L or m "
                     "(with --ground)")
     ap.add_argument("--alpha-e", type=float, default=None, help="two-parameter model: rate "
                     "of porosity change, 1/m (with --ground)")
+    ap.add_argument("--bosses", default="", help="small bosses (with --ground): "
+                    "shape,radius,spacing,arrangement,porosity, e.g. "
+                    "semicylinder,0.01,0.04,random,0.4")
     ap.add_argument("--hs", type=float, default=1.0)
     ap.add_argument("--hr", type=float, default=1.5)
     ap.add_argument("--dist", type=float, nargs="+", default=[10.0, 25.0])
     ap.add_argument("--fc", type=float, default=600.0, help="wave band limit, Hz")
     ap.add_argument("--no-fdtd", action="store_true")
+    ap.add_argument("--box", type=float, default=None, metavar="MARGIN",
+                    help="wave solver over an infinite ground in a domain box with this margin "
+                         "(m), instead of a finite plate behind a gate")
+    ap.add_argument("--conformal", default="aniso", choices=["aniso", "default", "staircase"],
+                    help="conformal correction of the wave solver")
+    ap.add_argument("--pml", type=int, default=14, help="absorbing layer, cells")
     ap.add_argument("--seeds", type=int, default=1, help="noise draws averaged (rough ground)")
     a = ap.parse_args()
     rough = (a.roughness if a.roughness.upper() in ground.ROUGHNESS_CLASSES
              else float(a.roughness)) if a.roughness else None
-    spec = (ground.ground_spec(a.ground, roughness=rough, alpha_e=a.alpha_e) if a.ground
-            else {"layers": [{"model": "miki", "sigma": a.sigma, "d": a.depth}]})
+    bosses = None
+    if a.bosses:
+        shape, radius, spacing, arrangement, poro = a.bosses.split(",")
+        bosses = {"shape": shape, "radius": float(radius), "spacing": float(spacing),
+                  "arrangement": arrangement, "porosity": float(poro)}
+    spec = (ground.ground_spec(a.ground, roughness=rough, alpha_e=a.alpha_e, bosses=bosses)
+            if a.ground else {"layers": [{"model": "miki", "sigma": a.sigma, "d": a.depth}]})
     sr = float(spec.get("roughness", 0.0))
     if a.ground:
         a.sigma = spec["layers"][0]["sigma"]
@@ -226,7 +257,8 @@ def main():
         rows = {"rays, plane (engine)": ga, "rays, spherical (eng.)": ga_s,
                 "analytic, plane wave": an_p, "analytic, spherical": an_s}
         if not a.no_fdtd:
-            rows.update(wave_rows(spec, a.hs, a.hr, d, c, a.fc))
+            rows.update(wave_rows(spec, a.hs, a.hr, d, c, a.fc, box_margin=a.box,
+                                  conformal=a.conformal, pml_cells=a.pml))
         print("\nd = %.0f m, hs = %.2f m, hr = %.2f m, sigma = %.0f kPa.s/m2%s: level re free "
               "field (dB)" % (d, a.hs, a.hr, a.sigma / 1e3,
                               ", roughness %.2f m" % sr if sr > 0 else ""))

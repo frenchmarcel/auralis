@@ -19,10 +19,10 @@ from auralis.engine.air import air_attenuation_db_per_m, \
     speed_of_sound  # noqa: E402
 from auralis.engine.directivity import get_directivity  # noqa: E402
 from auralis.engine.geometry import SceneData, box_triangles  # noqa: E402
-from auralis.engine.native import NativeEngine, find_library  # noqa: E402
+from auralis.engine.native import NativeEngine, find_library, platform_tag  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EMU = os.path.join(ROOT, "auralis", "lib", "linux-x86_64",
+EMU = os.path.join(ROOT, "auralis", "lib", platform_tag(),   # this machine's build folder
                    "libauralis_cuda_emu.so")
 
 PASS = 0
@@ -117,7 +117,7 @@ def _trace(engine, sc, src, rcv, n_rays, seed, dirv=None, fwd=None,
         kw = dict(src_forward=fwd, dir_table=dirv.table)
     return engine.trace(src, rcv, n_rays, 150, max_time, 0.002, n_bins,
                         c, air, spec_exclude_order=2, energy_cap=1e-6,
-                        seed=seed, **kw)
+                        seed=seed, n_threads=4, **kw)   # the CPU draw depends on the thread count
 
 
 def test_tracer_equivalence():

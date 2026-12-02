@@ -66,29 +66,32 @@ def test_higher_orders_keep_the_heads_level_differences_further_up(order):
     assert abs(g_n - w) < abs(g_2 - w)
 
 
-def test_bake_at_order_3_keeps_ws_energy_and_adds_the_third_degree():
+def test_bake_at_order_3_adds_degrees_without_changing_the_first_nine_channels():
+    """W (so the room parameters) and the channels of degrees 0-2 are the same at every order
+    from 2 up, bit for bit; the higher degrees of an isotropic late field carry 1/(2l+1) of W."""
     from auralis.engine import make_shoebox
+    from auralis.engine.ir_synthesis import synthesize_ambisonic
     from auralis.engine.pipeline import BakeConfig, ReceiverDef, SourceDef, bake
     sc = make_shoebox((5.0, 4.0, 2.8), wall_material="plaster")
     src = SourceDef("S", np.array([1.2, 1.0, 1.4]))
     rcv = ReceiverDef("R", np.array([3.6, 2.7, 1.2]))
-    # n_threads fixed: the CPU tracer's draws depend on the thread count, so on the machine
+    # n_threads fixed: the CPU tracer's draws depend on the thread count
     out = {o: bake(sc, src, rcv, BakeConfig(n_rays=4000, seed=5, max_time=0.4, n_threads=4,
                                             ambisonic_order=o)) for o in (2, 3)}
     a2, a3 = out[2].ambi, out[3].ambi
     assert a3.shape[1] == 16 and np.abs(a3[:, 9:]).max() > 0
-    # the late noise is drawn for every channel at once (another realisation per order): W keeps
-    # the echogram's energy up to that noise. Measured over 12 seeds and 4 or 22 threads: up to
-    # 1.6 dB at 125-250 Hz and 0.7 dB above, over 0.4 s.
-    from auralis.engine import rirmetrics as rm
-    e2 = (rm.band_split(a2[:, 0], 48000) ** 2).sum(axis=1)
-    e3 = (rm.band_split(a3[:, 0], 48000) ** 2).sum(axis=1)
-    d = 10 * np.log10(e3 / e2)
-    assert np.abs(d).max() < 2.0 and np.abs(d[2:]).max() < 0.9, d
-    # a degree-3 channel of an isotropic late field carries 1/7 of W's energy
+    # a GPU tracer sums with atomics: two bakes may differ by ~1e-9
+    assert np.allclose(a3[:, :9], a2, rtol=0, atol=1e-7 * np.abs(a2).max())
+    res = out[3]
+    args = (res.events, res.hist, res.dirs, res.config.bin_dt, res.config.fs)
+    seed = res.config.seed ^ 0x5DEECE66D
+    a = {o: synthesize_ambisonic(*args, order=o, seed=seed) for o in (2, 3, 5)}
+    assert np.array_equal(a[3][:, :9], a[2]) and np.array_equal(a[5][:, :16], a[3])
     late = slice(int(0.15 * 48000), int(0.35 * 48000))
-    r = (a3[late, 9:16] ** 2).sum() / 7 / (a3[late, 0] ** 2).sum()
-    assert 0.08 < r < 0.2, r
+    for deg in (3, 4, 5):
+        r = (a[5][late, deg * deg:(deg + 1) ** 2] ** 2).sum() / (2 * deg + 1) / (
+            a[5][late, 0] ** 2).sum()
+        assert 0.6 < r * (2 * deg + 1) < 1.6, (deg, r)
 
 
 def _errors(F, test, fs=48000):

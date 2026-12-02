@@ -238,6 +238,11 @@ def import_file(root, path, name, original_name):
         table = np.stack([np.interp(np.arange(N_THETA), theta, t[b]) for b in range(N_BANDS)])
         spl = d.get("on_axis_spl_1m_db")
         method = "engine table (energy vs angle)"
+        # a table computed from geometry carries its own method, notes and lost asymmetry
+        if isinstance(d.get("method"), str):
+            method += "; " + d["method"]
+        notes += [str(n) for n in d.get("notes") or [] if isinstance(n, str)]
+        asym = float(d.get("asymmetry_db") or 0.0)
     elif ext == ".csv":
         rows = [r for r in (line.strip() for line in open(path, encoding="utf-8-sig"))
                 if r and not r.startswith("#")]

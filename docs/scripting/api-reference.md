@@ -26,6 +26,12 @@ built from the docstrings in the code.
 
 .. autofunction:: auralis.engine.pipeline.source_low_bands
 
+.. autofunction:: auralis.engine.pipeline.ensemble_low_bands
+
+.. autofunction:: auralis.engine.pipeline.wave_plan
+
+.. autofunction:: auralis.engine.pipeline.reciprocal_low_bands
+
 .. autofunction:: auralis.engine.pipeline.estimate_max_time
 ```
 
@@ -79,6 +85,64 @@ built from the docstrings in the code.
 .. autofunction:: auralis.engine.motion.render_scene_moving
 ```
 
+## Outdoor propagation
+
+See {doc}`../engine/outdoor-weather`.
+
+```{eval-rst}
+.. autoclass:: auralis.engine.weather.SoundSpeedProfile
+   :no-members:
+
+.. autofunction:: auralis.engine.weather.linear
+
+.. autofunction:: auralis.engine.weather.logarithmic
+
+.. autofunction:: auralis.engine.weather.piecewise_linear
+
+.. autofunction:: auralis.engine.weather.effective
+
+.. autofunction:: auralis.engine.weather.linear_fit
+
+.. autofunction:: auralis.engine.pe.gfpe
+
+.. autoclass:: auralis.engine.pe.PEResult
+   :members: level_re_free_field, level_re_1m
+
+.. autofunction:: auralis.engine.pe.transfer_function
+
+.. autofunction:: auralis.engine.pe.ground_admittance
+
+.. autofunction:: auralis.engine.curved_rays.eigenrays
+
+.. autoclass:: auralis.engine.curved_rays.Eigenray
+   :no-members:
+
+.. autofunction:: auralis.engine.curved_rays.pressure
+```
+
+## Turbulence
+
+See {doc}`../engine/outdoor-turbulence`.
+
+```{eval-rst}
+.. autoclass:: auralis.engine.turbulence.Turbulence
+   :no-members:
+
+.. autofunction:: auralis.engine.turbulence.coherence
+
+.. autofunction:: auralis.engine.turbulence.spherical_correlation
+
+.. autofunction:: auralis.engine.turbulence.mean_square_two_path
+
+.. autofunction:: auralis.engine.turbulence.cross_section
+
+.. autofunction:: auralis.engine.turbulence.scattered_floor
+
+.. autofunction:: auralis.engine.turbulence.fluctuation_series
+
+.. autofunction:: auralis.engine.turbulence.render_fluctuating
+```
+
 ## Parameters
 
 ```{eval-rst}
@@ -108,6 +172,12 @@ built from the docstrings in the code.
    :no-members:
 
 .. autofunction:: auralis.engine.directivity.get_directivity
+
+.. autofunction:: auralis.engine.radiator.cabinet_directivity
+
+.. autofunction:: auralis.engine.radiator.far_field
+
+.. autofunction:: auralis.engine.radiator.sphere_cap_far_field
 ```
 
 ## Audio files

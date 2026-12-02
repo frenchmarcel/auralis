@@ -1,5 +1,6 @@
 import ctypes as ct
 import gc
+import os
 import time
 
 import numpy as np
@@ -29,33 +30,45 @@ def _plane_cuts(counts, n_dev, npml):
     return planes, start
 
 
+def plane_counts(air):
+    """Air cells of every x plane (int64), as air.sum(axis=(1, 2)) but with count_nonzero,
+    many times faster on a boolean grid of billions of cells."""
+    return np.array([np.count_nonzero(p) for p in air], dtype=np.int64)
+
+
 def slab_boxes(air, n_dev, npml):
     """[(sa, sb)]: the x planes of every slab's sub box (its owned planes and BUILD_HALO
     around), as SlabGrid builds them."""
-    planes, _ = _plane_cuts(air.sum(axis=(1, 2)).astype(np.int64), n_dev, npml)
+    planes, _ = _plane_cuts(plane_counts(air), n_dev, npml)
     nx = air.shape[0]
     return [(max(0, planes[k] - BUILD_HALO), min(nx, planes[k + 1] + BUILD_HALO))
             for k in range(n_dev)]
 
 
+def _order_mask(g):
+    from .fdtd import order_mask
+    return order_mask(g)
+
+
 def native_arrays(g):
-    """The arrays of FdtdGrid g as run_grid_native hands them to the library (same dtypes)."""
+    """The arrays of FdtdGrid g as run_grid_native hands them to the library (same dtypes).
+    Float32 casts on all threads (gridnative.to_f32); the order mask is 0 / 1, and 2 for the
+    cells of the 4th-order wall closure."""
+    from . import gridnative
     f32 = np.float32
+    c32 = gridnative.to_f32
     a = {"nb": np.ascontiguousarray(g.nb, dtype=np.int32),
          "nb2": np.ascontiguousarray(g.nb2, dtype=np.int32),
-         "m4": np.ascontiguousarray(g.is4.astype(np.uint8)),
-         "cn": np.ascontiguousarray(g.c_now, dtype=f32),
-         "co": np.ascontiguousarray(g.c_old, dtype=f32),
-         "cb": np.ascontiguousarray(g.c_nb, dtype=f32)}
+         "m4": _order_mask(g),
+         "cn": c32(g.c_now),
+         "co": c32(g.c_old),
+         "cb": c32(g.c_nb)}
     cd = getattr(g, "c_drv", None)
-    a["cd"] = np.ascontiguousarray(np.zeros(g.n_air, f32) if cd is None else cd, dtype=f32)
+    a["cd"] = np.zeros(g.n_air, f32) if cd is None else c32(cd)
     nf = int(getattr(g, "n_faces", 0))
     if nf:
         a.update(fc=np.ascontiguousarray(g.f_cell, dtype=np.int32),
-                 fe=np.ascontiguousarray(g.f_e, dtype=f32),
-                 fg=np.ascontiguousarray(g.f_g, dtype=f32),
-                 fl=np.ascontiguousarray(g.f_l, dtype=f32),
-                 fA=np.ascontiguousarray(g.f_Asum, dtype=f32))
+                 fe=c32(g.f_e), fg=c32(g.f_g), fl=c32(g.f_l), fA=c32(g.f_Asum))
     else:
         a.update(fc=np.zeros(1, np.int32), fe=np.zeros(2, f32), fg=np.zeros(2, f32),
                  fl=np.zeros(2, f32), fA=np.zeros(1, f32))
@@ -78,8 +91,8 @@ def native_arrays(g):
     def cat(key, dt):
         if not axes:
             return np.zeros(1, dt)
-        return np.ascontiguousarray(np.concatenate([np.asarray(ax[key]) for ax in axes]),
-                                    dtype=dt)
+        v = np.concatenate([np.asarray(ax[key]) for ax in axes])
+        return c32(v) if dt is f32 else np.ascontiguousarray(v, dtype=dt)
     a.update(pcnt=cnt, pc=cat("cells", np.int32), pb=cat("b", f32), pa=cat("a", f32),
              pap=cat("a_psi", f32), pnm=cat("nbm", np.int32), pnp=cat("nbp", np.int32),
              plm=cat("locm", np.int32))
@@ -97,15 +110,27 @@ def native_arrays(g):
     return a
 
 
+def _owned_at(cells, n_air, o0, o1, p0, p1):
+    """True if the air cells [o0, o1) are exactly those of the planes [p0, p1) (cells sorted
+    by plane): the bounds a search of the plane column would give."""
+    if not 0 <= o0 <= o1 <= n_air:
+        return False
+    if o0 < o1 and not (p0 <= int(cells[o0, 0]) and int(cells[o1 - 1, 0]) < p1):
+        return False
+    return ((o0 == 0 or int(cells[o0 - 1, 0]) < p0)
+            and (o1 == n_air or int(cells[o1, 0]) >= p1))
+
+
 def _check_copy(a, o0, o1, hl, hr, n_sub, k):
     """Check that every reference of the owned cells [o0, o1) stays in the copy [hl, hr).
 
     The ghost n_sub is allowed. The library would refuse such a slab (code 42) without
     saying where, so the offending tables are named here."""
+    from . import gridnative
+
     def out(x):
-        # int32 as stored (a slab holds < 2^31 cells): no 8-byte copy of tens of GB
-        x = np.asarray(x)
-        return int(np.count_nonzero((x != n_sub) & ((x < hl) | (x >= hr))))
+        # int32 as stored (a slab holds < 2^31 cells), counted without temporaries
+        return gridnative.count_outside(x, n_sub, hl, hr)
     bad = {"nb": out(a["nb"].reshape(-1, 6)[o0:o1]), "nb2": out(a["nb2"].reshape(-1, 6)[o0:o1])}
     if a["n_links"]:
         rows = a["lr"]
@@ -147,6 +172,41 @@ def _bind(lib):
                                            I64, F32, ct.c_int32, ct.c_int32, F32]
     lib.aur_fdtd_session4m_destroy.restype = None
     lib.aur_fdtd_session4m_destroy.argtypes = [ct.c_void_p]
+    if hasattr(lib, "aur_fdtd_slabs_map"):
+        lib.aur_fdtd_slabs_map.restype = ct.c_int32
+        lib.aur_fdtd_slabs_map.argtypes = [ct.c_void_p, ct.c_int32, I32, ct.c_int64,
+                                           ct.c_int64, ct.c_int64, ct.c_int64, ct.c_int64,
+                                           ct.c_int64, ct.c_int32]
+        lib.aur_fdtd_slabs_bytes.restype = ct.c_int32
+        lib.aur_fdtd_slabs_bytes.argtypes = [ct.c_void_p, ct.c_int32, I64]
+
+
+BYTE_KINDS = ("neighbours", "cell coefficients", "pressure states", "wall drive", "wall faces",
+              "cpml", "links")
+
+
+LAYOUTS = ("compact", "map", "tables")
+
+
+def slab_layout(lib):
+    """Device layout of the slabs, AURALIS_FDTD_SLAB_LAYOUT:
+    - "compact" (default): neighbours read from an index map of the slab box, and one
+      coefficient row per cell that reads its own coefficients (the others share row 0);
+    - "map": the index map only;
+    - "tables": the nb / nb2 tables and per-cell coefficients (81 bytes per air cell).
+    All three read the same floats in the same order: the runs are the same bit for bit. A
+    library without aur_fdtd_slabs_map keeps the tables, with a warning."""
+    v = os.environ.get("AURALIS_FDTD_SLAB_LAYOUT", "compact").strip().lower()
+    if v not in LAYOUTS:
+        print("[Auralis] WARNING: AURALIS_FDTD_SLAB_LAYOUT='%s' is not one of %s: compact"
+              % (v, ", ".join(LAYOUTS)), flush=True)
+        v = "compact"
+    if v != "tables" and not hasattr(lib, "aur_fdtd_slabs_map"):
+        print("[Auralis] WARNING: the CUDA library predates aur_fdtd_slabs_map (auralis-cuda "
+              "2.10): slabs keep the neighbour tables (about twice the device memory)",
+              flush=True)
+        v = "tables"
+    return v
 
 
 def available(lib):
@@ -172,7 +232,7 @@ class SlabGrid:
         self.order = 4 if int(order) == 4 else 2
         self.handle = None
         npml = int(pml.get("n", 0)) if pml else 0
-        counts = vox.air.sum(axis=(1, 2)).astype(np.int64)
+        counts = plane_counts(vox.air)
         K = len(self.devs)
         planes, start = _plane_cuts(counts, K, npml)
         nx = len(counts)
@@ -186,6 +246,8 @@ class SlabGrid:
         pts = [np.asarray(p, dtype=np.float64) for p in points]
         base = [int(np.floor((p[0] - vox.origin[0]) / self.dx)) for p in pts]
         self._taps, self._staps = {}, {}
+        self.layout = slab_layout(lib)
+        self.bytes = []                 # per slab: device bytes by kind (BYTE_KINDS), more
         t0 = time.time()
         for k in range(K):
             xa, xb = planes[k], planes[k + 1]
@@ -198,9 +260,13 @@ class SlabGrid:
             t_b = time.time()
             g = build(sub, psub)
             t_b = time.time() - t_b
-            sx = np.asarray(g.cells[:, 0], dtype=np.int64)
-            o0 = int(np.searchsorted(sx, xa - sa))
-            o1 = int(np.searchsorted(sx, xb - sa))
+            # the sub grid numbers its air plane by plane: the owned planes start after the
+            # air of the halo planes before them
+            o0 = int(start[xa] - start[sa])
+            o1 = int(start[xb] - start[sa])
+            if not _owned_at(g.cells, int(g.n_air), o0, o1, xa - sa, xb - sa):
+                raise RuntimeError("slab %d: owned cells not at [%d, %d) of its grid"
+                                   % (k, o0, o1))
             if o1 - o0 != cuts[k + 1] - cuts[k]:
                 raise RuntimeError("slab %d: %d owned cells, %d expected"
                                    % (k, o1 - o0, cuts[k + 1] - cuts[k]))
@@ -226,7 +292,20 @@ class SlabGrid:
                     except ValueError as exc:
                         self._taps[q] = self._staps[q] = exc
             t_a = time.time()
+            if int(getattr(g, "n_w4", 0)):
+                import ctypes
+                from .fdtd import wall4_supported
+                self.lib.aur_version.restype = ctypes.c_char_p
+                ver = self.lib.aur_version().decode()
+                if not wall4_supported(ver):
+                    raise RuntimeError("slab-built grid with the 4th-order wall closure: "
+                                       "'%s' predates it (auralis-cuda 2.9)" % ver)
             a = native_arrays(g)
+            # the cell index of the owned planes and the two copied on each side
+            cidx = None
+            if self.layout != "tables":
+                m0, m1 = max(0, xa - sa - COPY_HALO), min(sb - sa, xb - sa + COPY_HALO)
+                cidx = np.ascontiguousarray(g.cell_index[m0:m1], dtype=np.int32)
             n_sub = int(g.n_air)
             hl_s = int(halo[2 * k]) - shift
             hr_s = int(halo[2 * k + 1]) - shift
@@ -239,6 +318,12 @@ class SlabGrid:
             def ptr(x, t):
                 return x.ctypes.data_as(P(t))
             I32, F32 = ct.c_int32, ct.c_float
+            if cidx is not None:
+                ny, nz = int(cidx.shape[1]), int(cidx.shape[2])
+                if lib.aur_fdtd_slabs_map(self.handle, k, ptr(cidx, I32), m0, m1 - m0, ny, nz,
+                                          xa - sa, xb - xa, int(self.layout == "compact")) != 0:
+                    self.close()
+                    raise RuntimeError("aur_fdtd_slabs_map(%d) refused its arguments" % k)
             rc = lib.aur_fdtd_slabs_add(
                 self.handle, k, ct.c_int64(shift), ct.c_int64(len(a["cn"])),
                 ptr(a["nb"], I32), ptr(a["nb2"], I32), ptr(a["m4"], ct.c_uint8),
@@ -251,17 +336,41 @@ class SlabGrid:
                 ptr(a["pa"], F32), ptr(a["pap"], F32), ptr(a["pnm"], I32), ptr(a["pnp"], I32),
                 ptr(a["plm"], I32), ct.c_int64(a["n_lrows"]), ptr(a["lr"], I32),
                 ptr(a["lp"], ct.c_int64), ptr(a["ln"], I32), ptr(a["lk"], F32))
-            del a
+            del a, cidx
             gc.collect()
             if rc != 0:
                 self.close()
                 raise RuntimeError("aur_fdtd_slabs_add(%d) failed (code %d%s)" % (
                     k, rc, ": a reference leaves the slab's copy" if rc == 42 else ""))
+            by = self._slab_bytes(k)
+            mem = ""
+            if by is not None:
+                self.bytes.append(by)
+                per = sum(by[:len(BYTE_KINDS)]) / max(by[7], 1)
+                mem = ", %.1f device bytes per air cell%s" % (
+                    per, {0: "", 1: " (neighbour map)", 3: " (compact)"}.get(int(by[8]), ""))
             print("[Auralis] FDTD slab %d/%d: x planes %d-%d, %d air cells, device %d (%.0f s: "
-                  "grid %.0f s, arrays %.0f s, fill and upload %.0f s)"
+                  "grid %.0f s, arrays %.0f s, fill and upload %.0f s)%s"
                   % (k + 1, K, xa, xb, cuts[k + 1] - cuts[k], self.devs[k], time.time() - t0,
-                     t_b, t_a, time.time() - t_u), flush=True)
+                     t_b, t_a, time.time() - t_u, mem), flush=True)
+        if self.bytes:
+            tot = np.sum(np.asarray(self.bytes, dtype=np.int64), axis=0)
+            n = max(int(tot[7]), 1)
+            print("[Auralis] FDTD slabs, device bytes per air cell: %s; total %.1f"
+                  % (", ".join("%s %.2f" % (name, tot[j] / n) for j, name in
+                               enumerate(BYTE_KINDS)), tot[:len(BYTE_KINDS)].sum() / n),
+                  flush=True)
         self._pts = pts
+
+    def _slab_bytes(self, k):
+        """aur_fdtd_slabs_bytes of slab k (int64 (10,)), None with an older library."""
+        if not hasattr(self.lib, "aur_fdtd_slabs_bytes"):
+            return None
+        out = np.zeros(10, dtype=np.int64)
+        if self.lib.aur_fdtd_slabs_bytes(self.handle, k,
+                                         out.ctypes.data_as(ct.POINTER(ct.c_int64))) != 0:
+            return None
+        return out
 
     def taps(self, pos):
         return self._prepared(self._taps, pos)

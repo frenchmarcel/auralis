@@ -27,8 +27,12 @@ simulation settings. In a script you set it yourself. See
 | `spherical_reflection` | None | Spherical-wave reflections on image sources, and ground paths around diffracting edges, for the ground effect and screens. None: on in an open scene (test rays escape), off in a closed room. |
 | `diffraction` | True | First-order edge diffraction (UTD) |
 | `max_edges` | 64 | Most edges used for diffraction |
+| `diffraction_order2` | False | Paths over two parallel edges (thick screens, two screens in a row). None: with `spherical_reflection`, on in an open scene, off in a closed room. |
 | `max_planes` | 48 | Most planes used for image sources |
 | `rbs_scattering` | True | Scattering from the size of each surface |
+| `waterhouse` | False | Geometrical solver alone: lower the diffuse energy of the low octaves to its level far from the walls (the Waterhouse correction). Ignored when the wave solver runs and in open scenes. See {doc}`../engine/geometrical-solver`. |
+| `weather` | None | Refraction by the weather in an open scene: a sound speed profile, or a dict with `gradient` (1/s) or `temperature_gradient` (K/m) and a wind (`wind_speed`, `wind_height`, `wind_toward_deg`, `roughness`), and `pe_hz`. Curved rays for the direct sound and the flat-ground reflections, the parabolic equation for their low band at long range. Ignored in a closed room. See {doc}`../engine/outdoor-weather`. |
+| `turbulence` | None | Atmospheric turbulence in an open scene: a dict with `mu2` or `sigma_t` (K), `mu2_wind` or `sigma_wind` (m/s), `scale` (m), `spectrum` (`gaussian` or `von_karman`), `half_separation`, `shadow_floor`, `cn2`, `cv2`, `ground_image_energy`. The paths lose part of their coherence with the direct sound, and with `shadow_floor` the energy scattered into the shadow of a screen or of upward refraction joins the echogram. Ignored in a closed room. See {doc}`../engine/outdoor-turbulence`. |
 | `bin_dt` | 0.001 | Time step of the echogram in seconds |
 | `energy_cap` | 1e-6 | A ray stops below this share of its starting energy |
 | `rcv_radius` | 0.3 | Radius of the receiver sphere for rays, in metres |
@@ -42,7 +46,7 @@ simulation settings. In a script you set it yourself. See
 | `fdtd_fcross` | 0.0 | Transition frequency in Hz. 0 means automatic. |
 | `fdtd_fcross_max` | 1000.0 | Highest automatic transition frequency |
 | `fdtd_budget_gcell` | 40.0 | Cell budget of the automatic choice, in billions of cell updates |
-| `fdtd_max_cells` | 12000000 | Largest grid allowed |
+| `fdtd_max_cells` | 0 | Largest grid allowed, in cells. `0` takes the limit from the free memory of the GPU or the host. A positive number is a fixed limit. |
 | `fdtd_order` | 4 | Order of the interior stencil (2 or 4) |
 | `fdtd_absorber` | `"cpml"` | Absorbing boundary of open scenes (`"cpml"` or `"sponge"`) |
 | `fdtd_conformal` | True | Conformal wall correction |
@@ -51,10 +55,12 @@ simulation settings. In a script you set it yourself. See
 | `fdtd_align` | False | Turn the grid to follow the scene |
 | `fdtd_box` | None | Corners of the wave domain. The geometry runs on through the absorbing layer: a large ground acts as an infinite one. |
 | `fdtd_ppw` | 9.0 | Grid points per wavelength at 1.5 times the transition. Long grazing ground paths need more. |
+| `fdtd_wall_order4` | False | Fourth-order stencil up to the walls, which act as mirrors. |
 | `infer_materials` | True | Give α-only materials a physical model for the wave band |
 | `wave_ear_half` | 0.0 | Half spacing of the two ear probes. 0 means from the head. |
 | `wave_head` | `"ears"` | `"ears"`, `"hrtf"` (first order) or `"hrtf2"` (second order) |
 | `wave_only` | False | Output the wave band alone |
+| `wave_reciprocal` | None | Wave band of an ensemble by reciprocity: one run per listener probe instead of one or two per source. None picks the path with fewer runs. True or False forces the reciprocal or the direct path. |
 
 ## Air
 

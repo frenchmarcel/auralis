@@ -7,6 +7,10 @@ commands, the experiment script, and the figures in `figures/`.
 
 - Shared harnesses are at the root of this folder: `bras_simple.py`
   (fundamental scenes), `bras_bench.py` (rooms) and `manifests/`.
+- `bras_waterhouse.py`: G per octave of a room, the hybrid against the
+  geometrical solver alone, without and with the Waterhouse correction
+  (`--published` takes the hybrid from `reference_run/`, `--aniso` adds the
+  hybrid with the anisotropic conformal correction).
 - The checks are in the repository's `tests/`.
 - The repository's `tools/` holds engine utilities only.
 

@@ -25,7 +25,8 @@ from auralis.engine import speech                                # noqa: E402
 from auralis.engine.level import db_total, dba_total, dbc_total  # noqa: E402
 from auralis.engine.metrics import lateral_metrics               # noqa: E402
 from auralis.engine.pipeline import (ReceiverDef, SourceDef, bake_pair,  # noqa: E402
-                                     gpu_available, source_low_bands)
+                                     ensemble_low_bands, gpu_available, source_low_bands,
+                                     wave_plan)
 from auralis.engine.project import build_config, build_scene     # noqa: E402
 from auralis.engine.grid import grid_metrics                     # noqa: E402
 from webapp.server import directivities as dirlib                # noqa: E402
@@ -371,8 +372,10 @@ def measure_pair(scene, cfg, s, r, low, radius, eq, label, settings, tmp, progre
     # the two ears is not a pressure (up to 10 % on T30, 2 dB on C80)
     omni = ir.mean(axis=1)
     if res.ambi is not None:
+        # the engine synthesises at least order 2: a lower order is its first channels
+        n_ch = simlib.ambi_channels(simlib.ambisonic_order(settings))
         np.save(os.path.join(tmp, "irs", "%s__%s_ambi.npy" % (s.name, r.name)),
-                np.asarray(res.ambi, dtype=np.float32))
+                np.asarray(res.ambi[:, :n_ch], dtype=np.float32))
         omni = np.asarray(res.ambi[:, 0], dtype=np.float64)
     parts = {}
     only_wave = bool(res.metrics.get("wave_only"))
@@ -515,12 +518,13 @@ def run(store_root, mid):
     t_start = time.time()
 
     pair_share = 0.5 if sim.get("receiver_grids") and n_r else (1.0 if n_r else 0.0)
-    wave_estimate_s, fc_guess = 60.0, None
+    wave_estimate_s, wave_total_s, fc_guess = 60.0, 60.0, None
     if cfg.fdtd:
         try:
             est = simlib.estimate_runtime(sim, geometry, mesh, library, gpu=cfg.engine != "native",
                                           root=store.root)
             wave_estimate_s = max(5.0, est["wave_s"] / max(n_s, 1))
+            wave_total_s = max(5.0, est["wave_s"])
             fc_guess = est.get("transition_hz")
         except Exception:
             pass
@@ -560,18 +564,21 @@ def run(store_root, mid):
             low, share = {}, 0.0
             if cfg.fdtd:
                 share = 0.5
-                report("wave band (FDTD) - %s" % label)
-                runs = simlib.wave_runs(next(x for x in sim["sources"] if x["id"] == s.name),
-                                        store.root, fc_guess) if fc_guess else 1
-                ticker = WaveTicker(wave_estimate_s, lambda f, kind, _l=label, _n=s.name: (
-                    prog.__setitem__(_n, share * f),
-                    report("wave band (FDTD) - %s (%s)"
-                           % (_l, "building the grid" if kind == "building"
-                              else "%d%%" % round(100 * f)))), runs=runs)
-                try:
-                    low, err = source_low_bands(scene, s, rcvs, cfg, fallback=True)
-                finally:
-                    ticker.stop()
+                if s.name in ensemble:                 # the reciprocal pass of the ensemble
+                    low, err = ensemble[s.name]
+                else:
+                    report("wave band (FDTD) - %s" % label)
+                    runs = simlib.wave_runs(next(x for x in sim["sources"] if x["id"] == s.name),
+                                            store.root, fc_guess) if fc_guess else 1
+                    ticker = WaveTicker(wave_estimate_s, lambda f, kind, _l=label, _n=s.name: (
+                        prog.__setitem__(_n, share * f),
+                        report("wave band (FDTD) - %s (%s)"
+                               % (_l, "building the grid" if kind == "building"
+                                  else "%d%%" % round(100 * f)))), runs=runs)
+                    try:
+                        low, err = source_low_bands(scene, s, rcvs, cfg, fallback=True)
+                    finally:
+                        ticker.stop()
                 if err:                                # watchdog: unstable boundary mode
                     print("[Auralis] WARNING: wave band FAILED for %s (%s): this source uses the "
                           "geometrical solver only." % (label, err), flush=True)
@@ -599,7 +606,27 @@ def run(store_root, mid):
                                                            eqs.get(s.name), label,
                                                            sim["settings"], tmp, cb))
 
-    todo = sum(1 for s in srcs if s.name not in ck.data["sources"]) * n_r
+    ensemble = {}
+    todo_src = [s for s in srcs if s.name not in ck.data["sources"]]
+    if cfg.fdtd and rcvs and todo_src:
+        plan = wave_plan(scene, todo_src, rcvs, cfg)
+        if plan["path"] == "reciprocal":
+            # many sources, few listeners: one run per ear probe instead of one or two per
+            # source; every source's wave band is ready before its pairs
+            names = [s.name for s in todo_src]
+            ticker = WaveTicker(wave_total_s, lambda f, kind: (
+                [prog.__setitem__(n, 0.5 * f) for n in names],
+                report("wave band (FDTD) by reciprocity, %d runs for %d sources (%s)"
+                       % (plan["reciprocal"], len(names), "building the grid"
+                          if kind == "building" else "%d%%" % round(100 * f)))),
+                runs=plan["reciprocal"])
+            try:
+                ensemble = ensemble_low_bands(scene, todo_src, rcvs, cfg, fallback=True,
+                                              domain_sources=srcs)
+            finally:
+                ticker.stop()
+
+    todo = len(todo_src) * n_r
     n_workers = pair_workers(todo, cfg) if todo > 1 else 1
     pool = PairPool(n_workers, scene, cfg, sim["settings"], tmp) if n_workers > 1 else None
     if pool is not None:
@@ -628,6 +655,7 @@ def run(store_root, mid):
 
     meta = {"bands_hz": [125, 250, 500, 1000, 2000, 4000, 8000], "fs": int(cfg.fs),
             "metrics_ir": "omni" if cfg.ambisonic_order > 0 else "binaural mean",
+            "ambisonic_order": simlib.ambisonic_order(sim["settings"]),
             "transition_hz": fc_used, "engine_used": engine_used,
             "ir_scale": (0.9 / peak) if peak > 0 else 1.0,
             "settings": sim["settings"], "pairs": pairs, "grids": grid_meta,

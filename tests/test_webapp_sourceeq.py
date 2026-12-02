@@ -19,8 +19,7 @@ from test_webapp_resume import _store_with_sim  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _cpu_only(monkeypatch):
-    """Bit-for-bit comparisons: the CPU tracer (the GPU's atomics are not deterministic,
-    and a validation run may hold the GPU)."""
+    """Bit-for-bit comparisons on the CPU tracer: a validation run may hold the GPU."""
     monkeypatch.setenv("AURALIS_GPU", "0")
 
 EQ = [6.0, 3.0, 0.0, -3.0, -6.0, -9.0, -12.0]

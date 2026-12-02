@@ -32,8 +32,13 @@ class AcousticEvent:
     points: object = None         # reflection / diffraction points, source side first
     planes: object = None         # patch index of each reflection, source side first
     exact: bool = False           # long filter that keeps low-frequency detail
-    wedge: object = None          # (phi, phi0, n, L, R0, Rn, c) of a diffracted event
+    wedge: object = None          # (phi, phi0, n, L, R0, Rn, c) of a diffracted event, or an
+                                  # EdgePairWedge for a path over two edges
     incoherent: object = None     # per-band energy a rough ground sends to the diffuse field
+    # complex factor of frequency on an exact event's spectrum, its modulus at the band centres
+    # already in amps (a caustic's phase, a crossover, a transfer function)
+    spectrum: object = None
+    turbulent: object = None      # per-band energy that turbulence takes from the coherent path
 
 
 def _unit(v):

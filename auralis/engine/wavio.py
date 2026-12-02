@@ -69,23 +69,31 @@ def read_wav(path):
     return x[:n].reshape(-1, n_ch), int(fs)
 
 
+WRITE_BLOCK = 1 << 16      # rows converted at a time: a many-channel file never holds 3 copies
+
+
 def write_wav(path, data, fs, float32: bool = True):
-    x = np.asarray(data, dtype=np.float64)
+    x = np.asarray(data)
     if x.ndim == 1:
         x = x[:, None]
     n, ch = x.shape
-    if float32:
-        # float32 WAV legitimately stores |x| > 1: NEVER clip here, silent
-        # clipping would turn unnormalised mixes into crackle
-        fmt_tag, bits = 3, 32
-        payload = x.astype("<f4").tobytes()
-    else:
-        fmt_tag, bits = 1, 16
-        payload = (np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+    fmt_tag, bits = (3, 32) if float32 else (1, 16)
     block = ch * bits // 8
-    hdr = b"RIFF" + struct.pack("<I", 36 + len(payload)) + b"WAVE"
+    size = n * block
+    if 36 + size >= 2 ** 32:
+        raise ValueError("a WAV file is limited to 4 GB (%d samples x %d channels x %d bit)"
+                         % (n, ch, bits))
+    hdr = b"RIFF" + struct.pack("<I", 36 + size) + b"WAVE"
     hdr += b"fmt " + struct.pack("<IHHIIHH", 16, fmt_tag, ch, fs,
                                  fs * block, block, bits)
-    hdr += b"data" + struct.pack("<I", len(payload))
+    hdr += b"data" + struct.pack("<I", size)
     with open(path, "wb") as f:
-        f.write(hdr + payload)
+        f.write(hdr)
+        for i in range(0, n, WRITE_BLOCK):
+            b = np.asarray(x[i:i + WRITE_BLOCK], dtype=np.float64)
+            if float32:
+                # float32 WAV legitimately stores |x| > 1: NEVER clip here, silent
+                # clipping would turn unnormalised mixes into crackle
+                f.write(b.astype("<f4").tobytes())
+            else:
+                f.write((np.clip(b, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())

@@ -12,7 +12,8 @@ import numpy as np
 from .air import air_attenuation_db_per_m
 from .air import config_speed_of_sound
 from .bands import N_BANDS
-from .diffraction import compute_diffraction, extract_edges
+from .diffraction import (compute_diffraction, compute_double_diffraction, edge_pairs,
+                          extract_edges)
 from .directivity import as_directivity
 from .geometry import extract_planes
 from .ism import compute_direct, compute_image_sources
@@ -20,7 +21,7 @@ from .level import dba_total, strength_g
 from .metrics import _decay_time, events_to_hist, lateral_metrics, schroeder_edc
 from .pipeline import (BakeConfig, SourceDef, _select_engine, apply_source_directivity,
                        effective_max_bounces, estimate_max_time, hybrid_level_shift_db,
-                       add_incoherent, resolve_spherical, scene_cached)
+                       add_incoherent, resolve_order2, resolve_spherical, scene_cached)
 from .reflection import build_admittance_table
 from . import speech
 
@@ -96,6 +97,7 @@ def wave_band_points(scene, source: SourceDef, points, cfg: BakeConfig):
                                 conformal_aniso=bool(cfg.fdtd_conformal_aniso),
                                 align_grid=bool(cfg.fdtd_align), domain_box=cfg.fdtd_box,
                                 ppw=float(cfg.fdtd_ppw),
+                                wall_order4=bool(cfg.fdtd_wall_order4),
                                 src_axis=axis,
                                 src_first_order=a_bands, missing_rcv_ok=True)
     except (ValueError, RuntimeError) as exc:
@@ -130,6 +132,10 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     if getattr(source, "surface", ""):
         raise ValueError("receiver grids need the geometrical solver: the vibrating surface "
                          "'%s' radiates in the wave band only" % source.name)
+    if getattr(cfg, "weather", None) is not None:
+        print("[Auralis] weather IGNORED on receiver grids: straight paths", flush=True)
+    if getattr(cfg, "turbulence", None) is not None:
+        print("[Auralis] turbulence IGNORED on receiver grids: coherent paths", flush=True)
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     if wave is None and cfg.fdtd and len(pts):
         wave = wave_band_points(scene, source, pts, cfg)
@@ -151,6 +157,8 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     planes, tri_plane = extract_planes(scene, cfg.max_planes)
     edges = (list(scene_cached(scene, extract_edges, max_edges=cfg.max_edges))
              if cfg.diffraction else [])
+    order2 = bool(edges) and resolve_order2(cfg, sph)
+    pairs = scene_cached(scene, edge_pairs, max_edges=cfg.max_edges) if order2 else None
     refl_a = np.sqrt(scene.reflectance())
     adm = (build_admittance_table(scene.absorption, getattr(scene, "mat_phys", None))
            if cfg.complex_reflection else None)
@@ -165,6 +173,11 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     out["MTI"] = np.full((len(pts), N_BANDS), np.nan)
     out["STI"] = np.full(len(pts), np.nan)
     out["SPL_dba"] = np.full(len(pts), np.nan)
+    wh_gains = None
+    if cfg.waterhouse and wave is None and len(pts):
+        # geometrical levels only: the diffuse energy far from the walls, as for the pairs
+        from . import waterhouse as _wh
+        wh_gains = _wh.diffuse_gains(scene, src, c, pts[0])
     t0 = _time.time()
     try:
         for i, rcv in enumerate(pts):
@@ -179,6 +192,11 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
                                               planes=planes if sph else None,
                                               tri_plane=tri_plane, adm_table=adm,
                                               spherical=sph)
+                if order2:
+                    events += compute_double_diffraction(
+                        scene, tracer, edges, src, rcv, air, c, refl_amp=refl_a,
+                        planes=planes if sph else None, tri_plane=tri_plane, adm_table=adm,
+                        spherical=sph, pairs=pairs)
             if rbs_dims is not None:
                 _rbs.weight_image_sources(events, scene, rbs_dims, _BC, c, src, rcv)
             events = [ev for ev in events if ev.time < max_time]
@@ -202,6 +220,8 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
                     dir_table=(dirv.table if dirv is not None else None),
                     rcv_radius=float(cfg.rcv_radius if rcv_radii is None else rcv_radii[i]),
                     rbs=rbs_dims)
+            if wh_gains is not None:
+                _wh.apply(hist, dirs, wh_gains)
             add_incoherent(events, hist, dirs, cfg.bin_dt)
             hist = hist * g_lin2
             dirs = dirs * g_lin2
@@ -235,4 +255,5 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     out["timings"] = {"total_s": _time.time() - t0, "per_point_s": (_time.time() - t0)
                       / max(len(pts), 1)}
     out["wave_fc"] = None if wave is None else wave["fc"]
+    out["waterhouse_db"] = None if wh_gains is None else 10.0 * np.log10(wh_gains)
     return out
