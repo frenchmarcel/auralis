@@ -58,6 +58,7 @@ def _run(eq):
     return meta, irs
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_a_run_with_an_eq_is_the_run_without_it_filtered():
     flat, ir0 = _run(None)
     eqd, ir1 = _run(EQ)

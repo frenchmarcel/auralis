@@ -75,6 +75,7 @@ def _engine_pair(store, m):
     return bake_pair(scene, s, r, cfg, {}, rcv_radius=radius, own_wave_pass=False)
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_run_writes_the_engines_responses_and_the_parameters_do_not_depend_on_the_order():
     """Order 5: 36 channels, the engine's synthesis to float32 rounding (bit for bit once cast).
     Orders 1 and 3: the first 4 and 16 of those channels, bit for bit, with the same room

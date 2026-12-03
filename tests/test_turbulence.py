@@ -301,6 +301,7 @@ def test_von_karman_floor_bounds_the_forward_lobe():
     assert v[0] / k[0] < v[-1] / k[-1]          # the cut bites at low frequencies
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_upward_refraction_shadow_gets_the_floor():
     scene = _scene(half=1500.0)
     s, r = SourceDef("S", np.array([0.0, 0.0, 5.0])), ReceiverDef("R", np.array([700.0, 0.0, 1.0]))

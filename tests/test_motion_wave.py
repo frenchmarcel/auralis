@@ -8,6 +8,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -115,6 +116,7 @@ def _walk_render(wave_dt, align):
     return np.stack([np.convolve(y[:, c], lp)[dl:dl + len(y)] for c in range(2)], 1)
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_aligned_cross_fade_in_free_field():
     """Keys one wavelength apart, walking straight away from the source in free field: the
     variable delay line aligned on the direct sound cuts the error of the plain cross-fade

@@ -19,6 +19,7 @@ def _cpu_only(monkeypatch):
     monkeypatch.setenv("AURALIS_GPU", "0")
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_wave_solver_only_runs_and_reports_the_octaves_below_the_transition():
     """Advanced mode, wave solver only: the run is allowed (with its warning), the IR has no
     energy above the transition, the parameters exist in the octaves the wave band covers and
@@ -72,6 +73,7 @@ def test_wave_solver_only_refuses_receiver_grids():
     assert any("wave solver only" in w for w in chk["warnings"])
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_a_vibrating_layer_source_runs_with_the_wave_solver_only():
     """A source with surface_layer: refused in hybrid mode, run in wave-only mode (the
     layer's surfaces vibrate; the IR has energy)."""

@@ -82,6 +82,7 @@ def test_import_marks_interrupted_jobs_failed():
     assert store.get_simulation("ma")["status"] == "failed"
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_interrupted_run_resumes_after_its_finished_sources(monkeypatch):
     from webapp.server import runner
     store, m = _store_with_sim(tempfile.mkdtemp())
@@ -127,6 +128,7 @@ def test_interrupted_run_resumes_after_its_finished_sources(monkeypatch):
         assert np.array_equal(np.load(os.path.join(out, "irs", n)), a), n
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_changed_simulation_does_not_reuse_a_checkpoint(monkeypatch):
     from webapp.server import runner
     store, m = _store_with_sim(tempfile.mkdtemp())
@@ -162,6 +164,7 @@ def _results(store, mid):
     return meta, irs
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_pairs_in_worker_processes_match_the_runner_bit_for_bit(monkeypatch):
     """PairPool: the pairs baked in worker processes give the responses and parameters
     of the runner's own loop, bit for bit with the CPU tracer, in the same order."""

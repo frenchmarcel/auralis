@@ -11,7 +11,8 @@ OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 # the same platform tag as auralis/engine/native.py: linux-aarch64, macos-arm64
 ARCH="$(uname -m)"; case "$ARCH" in amd64|x86_64) ARCH=x86_64;; arm64|aarch64) ARCH=aarch64;; esac
 case "$OS" in darwin) OS=macos; EXT=dylib; [ "$ARCH" = aarch64 ] && ARCH=arm64;; *) OS=linux; EXT=so;; esac
-OUT_DIR="../auralis/lib/${OS}-${ARCH}"
+# AURALIS_LIB_DIR (absolute) redirects the output, as the pip build does
+OUT_DIR="${AURALIS_LIB_DIR:-../auralis/lib/${OS}-${ARCH}}"
 mkdir -p "$OUT_DIR"
 
 if [ "${1:-}" = "--emulate" ]; then

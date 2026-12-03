@@ -9,6 +9,8 @@ where cl >nul 2>nul
 if errorlevel 1 goto try_cmake
 
 set OUT_DIR=..\auralis\lib\windows-x86_64
+rem AURALIS_LIB_DIR (absolute) redirects the output, as the pip build does
+if not "%AURALIS_LIB_DIR%"=="" set "OUT_DIR=%AURALIS_LIB_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 cl /nologo /O2 /EHsc /LD /std:c++17 /fp:precise src\aur_native.cpp src\aur_grid.cpp ^
    /Fe:"%OUT_DIR%\libauralis.dll"
@@ -21,7 +23,10 @@ goto :eof
 :try_cmake
 where cmake >nul 2>nul
 if errorlevel 1 goto no_tools
-cmake -S . -B build || goto fail
+rem always pass it: the CMake cache would otherwise keep the folder of an earlier pip build
+set "CMAKE_OUT=-DAURALIS_LIB_DIR="
+if not "%AURALIS_LIB_DIR%"=="" set "CMAKE_OUT=-DAURALIS_LIB_DIR=%AURALIS_LIB_DIR%"
+cmake -S . -B build %CMAKE_OUT% || goto fail
 cmake --build build --config Release || goto fail
 echo OK (via CMake) -^> auralis\lib\windows-*\libauralis.dll
 goto :eof

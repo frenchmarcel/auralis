@@ -1,0 +1,79 @@
+# Packaging of Auralis; setup.py compiles the native libraries during the build.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "auralis"
+dynamic = ["version"]
+description = "Hybrid wave and ray room acoustics engine with binaural auralization"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Auralis contributors" }]
+keywords = ["acoustics", "room acoustics", "auralization", "FDTD", "ray tracing", "binaural"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+# scipy: the wall fits of the wave band, the radiator models and the turbulence spectra
+dependencies = ["numpy>=1.22", "scipy>=1.8"]
+
+[project.optional-dependencies]
+# model readers, one extra per format
+dxf = ["ezdxf>=1.1"]
+rhino = ["rhino3dm>=8"]
+ifc = ["ifcopenshell>=0.8"]
+# openskp needs numpy>=2.2.6, hence Python 3.10 or later
+skp = ["openskp>=1.5"]
+formats = ["auralis[dxf,rhino,ifc,skp]"]
+# the web app server and the readers its start script installs (xlsx, DXF, 3DM, IFC, SOFA).
+# ifcopenshell's Linux aarch64 wheels need glibc 2.38: there, add auralis[ifc] by hand
+# when a wheel exists ('auralis app' warns when a reader is missing).
+app = [
+    "fastapi",
+    "uvicorn[standard]",
+    "python-multipart",
+    "openpyxl",
+    "h5py",
+    "auralis[dxf,rhino]",
+    "ifcopenshell>=0.8; sys_platform != 'linux' or platform_machine != 'aarch64'",
+]
+plot = ["matplotlib"]
+notebooks = ["jupyter", "matplotlib", "pandas"]
+dev = ["pytest"]
+docs = [
+    "sphinx==7.3.7",
+    "sphinx-rtd-theme==2.0.0",
+    "myst-parser==3.0.1",
+    "myst-nb==1.1.2",
+    "numpy<2.1",
+]
+
+[project.scripts]
+auralis = "auralis.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/frenchmarcel/auralis"
+Documentation = "https://auralis.readthedocs.io"
+Source = "https://github.com/frenchmarcel/auralis"
+
+[tool.setuptools.dynamic]
+version = { attr = "auralis.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["auralis", "auralis.*"]
+
+[tool.setuptools.package-data]
+auralis = ["data/*.json", "data/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: long test (minutes); deselect with -m 'not slow'",
+]

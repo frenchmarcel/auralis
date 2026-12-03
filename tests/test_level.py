@@ -7,6 +7,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -144,6 +145,7 @@ def test_diffuse_room_barron():
           abs(res.stats["g_mid"] - g_classic) < 2.5)
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_hybrid_absolute():
     """fdtd=True, normalize=False, nearly empty OPEN scene: the merge
     preserves the absolute scale (|H|*d ~ 1 in the low band)."""

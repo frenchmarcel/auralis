@@ -373,6 +373,7 @@ def test_rough_ground_matches_nord2000_in_octaves():
     assert np.abs(eng - ref).max() < 0.6, np.round(eng - ref, 2)
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_a_ground_through_the_absorbing_layer_stays_stable():
     """A domain box cuts a large ground: it runs into the CPML, whose cells next to it get the
     layer's damping as a volume loss. The response stays stable and nearly all its energy is

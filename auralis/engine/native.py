@@ -90,20 +90,47 @@ def _gpu_lib_filename() -> str:
     return "libauralis_cuda.so"
 
 
+def lib_dir() -> str:
+    """Folder of this package where the build scripts and ``pip install`` put the libraries."""
+    pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(pkg_root, "lib", platform_tag())
+
+
 def _find(fname: str, env_var: str) -> Optional[str]:
     env = os.environ.get(env_var)
     if env and os.path.isfile(env):
         return env
     pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    candidates = [
-        os.path.join(pkg_root, "lib", platform_tag(), fname),
-        os.path.join(os.path.dirname(pkg_root), "native", "build", fname),
-        os.path.join(os.path.dirname(pkg_root), "native", fname),
-    ]
+    names = [fname]
+    # build.bat and CMake name the CPU library libauralis.dll
+    if sys.platform.startswith("win") and not fname.startswith("lib"):
+        names.append("lib" + fname)
+    candidates = []
+    for n in names:
+        candidates += [
+            os.path.join(lib_dir(), n),
+            os.path.join(os.path.dirname(pkg_root), "native", "build", n),
+            os.path.join(os.path.dirname(pkg_root), "native", n),
+        ]
     for c in candidates:
         if os.path.isfile(c):
             return c
     return None
+
+
+def build_report() -> Optional[dict]:
+    """What ``pip install`` built, skipped or failed to build (``build_report.json``), or None
+    when the libraries were built by the scripts in native/ or not at all."""
+    p = os.path.join(lib_dir(), "build_report.json")
+    if not os.path.isfile(p):
+        return None
+    import json
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as exc:
+        print("[Auralis] WARNING: unreadable build report %s (%s)" % (p, exc))
+        return None
 
 
 def find_library() -> Optional[str]:
@@ -120,7 +147,8 @@ _LIBS = {}
 def load_library(path: Optional[str] = None):
     p = path or find_library()
     if p is None:
-        raise OSError("libauralis not found (see native/build.sh)")
+        raise OSError("libauralis not found in %s: reinstall with a C++ compiler "
+                      "(pip install -v .) or run native/build.sh" % lib_dir())
     if p in _LIBS:
         return _LIBS[p]
     lib = ctypes.CDLL(p)

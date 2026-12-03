@@ -5,6 +5,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -97,6 +98,7 @@ def test_perforated_sheets_follow_the_textbook_resonance():
         assert np.all(np.isfinite(z)) and np.all(z.real > 0)
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_physical_wall_fit_keeps_the_validated_filter_and_reads_tables():
     """fit_physical_wall returns the complex fit unchanged, bit for bit, for a well-behaved
     porous layer (the RS1 Rockfon). A measured complex table gives an absorbing wall."""

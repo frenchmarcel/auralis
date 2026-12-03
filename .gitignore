@@ -24,3 +24,14 @@ auralis/lib/
 # BRAS runs
 BRAS/*/run_*/**/*.wav
 BRAS/*/reference_run_*/**/*.wav
+
+# packaging and native build artefacts
+/build/
+/dist/
+native/build/
+*.egg-info/
+_skbuild/
+*.whl
+# outputs of the tutorials and the quick start
+examples/notebooks/*_out/
+first_room/

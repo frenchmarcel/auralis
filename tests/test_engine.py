@@ -139,7 +139,7 @@ def _shoebox_rt_reference(alpha=0.15):
     return sab, eyr
 
 
-def test_python_tracer_rt():
+def _python_tracer_rt():
     print("[stochastic] RT box 10x7x3, alpha=0.15 (Python)")
     scene = make_shoebox((10.0, 7.0, 3.0),
                          {"absorption": np.full(N_BANDS, 0.15, np.float32),
@@ -161,7 +161,7 @@ def test_python_tracer_rt():
     return hist
 
 
-def test_native_tracer_rt():
+def _native_tracer_rt():
     print("[stochastic] RT box 10x7x3 (native)")
     if not native_available():
         print("  --   native unavailable, skipped")
@@ -234,7 +234,7 @@ def test_convolution_identity():
           and abs(y2[20 + 100, 1] - 0.5 * x[100]) < 1e-9)
 
 
-def test_full_bake():
+def _full_bake():
     print("[pipeline] full bake (%s engine)" %
           ("native" if native_available() else "python"))
     scene = make_shoebox((9.0, 6.0, 3.2), "plaster", "parquet", "drywall")
@@ -292,6 +292,18 @@ def test_wav_float32_headroom():
               abs(float(np.abs(z).max()) - 1.0) < 1e-3)
 
 
+def test_python_tracer_rt():
+    _python_tracer_rt()
+
+
+def test_native_tracer_rt():
+    _native_tracer_rt()
+
+
+def test_full_bake():
+    _full_bake()
+
+
 if __name__ == "__main__":
     test_wav_float32_headroom()
     print("Auralis - engine test suite")
@@ -300,12 +312,12 @@ if __name__ == "__main__":
     test_bands()
     test_direct_calibration()
     test_image_sources()
-    hp = test_python_tracer_rt()
-    hn = test_native_tracer_rt()
+    hp = _python_tracer_rt()
+    hn = _native_tracer_rt()
     check_cross_consistency(hp, hn)
     test_wav_roundtrip()
     test_convolution_identity()
     test_events_hist()
-    test_full_bake()
+    _full_bake()
     print("\n%d ok, %d failures" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

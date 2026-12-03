@@ -5,6 +5,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -109,6 +110,7 @@ def test_direct_and_ism():
               abs(np.linalg.norm(fo.emit_dir) - 1.0) < 1e-9)
 
 
+@pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_tracers():
     sc = make_shoebox((8.0, 6.0, 3.0))
     air = air_attenuation_db_per_m()

@@ -46,6 +46,10 @@ elseif(AUR_ARCH MATCHES "arm64|aarch64")
 endif()
 
 set(AUR_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../auralis/lib/${AUR_OS}-${AUR_ARCH}")
+# -DAURALIS_LIB_DIR=<absolute dir> redirects the output, as the pip build does
+if(AURALIS_LIB_DIR)
+  file(TO_CMAKE_PATH "${AURALIS_LIB_DIR}" AUR_OUT)
+endif()
 set_target_properties(auralis PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${AUR_OUT}"
   RUNTIME_OUTPUT_DIRECTORY "${AUR_OUT}"

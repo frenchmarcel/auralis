@@ -18,6 +18,8 @@ if errorlevel 1 (
 )
 
 set OUT_DIR=..\auralis\lib\windows-x86_64
+rem AURALIS_LIB_DIR (absolute) redirects the output, as the pip build does
+if not "%AURALIS_LIB_DIR%"=="" set "OUT_DIR=%AURALIS_LIB_DIR%"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 set OUT=%OUT_DIR%\auralis_cuda.dll
 

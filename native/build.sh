@@ -23,7 +23,8 @@ case "$OS" in
   *)      OS=linux; OUT_EXT=so; EXTRA="" ;;
 esac
 
-OUT_DIR="../auralis/lib/${OS}-${ARCH}"
+# AURALIS_LIB_DIR (absolute) redirects the output, as the pip build does
+OUT_DIR="${AURALIS_LIB_DIR:-../auralis/lib/${OS}-${ARCH}}"
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/libauralis.$OUT_EXT"
 
