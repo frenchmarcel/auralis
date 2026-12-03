@@ -9,7 +9,7 @@ simulation settings. In a script you set it yourself. See
 | Field | Default | Meaning |
 |---|---|---|
 | `fs` | 48000 | Sample rate in Hz |
-| `max_time` | None | Response length in seconds. None means automatic, from an Eyring estimate. |
+| `max_time` | None | Response length in seconds. None means automatic: 1.5 times an Eyring estimate, plus the flight time across the room, and at least 1 s. |
 | `output_layout` | `"binaural"` | `"binaural"` for headphones, `"stereo"` for two loudspeakers |
 | `hrtf_path` | `""` | A measured head as a `.npz` file. Empty means the model head. |
 | `stereo_base_deg` | 30.0 | Half-angle of the loudspeaker pair in stereo mode |

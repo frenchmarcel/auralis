@@ -59,7 +59,7 @@ def test_validated_cr2_walls_are_untouched():
     so the validated results are unchanged bit for bit."""
     from auralis.engine.air import speed_of_sound
     from auralis.engine.ir_synthesis import _n_samples
-    from auralis.engine.pipeline import _scene_volume_hint, estimate_max_time
+    from auralis.engine.pipeline import _scene_volume_hint, estimate_max_time, eyring_time_hint
     from auralis.engine.project import build_config, build_scene
     path = os.path.join(ROOT, "BRAS", "CR2", "cr2_dodecahedron_fitted31.json")
     with open(path) as fh:
@@ -68,7 +68,7 @@ def test_validated_cr2_walls_are_untouched():
     c = speed_of_sound(cfg.temperature_c)
     max_time = float(cfg.max_time or estimate_max_time(sc, c))
     dur = _n_samples(max(8, int(np.ceil(max_time / cfg.bin_dt))), cfg.bin_dt, cfg.fs) / cfg.fs
-    vol, rt = _scene_volume_hint(sc), estimate_max_time(sc, c) / 1.5
+    vol, rt = _scene_volume_hint(sc), eyring_time_hint(sc, c) / 1.5
     fc, _ = F.auto_crossover(vol, dur, c, 2000.0 * np.sqrt(max(rt, 0.05) / vol),
                              order=int(cfg.fdtd_order), budget_gcell=float(cfg.fdtd_budget_gcell),
                              fcross_max=float(cfg.fdtd_fcross_max))

@@ -244,8 +244,9 @@ def _scene_volume_hint(scene: SceneData) -> float:
     return float(max(np.prod(np.maximum(ext, 0.1)) * 0.85, 1.0))
 
 
-def estimate_max_time(scene: SceneData, speed_c: float) -> float:
-    """1.5 x Eyring RT from bbox volume + surface, clamped to [0.5, 8] s."""
+def eyring_time_hint(scene: SceneData, speed_c: float) -> float:
+    """1.5 x the Eyring RT at 500 Hz - 1 kHz plus the bbox diagonal's flight time, clamped to
+    [0.5, 8] s: the reverberation hint of the automatic transition (Schroeder frequency)."""
     lo, hi = scene.bbox()
     V = float(np.prod(np.maximum(hi - lo, 1e-3)))
     S = float(scene.triangle_areas().sum())
@@ -258,6 +259,16 @@ def estimate_max_time(scene: SceneData, speed_c: float) -> float:
     t_ey = 0.161 * V / (-S * np.log(1.0 - abar)) * (343.0 / speed_c)
     diag = float(np.linalg.norm(hi - lo))
     return float(np.clip(1.5 * t_ey + diag / speed_c, 0.5, 8.0))
+
+
+def estimate_max_time(scene: SceneData, speed_c: float) -> float:
+    """Automatic IR length (s): eyring_time_hint, but never below 1 s.
+
+    Eyring assumes a diffuse field. A small room with its absorption on the floor and the
+    ceiling decays more slowly than that (its T30 can be twice Eyring's): a response cut at
+    0.5 s left T30 unmeasurable there, and its last part to the few rays the energy roulette
+    keeps."""
+    return max(eyring_time_hint(scene, speed_c), 1.0)
 
 
 def _select_engine(scene: SceneData, mode: str):
@@ -675,7 +686,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             timings["fdtd_s"] = _time.time() - t0
         else:
             vol = _scene_volume_hint(scene)
-            rt_e = estimate_max_time(scene, c) / 1.5
+            rt_e = eyring_time_hint(scene, c) / 1.5
             f_sch = 2000.0 * np.sqrt(max(rt_e, 0.05) / vol)
             fc = float(cfg.fdtd_fcross)
             fc_budget = 0.0
@@ -1095,7 +1106,7 @@ def low_band_setup(scene: SceneData, cfg: BakeConfig):
     n_bins = max(8, int(np.ceil(max_time / cfg.bin_dt)))
     duration = _n_samples(n_bins, cfg.bin_dt, cfg.fs) / float(cfg.fs)
     vol = _scene_volume_hint(scene)
-    rt_e = estimate_max_time(scene, c) / 1.5
+    rt_e = eyring_time_hint(scene, c) / 1.5
     f_sch = 2000.0 * np.sqrt(max(rt_e, 0.05) / vol)
     fc = float(cfg.fdtd_fcross)
     if fc <= 0.0:
