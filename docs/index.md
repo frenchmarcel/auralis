@@ -32,7 +32,7 @@ hybrid impulse response.
 - Run the simulation on a GPU or on the CPU.
 - Read ISO 3382 parameters, STI, maps and curves.
 - Listen with head tracking, or render moving sources with the Doppler effect.
-- Script everything in Python.
+- Script everything in Python, or from the `auralis` command.
 
 Auralis is checked against the BRAS database of room acoustic measurements.
 See {doc}`validation/index`.
@@ -51,6 +51,16 @@ The web app with the Paris street example, built from OpenStreetMap.
 getting-started/installation
 getting-started/quickstart
 getting-started/web-app
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Tutorials
+
+tutorials/01_first_room
+tutorials/02_bras_seminar_room
+tutorials/03_materials_and_wave_solver
+tutorials/04_impulse_response_parameters
 ```
 
 ```{toctree}
@@ -88,7 +98,11 @@ engine/large-scenes
 :caption: Python
 
 scripting/python-api
+scripting/cli
+scripting/models
+scripting/materials-library
 scripting/manifests
+scripting/engine-api
 scripting/api-reference
 ```
 

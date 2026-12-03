@@ -69,7 +69,7 @@ and raw.
 The loudspeaker of these scenes is a Genelec 8020. Below its 3 kHz crossover
 only its woofer radiates, so the wave solver puts the source at the woofer.
 The position comes from the maker's drawing: 44 mm below the BRAS reference
-point. Before this change (until 2026-12-01) the scores were 0.890 (RS7),
+point. Before this change, the scores were 0.890 (RS7),
 0.836 (RS6) and, for RS5, 0.71 in raw insertion loss (0.76 now).
 
 ## Reflection from a plane (RS1)
@@ -84,7 +84,7 @@ states.
 | Rigid against diffuser | 0.263 |
 
 These numbers use the anisotropic wall correction, as the other open scenes,
-on a converged grid. The settings published until 2026-12-01 used a coarser
+on a converged grid. The settings published before used a coarser
 grid and gave 0.658 and 0.511. Those were not converged: a finer grid changes
 them, while the converged values agree across wall corrections (0.54 to 0.68
 for the absorber, 0.22 to 0.26 for the diffuser). The diffuser is still not

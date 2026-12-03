@@ -1,81 +1,117 @@
-# Quick start
+# Your first simulation in 5 minutes
 
-This page shows two ways to get a first result. The first one uses Python. The
-second one uses the web app.
+This page gets you from a fresh install to a first result in three ways: a
+Python script, the command line and the web app. All commands run from the
+root of the repository.
 
-## A first room in Python
-
-Save this script as `first_room.py` in the repository root and run it.
-
-```python
-import numpy as np
-from auralis.engine import (BakeConfig, ReceiverDef, SourceDef, bake, format_report,
-                            make_shoebox, write_wav)
-
-# a 7 x 5 x 3 m room with plaster walls, a parquet floor and an absorbing ceiling
-scene = make_shoebox((7.0, 5.0, 3.0), wall_material="plaster",
-                     floor_material="parquet", ceiling_material="acoustic_tile")
-
-source = SourceDef("S1", np.array([1.5, 2.0, 1.5]))
-listener = ReceiverDef("R1", np.array([5.0, 3.0, 1.2]),
-                       forward=np.array([-1.0, 0.0, 0.0]))
-
-config = BakeConfig(n_rays=100_000, fdtd=True, fdtd_fcross=250.0)
-result = bake(scene, source, listener, config)
-
-print(format_report(result.metrics))
-write_wav("room_ir.wav", result.ir, result.fs)
-```
+## Install
 
 ```bash
-python3 first_room.py
+git clone https://github.com/frenchmarcel/auralis.git
+cd auralis
+pip install -e ".[app]"
+auralis info
+```
+
+`auralis info` prints the version, the native libraries and the GPUs it found.
+See {doc}`installation` for the details and the options.
+
+Auralis works without a GPU. The geometrical solver is fast on a CPU. The wave
+solver is much slower on a CPU, so start with the Survey mode.
+
+## In Python
+
+Save this script as `first_room.py` and run it with `python3 first_room.py`.
+
+```python
+import auralis
+
+room = auralis.Room.shoebox((7.0, 5.0, 3.0), materials={
+    "floor": "parquet", "ceiling": "acoustic_tile", "walls": "plaster"})
+talker = auralis.Source((1.5, 2.5, 1.6), directivity="voice")
+listener = auralis.Receiver((5.0, 2.0, 1.2), azimuth_deg=180)
+
+sim = auralis.Simulation(room, [talker], [listener], mode="survey")
+results = sim.run()
+print(results[0].table(["T30", "C50", "D50", "STI"]))
+results.save("first_room")
 ```
 
 What happens:
 
-1. `make_shoebox` builds a box room with three materials.
-2. `SourceDef` and `ReceiverDef` place a source and a listener. The listener
-   looks along `forward`.
-3. `BakeConfig` holds the settings. Here the wave solver runs below 250 Hz.
-4. `bake` runs both solvers and joins them.
-5. `format_report` prints the reverberation time, clarity and levels per
-   octave band.
-6. `room_ir.wav` is the binaural impulse response. Convolve it with a dry
-   recording to hear the room.
+1. `Room.shoebox` builds a 7 m by 5 m by 3 m room. Its surfaces are on three
+   layers, `floor`, `ceiling` and `walls`. Each layer gets a material from the
+   built-in library.
+2. `Source` and `Receiver` place a talker and a listener. Positions are in
+   metres, Z is up. The listener looks along the -X axis (`azimuth_deg=180`).
+3. `Simulation` uses the modes of the web app. `survey` runs the geometrical
+   solver only. It takes a few seconds on a CPU.
+4. `table` gives the parameters per octave band. STI is one value for the
+   whole band.
+5. `save` writes `results.json`, `parameters.csv` and the impulse responses as
+   WAV files in the folder `first_room/`.
 
-The run takes a few seconds with the native libraries. It prints a table like
-this one (values per octave band):
+The source and the receiver have the default names `S1` and `R1`. The binaural
+response is `first_room/S1__R1.wav`. To hear the room, convolve a dry signal
+with it:
 
-```text
-Band       RT       EDT     C50     C80     D50     Ts
-125        0.53(T20)    0.53   4.45   8.71  0.736  0.047
-250        0.49(T20)    0.49   5.16   9.52  0.766  0.044
-500        0.51(T20)    0.49   5.39   9.59  0.776  0.042
-...
+```python
+from auralis.engine import make_test_signal
+
+pair = results["S1", "R1"]
+dry = make_test_signal(pair.fs, "speechish", duration=4.0)
+pair.auralize(dry, path="speech_in_room.wav")
 ```
 
-## Listen to a convolved signal
+`speech_in_room.wav` is binaural: listen with headphones. To use your own
+recording, pass the path of a dry mono WAV file instead of `dry`.
 
-The repository has a ready demo. It builds a small club, bakes binaural
-responses and convolves test signals with them:
+To add the wave solver at low frequencies, use `mode="default"`. It is the
+right choice for small rooms and for the low end, but on a CPU it takes minutes
+instead of seconds. `sim.estimate()` gives a rough run time first. The
+tutorials show it step by step.
+
+## On the command line
+
+The `auralis` command covers the common tasks. Measure the impulse response you
+just made:
 
 ```bash
-python3 examples/standalone_demo.py demo_out
+auralis params first_room/S1__R1_omni.wav
 ```
 
-Open the WAV files in `demo_out/` with headphones.
-
-A second demo renders a moving source with the Doppler effect:
+Search the material library:
 
 ```bash
-python3 examples/demo_motion.py
+auralis materials carpet
 ```
 
-## A first project in the web app
+Run every pair of a manifest. This one describes the BRAS seminar room, with
+its measured materials and 10 source and microphone pairs:
 
 ```bash
-bash webapp/start.sh
+auralis estimate BRAS/CR2/cr2_dodecahedron_fitted31_dir_omni.json --mode survey
+auralis run BRAS/CR2/cr2_dodecahedron_fitted31_dir_omni.json --mode survey -o cr2_survey
 ```
 
-Your browser opens <http://127.0.0.1:8765>. The next page,
-{doc}`web-app`, walks through a first project.
+See {doc}`../scripting/cli` for every command.
+
+## In the web app
+
+```bash
+auralis app
+```
+
+Your browser opens <http://127.0.0.1:8765>. A short guided tour starts on the
+first visit. Open the **Meeting room** example first: it runs in a few
+seconds, even without a GPU. The next page, {doc}`web-app`, walks through a first project.
+
+## Next steps
+
+- The {doc}`../tutorials/01_first_room` notebook goes further with the same room:
+  plots, listening, saving and loading.
+- {doc}`../scripting/python-api` explains the Python API.
+- {doc}`../scripting/models` shows how to load your own model.
+- `python3 examples/standalone_demo.py` runs a small club and writes test
+  signals heard in it. `python3 examples/demo_motion.py` renders a moving source
+  with the Doppler effect.

@@ -9,7 +9,7 @@ author = "Auralis contributors"
 copyright = "2026, Auralis contributors"
 
 extensions = [
-    "myst_parser",
+    "myst_nb",
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
     "sphinx.ext.mathjax",
@@ -17,7 +17,10 @@ extensions = [
 ]
 myst_enable_extensions = ["dollarmath", "colon_fence", "deflist"]
 myst_heading_anchors = 3
-source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
+source_suffix = {".md": "myst-nb", ".ipynb": "myst-nb", ".rst": "restructuredtext"}
+# the tutorial notebooks are stored with their outputs: they need a CPU run of a few
+# minutes each, which Read the Docs should not repeat
+nb_execution_mode = "off"
 master_doc = "index"
 # the project journal is in French and stays outside the docs
 exclude_patterns = ["_build", "*.fr.md", "Thumbs.db", ".DS_Store"]

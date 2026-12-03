@@ -1,9 +1,98 @@
 # API reference
 
-This page lists the main classes and functions of `auralis.engine`. It is
-built from the docstrings in the code.
+This page is built from the docstrings in the code. It lists the high-level
+API first, then the main classes and functions of `auralis.engine`.
 
-## Running a simulation
+## High-level API
+
+See {doc}`python-api` for a guided tour.
+
+```{eval-rst}
+.. autoclass:: auralis.Room
+   :members: shoebox, from_file, from_manifest, layers, materials, missing_materials,
+      set_material, set_materials, triangles, face_areas, area, layer_areas, bbox,
+      is_closed, volume, reverberation_estimate
+
+.. autoclass:: auralis.Material
+   :members: porous, from_library, from_entry, from_manifest_entry, entry, manifest_entry
+
+.. autoclass:: auralis.Source
+   :members: engine_def
+
+.. autoclass:: auralis.Receiver
+   :members: engine_def
+
+.. autoclass:: auralis.Simulation
+   :members: from_manifest, from_app, mode, manifest, config, estimate, run
+
+.. autoclass:: auralis.Results
+   :members: keys, fs, ir_scale, table, plot, save, load, from_app
+
+.. autoclass:: auralis.PairResult
+   :members: table, response, save_wav, auralize, plot
+
+.. autofunction:: auralis.parameters
+
+.. autofunction:: auralis.auralize
+
+.. autofunction:: auralis.info
+```
+
+## Models
+
+See {doc}`models`.
+
+```{eval-rst}
+.. autofunction:: auralis.io.load_model
+
+.. autoclass:: auralis.io.Model
+   :members: scale, bounds, triangles, face_areas, area_by_layer, check, is_closed,
+      volume, to_obj
+
+.. autofunction:: auralis.io.read_model
+
+.. autofunction:: auralis.io.supported_formats
+
+.. autofunction:: auralis.io.write_obj
+```
+
+## Material library
+
+See {doc}`materials-library`.
+
+```{eval-rst}
+.. autofunction:: auralis.materials.get
+
+.. autofunction:: auralis.materials.search
+
+.. autofunction:: auralis.materials.all
+
+.. autofunction:: auralis.materials.categories
+
+.. autofunction:: auralis.materials.libraries
+
+.. autofunction:: auralis.materials.reload
+
+.. autoclass:: auralis.materials.LibraryMaterial
+   :members: absorption_full, to_dict
+
+.. autofunction:: auralis.materials.porous_alpha
+
+```
+
+## Modes and parameters of the web app
+
+```{eval-rst}
+.. autofunction:: auralis.engine.presets.default_settings
+
+.. autofunction:: auralis.engine.presets.engine_settings
+
+.. autofunction:: auralis.engine.parameters.pair_parameters
+
+.. autofunction:: auralis.engine.parameters.iso3382
+```
+
+## Engine: running a simulation
 
 ```{eval-rst}
 .. autoclass:: auralis.engine.pipeline.BakeConfig

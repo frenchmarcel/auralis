@@ -50,7 +50,10 @@ current materials and one with a new ceiling.
 :alt: The home page of the web app with the Examples project
 :width: 100%
 
-The home page. The Examples project holds five spaces. Recent runs are listed on the right.
+The home page. The Examples project holds the Meeting room, the BRAS rooms and
+the Paris street. A line says which examples were skipped, and why. Drafts show
+their estimated run time and a **Run** button. Recent runs are listed on the
+right.
 ```
 
 ## The three views
@@ -86,14 +89,41 @@ tab is open. The slider on the left cuts the walls at a given height.
 7. **Choose the settings.** Start with the Survey mode for a fast first
    result. See {doc}`../user-guide/simulation-settings`.
 8. **Run.** The app shows an estimate of the run time, then the progress.
-   Only one run uses the GPU at a time. Other runs wait in a queue.
+   Only one run computes at a time. Other runs wait in a queue. Without a GPU,
+   the Survey mode stays fast, but the wave solver of the Default and Advanced
+   modes is much slower.
 9. **Read the results.** See {doc}`../user-guide/results`.
 10. **Listen.** Open the Auralizer and pick a sound. See
     {doc}`../user-guide/listening`.
 
+## The guided tour
+
+On your first visit, a short tour starts on the home page. It shows the
+examples, the editor tabs, the Run button, the results and the auralizer. Press
+**Next** or the right arrow key to go on, **Back** or the left arrow key to go
+back, and **Esc** or **Skip tour** to leave it. The app remembers your choice.
+To see the tour again, click the **?** button at the top right and choose
+**Guided tour**. The same menu opens this documentation.
+
+```{figure} ../images/tour.png
+:alt: The first card of the guided tour over the home page
+:width: 100%
+
+The first step of the guided tour.
+```
+
+```{figure} ../images/help-menu.png
+:alt: The help menu open at the top right of the home page
+:width: 100%
+
+The **?** menu starts the tour again or opens this documentation.
+```
+
 ## The example project
 
-On the first start, the app builds an **Examples** project. It holds concert
-halls, the BRAS rooms of TU Berlin and a Paris street with real recordings.
-The concert halls need local data (see {doc}`../user-guide/examples`). The
-examples are a good way to see what each feature does.
+On the first start, the app builds an **Examples** project. It holds a small
+meeting room, concert halls, the BRAS rooms of TU Berlin and a Paris street
+with real recordings. The meeting room runs in a few seconds, even without a
+GPU, so open it first. The concert halls need local data (see
+{doc}`../user-guide/examples`). The examples are a good way to see what each
+feature does.

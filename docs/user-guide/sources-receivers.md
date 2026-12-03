@@ -100,6 +100,63 @@ once. Batch tools help with large setups:
 - **Multiply**: copy points with a step in x, y or z.
 - **Offset from a surface**: click on surfaces to place points at a distance
   from them.
-- **Import**: read positions from a table.
+- **Import**: read positions from a table. See below.
 - **Ensembles**: place an orchestra or a band, one source per player, each with
   the directivity of its instrument.
+
+## Import: read positions from a table
+
+The **Import…** button of the Sources or Receivers tab opens a dialog. Paste a
+table into its text box, press **Load file…**, or drop a file on the text box.
+The app reads `.txt`, `.csv` and `.tsv` files. It does not read spreadsheets.
+Save the sheet as CSV first.
+
+```{figure} ../images/points-import.png
+:alt: The dialog that imports receivers from a table, with four seats in two groups
+:width: 100%
+
+Four receivers pasted into the import dialog of the Meeting room. The header
+line names the columns, and the group column puts the seats in two groups.
+```
+
+Each line is one point. Without a header, a line is `x, y, z` and may end with
+a name, as in `2.0, 3.5, 1.5, Stage left`. The name may also come first, as in
+`Stage left, 2.0, 3.5, 1.5`.
+
+The first line may be a header, for example:
+
+```text
+x,y,z,name,group
+2.0,3.0,1.2,Row A seat 1,Row A
+4.0,3.0,1.2,Row A seat 2,Row A
+2.0,5.0,1.4,Row B seat 1,Row B
+```
+
+When the header names the `x`, `y` and `z` columns, the app reads the columns
+by name, in any order. Other columns are ignored. A header that does not name
+them is skipped. These header names are understood:
+
+| Column | Names |
+|---|---|
+| x, y, z | `x`, `y`, `z`, `pos_x`, `position x`. Units in brackets are ignored, as in `x (m)`. |
+| Name | `name`, `label`, `id`, `title`, `point`, `description` |
+| Group | `group`, `group name`, `category` |
+
+A point without a name gets the usual name, such as "Receiver 4".
+
+**Groups.** With a group column, the points go into groups of those names. A
+group that already exists with the same name is reused. **Put them in a new
+group** puts the points without a group into one new group.
+
+**Separators.** Tabs, semicolons, commas or spaces. The first line decides
+which one. CSV quotes are understood, so a name may hold a comma. With tabs or
+semicolons, a decimal comma also works, as in `2,5;3,0;1,2`. A `#` starts a
+comment.
+
+**Units.** Positions are in metres. Choose cm or mm in the dialog to convert
+them.
+
+**Replace.** Tick **Replace the existing sources** (or receivers) to remove the
+current points first. Otherwise the new points are added. The dialog shows how
+many points it recognised, and the lines it could not read. A simulation holds
+at most 100 sources and 100 receivers.

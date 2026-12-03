@@ -53,7 +53,7 @@ def main():
 
     dur = 6.0
     dry = engine_like(dur)
-    write_wav(os.path.join(OUT, "flyby_sec.wav"), dry, FS)
+    write_wav(os.path.join(OUT, "flyby_dry.wav"), dry, FS)
 
     # Listener at the centre, facing the stage (+X, as in the static demo)
     listener = ReceiverDef("listener", np.array([3.5, 4.0, 1.7]),
