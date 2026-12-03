@@ -6,6 +6,7 @@ import os
 
 import numpy as np
 
+from ..io.obj import read_obj
 from . import materials as mat_lib
 from . import matinfer
 from . import poromat
@@ -60,31 +61,6 @@ def build_materials(mspec: dict):
     return mats, names, index
 
 
-def read_obj(path: str):
-    """Minimal OBJ reader: v / f (fan) / usemtl.
-    Returns (verts (nv,3), faces (nf,3) int64, face_layer list[str|None])."""
-    verts, tris, layer = [], [], []
-    cur = None
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            t = line.split()
-            if not t:
-                continue
-            if t[0] == "v":
-                verts.append([float(t[1]), float(t[2]), float(t[3])])
-            elif t[0] == "usemtl":
-                # the WHOLE name: "Wall A" and "Wall B" are two layers
-                cur = line.split(None, 1)[1].strip() if len(t) > 1 else ""
-            elif t[0] == "f":
-                idx = [int(w.split("/")[0]) for w in t[1:]]
-                idx = [i - 1 if i > 0 else len(verts) + i for i in idx]
-                for k in range(1, len(idx) - 1):
-                    tris.append([idx[0], idx[k], idx[k + 1]])
-                    layer.append(cur)
-    return (np.asarray(verts, dtype=np.float64),
-            np.asarray(tris, dtype=np.int64).reshape(-1, 3), layer)
-
-
 def load_obj(path: str, mat_index: dict):
     """OBJ -> (tri_verts (n,3,3), tri_mat (n,)); every usemtl must be in
     mat_index, faces before the first usemtl get material 0."""
@@ -127,10 +103,13 @@ def build_scene(man: dict, base_dir: str):
     return sc
 
 
+_TOLD = set()
+
+
 def infer_physics(sc: SceneData) -> list:
     """Give every alpha-only material the physical model that reproduces its alpha
     (matinfer), for the wave band and the complex reflections; materials with their own
-    physical description are left alone. Every decision is printed."""
+    physical description are left alone. Every decision is printed, once per process."""
     phys = list(sc.mat_phys or [None] * sc.n_mats)
     full = getattr(sc, "mat_alpha_full", None) or [None] * sc.n_mats
     out = []
@@ -140,7 +119,10 @@ def infer_physics(sc: SceneData) -> list:
             continue
         c, a = matinfer.octave_targets(sc.absorption[i], full[i])
         res = matinfer.infer(a, c)
-        print("[Auralis] material '%s': %s" % (sc.mat_names[i], matinfer.describe(res)))
+        line = "[Auralis] material '%s': %s" % (sc.mat_names[i], matinfer.describe(res))
+        if line not in _TOLD:              # the same scene is often built several times
+            _TOLD.add(line)
+            print(line)
         if res["family"] is not None:
             phys[i] = dict(res["spec"], inferred=True)
         out.append(res)

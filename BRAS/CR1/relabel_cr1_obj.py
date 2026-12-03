@@ -11,10 +11,9 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", ".."))
-from skp_to_obj import areas, write_obj  # noqa: E402
-from auralis.engine.project import read_obj  # noqa: E402
+from auralis.io.obj import read_obj  # noqa: E402
+from auralis.io.skp import areas, write_obj  # noqa: E402
 
 # wall y = -3.648 m, x in [-6.251, 0]: concrete in the DoorAngle3 model, no material in DoorAngle1
 WALL_Y, WALL_X_MAX, TOL = -3.648, 0.01, 2e-3

@@ -404,3 +404,40 @@ def surface_dims(scene: SceneData, quant: float = 1e-3, weld: float = 1e-4):
         tri_l[idx] = l
         tri_w[idx] = min(a / l, l)
     return tri_l, tri_w
+
+
+def distance_to_surfaces(points, tri):
+    """Minimal point-triangle distance (m) for each point."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 3)
+    a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+    ab, ac = b - a, c - a
+    out = np.empty(len(pts))
+    for k, p in enumerate(pts):
+        ap = p - a
+        d1 = np.einsum("ij,ij->i", ab, ap)
+        d2 = np.einsum("ij,ij->i", ac, ap)
+        n = np.cross(ab, ac)
+        nn = np.einsum("ij,ij->i", n, n)
+        # barycentric projection, then clamp to the triangle
+        bp = p - b
+        d3 = np.einsum("ij,ij->i", ab, bp)
+        d4 = np.einsum("ij,ij->i", ac, bp)
+        cp = p - c
+        d5 = np.einsum("ij,ij->i", ab, cp)
+        d6 = np.einsum("ij,ij->i", ac, cp)
+        va = d3 * d6 - d5 * d4
+        vb = d5 * d2 - d1 * d6
+        vc = d1 * d4 - d3 * d2
+        denom = np.where(va + vb + vc == 0, 1.0, va + vb + vc)
+        v_ = vb / denom
+        w_ = vc / denom
+        proj = a + ab * v_[:, None] + ac * w_[:, None]
+        interior = (va >= 0) & (vb >= 0) & (vc >= 0) & (nn > 0)
+        dist = np.where(interior, np.linalg.norm(p - proj, axis=1), np.inf)
+        for s0, s1 in ((a, b), (b, c), (c, a)):
+            seg = s1 - s0
+            L = np.einsum("ij,ij->i", seg, seg)
+            t = np.clip(np.einsum("ij,ij->i", p - s0, seg) / np.where(L > 0, L, 1.0), 0, 1)
+            dist = np.minimum(dist, np.linalg.norm(p - (s0 + seg * t[:, None]), axis=1))
+        out[k] = float(dist.min())
+    return out
