@@ -20,10 +20,11 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 
-from auralis.engine import rirmetrics as rm                      # noqa: E402
+from auralis.engine import presets                               # noqa: E402
 from auralis.engine import speech                                # noqa: E402
-from auralis.engine.level import db_total, dba_total, dbc_total  # noqa: E402
-from auralis.engine.metrics import lateral_metrics               # noqa: E402
+from auralis.engine.parameters import (band63_levels, clean, decay_reached,  # noqa: E402,F401
+                                       extra_metrics, ir_decay_reached, pair_parameters,
+                                       part_metrics, short_decay_bands)
 from auralis.engine.pipeline import (ReceiverDef, SourceDef, bake_pair,  # noqa: E402
                                      ensemble_low_bands, gpu_available, source_low_bands,
                                      wave_plan)
@@ -51,6 +52,14 @@ def choose_engine(cfg):
     The wave solver waits for it (the CPU is ~50x slower there). The geometrical solver
     goes to the CPU at once. Either way the fallback is explicit, never silent."""
     if cfg.engine not in ("auto", "gpu") or gpu_available():
+        return
+    from auralis.engine.native import find_gpu_library
+    if os.environ.get("AURALIS_GPU", "1") == "0" or find_gpu_library() is None:
+        # no GPU on this machine (or disabled on purpose): nothing refused, nothing to wait for
+        print("[Auralis] no GPU: running on the CPU%s." % (
+            " (wave solver: much slower)" if cfg.fdtd else ""), flush=True)
+        cfg.engine = "native"
+        os.environ["AURALIS_GPU"] = "0"
         return
     if cfg.fdtd and os.environ.get("AURALIS_GPU", "1") != "0":    # GPU not disabled on purpose
         t0 = time.time()
@@ -129,113 +138,8 @@ class WaveTicker:
 
 
 def receiver_radii(rcvs, mesh, nominal):
-    """Ray receiver sphere per receiver: the nominal radius, shrunk to the distance of
-    the nearest surface (0.1 m min). A sphere cut by a wall under-counts: measured
-    -0.8 dB at 0.10 m with 0.3 m, ~0 once the radius <= distance."""
-    from webapp.server import meshcheck
-    if not rcvs:
-        return {}
-    d = meshcheck.distance_to_surfaces([r.position for r in rcvs], mesh[0][mesh[1]])
-    out = {}
-    for r, di in zip(rcvs, d):
-        out[r.name] = float(nominal) if di >= nominal else float(max(0.1, di))
-        if di < nominal:
-            print("[Auralis] receiver %s is %.2f m from a surface: ray receiver radius %.2f m "
-                  "instead of %.2f m (unbiased level, a little more noise)."
-                  % (r.name, di, out[r.name], nominal), flush=True)
-    return out
-
-
-def part_metrics(ir, fs, f_max=None, ref_ir=None, ref_g=None, ref_spl=None):
-    """ISO 3382 parameters of one solver's omni IR; bands whose upper edge is above
-    f_max (the wave band's transition) are None. G and SPL follow the hybrid's by the
-    band-energy ratio of the two omni IRs (same scale, same source)."""
-    ir = np.asarray(ir, dtype=np.float64)
-    m = rm.band_metrics(ir, fs)
-    out = {k: [clean(x) for x in m[k]] for k in ("T20", "T30", "EDT", "C50", "C80", "D50")}
-    out["Ts_ms"] = [clean(x) for x in m["Ts"]]
-    if ref_ir is not None and ref_g is not None:
-        bands = [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0]    # true octaves, as G
-        e = (rm.octave_split(ir, fs, bands) ** 2).sum(axis=1)
-        e_ref = (rm.octave_split(np.asarray(ref_ir, dtype=np.float64), fs, bands) ** 2).sum(axis=1)
-        delta = 10.0 * np.log10(np.maximum(e, 1e-300) / np.maximum(e_ref, 1e-300))
-        out["G_db"] = [clean(g + d) for g, d in zip(ref_g, delta)]
-        if ref_spl is not None:
-            out["SPL_db"] = [clean(x + d) for x, d in zip(ref_spl, delta)]
-    if f_max is not None:
-        ok = [c * 2 ** 0.5 <= f_max for c in (125, 250, 500, 1000, 2000, 4000, 8000)]
-        out = {k: [v if o else None for v, o in zip(vals, ok)] for k, vals in out.items()}
-    return out
-
-
-def band63_levels(omni, fs, g125, spl125):
-    """(G, SPL) of the 63 Hz octave: the 125 Hz values shifted by the energy ratio of the two
-    octaves in the omni IR, over that of a flat impulse through the same filters. The
-    source's level at 63 Hz is taken as its 125 Hz one."""
-    if g125 is None:
-        return None, None
-    # one second of silence in front: the zero-phase octave filters ring before the onset
-    pad = int(fs)
-    x = np.concatenate([np.zeros(pad), np.asarray(omni, dtype=np.float64)])
-    d = np.zeros(len(x))
-    d[pad] = 1.0
-    e63 = float((rm.octave_split(x, fs, [63.0])[0] ** 2).sum())
-    e125 = float((rm.octave_split(x, fs, [125.0])[0] ** 2).sum())
-    r63 = float((rm.octave_split(d, fs, [63.0])[0] ** 2).sum())
-    r125 = float((rm.octave_split(d, fs, [125.0])[0] ** 2).sum())
-    if min(e63, e125, r63, r125) <= 0.0:
-        return None, None
-    shift = 10.0 * np.log10((e63 / r63) / (e125 / r125))
-    return clean(g125 + shift), (None if spl125 is None else clean(spl125 + shift))
-
-
-def decay_reached(res):
-    """Per band: energy level reached at the end of the echogram (dB re its early peak,
-    50 ms averages)."""
-    h = res.hist_total
-    k = np.ones(50) / 50.0
-    k0 = int(res.events[0].time / res.config.bin_dt) if res.events else 0
-    out = []
-    for b in range(h.shape[0]):
-        sm = np.convolve(h[b], k, "same")
-        peak = float(sm[k0:k0 + 100].max()) if len(sm) > k0 else 0.0
-        tail = float(sm[-80:-30].mean()) if len(sm) > 80 else float(sm[-1])
-        out.append(10.0 * np.log10(max(tail, 1e-30) / peak) if peak > 0 else None)
-    return [None if v is None else max(v, -200.0) for v in out]
-
-
-def ir_decay_reached(omni, fs):
-    """decay_reached from the IR itself (true octaves, 50 ms averages): a wave-only result has
-    no echogram of its own."""
-    x = np.asarray(omni, dtype=np.float64)
-    bands = rm.octave_split(x, fs, [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0]) ** 2
-    w = max(1, int(0.05 * fs))
-    k = np.ones(w) / w
-    out = []
-    for e in bands:
-        sm = np.convolve(e, k, "same")
-        peak = float(sm.max())
-        tail = float(sm[-int(0.08 * fs):-int(0.03 * fs)].mean()) if len(sm) > 0.08 * fs else 0.0
-        out.append(max(10.0 * np.log10(max(tail, 1e-30) / peak), -200.0) if peak > 0 else None)
-    return out
-
-
-def extra_metrics(res, ir, src, rcv, settings):
-    """STI (IEC 60268-16, MTF of the full-band IR, speech level at the listener from
-    G, background noise from the settings), J_LF / L_J from the geometrical solver's
-    directional energy (ISO 3382-1), overall SPL in dB Z / A / C."""
-    g = np.asarray(res.metrics["g_bands"], dtype=np.float64)
-    signal = speech.speech_levels_1m(settings.get("speech_effort", "normal")) + g - 20.0
-    noise = speech.noise_levels(settings.get("background_noise", "none"))
-    st = speech.sti(speech.mtf_from_ir(ir, res.fs), signal, noise)
-    jlf, lj = lateral_metrics(res.hist, res.dirs, res.events, res.config.bin_dt,
-                              src.position, rcv.position)
-    spl = np.asarray(res.metrics["spl_bands"], dtype=np.float64)
-    return {"STI": clean(st["sti"]), "MTI": [clean(x) for x in st["mti"]],
-            "STI_signal_db": [clean(x) for x in signal],
-            "JLF": [clean(x) for x in jlf], "LJ_db": [clean(x) for x in lj],
-            "SPL_dbz": clean(db_total(spl)), "SPL_dba": clean(dba_total(spl)),
-            "SPL_dbc": clean(dbc_total(spl))}
+    """Ray receiver sphere per receiver (presets.receiver_radii on the mesh's triangles)."""
+    return presets.receiver_radii(rcvs, mesh[0][mesh[1]], nominal)
 
 
 def run_grids(sim, geometry, mesh, closure, scene, cfg, srcs, out_dir, emit_fn, ck=None):
@@ -347,13 +251,6 @@ def grid_params():
     return PARAMS + SINGLE
 
 
-def clean(v):
-    if v is None:
-        return None
-    v = float(v)
-    return round(v, 6) if np.isfinite(v) else None
-
-
 def measure_pair(scene, cfg, s, r, low, radius, eq, label, settings, tmp, progress=None):
     """Bakes one pair, saves its responses in tmp/irs and measures them. Returns
     (pair entry, peak of the binaural IR, engine used). Runs in the runner, or in a
@@ -368,50 +265,19 @@ def measure_pair(scene, cfg, s, r, low, radius, eq, label, settings, tmp, progre
     ir = np.asarray(res.ir, dtype=np.float32)
     peak = float(np.abs(ir).max())
     np.save(os.path.join(tmp, "irs", "%s__%s.npy" % (s.name, r.name)), ir)
-    # ISO 3382 parameters on the OMNIDIRECTIONAL IR (ambisonic W): the mean of
-    # the two ears is not a pressure (up to 10 % on T30, 2 dB on C80)
-    omni = ir.mean(axis=1)
     if res.ambi is not None:
         # the engine synthesises at least order 2: a lower order is its first channels
         n_ch = simlib.ambi_channels(simlib.ambisonic_order(settings))
         np.save(os.path.join(tmp, "irs", "%s__%s_ambi.npy" % (s.name, r.name)),
                 np.asarray(res.ambi[:, :n_ch], dtype=np.float32))
-        omni = np.asarray(res.ambi[:, 0], dtype=np.float64)
-    parts = {}
-    only_wave = bool(res.metrics.get("wave_only"))
-    if res.omni_parts is not None and not only_wave:
+    if res.omni_parts is not None and not res.metrics.get("wave_only"):
         for part in ("geo", "wave"):
             np.save(os.path.join(tmp, "irs", "%s__%s_omni_%s.npy" % (s.name, r.name, part)),
                     np.asarray(res.omni_parts[part], dtype=np.float32))
-            parts[part] = part_metrics(res.omni_parts[part], res.fs,
-                                       res.omni_parts["fc"] if part == "wave" else None,
-                                       ref_ir=res.ambi[:, 0],
-                                       ref_g=res.metrics.get("g_bands"),
-                                       ref_spl=res.metrics.get("spl_bands"))
-    m = rm.band_metrics(omni, res.fs)
-    met = {k2: [clean(x) for x in m[k2]] for k2 in ("T20", "T30", "EDT", "C50", "C80", "D50")}
-    met["Ts_ms"] = [clean(x) for x in m["Ts"]]
-    met["SPL_db"] = [clean(x) for x in res.metrics.get("spl_bands", [None] * 7)]
-    met["G_db"] = [clean(x) for x in res.metrics.get("g_bands", [None] * 7)]
-    met.update(extra_metrics(res, omni, s, r, settings))
-    met["decay_range_db"] = [clean(x) for x in (
-        ir_decay_reached(omni, res.fs) if only_wave else decay_reached(res))]
-    if only_wave:
-        met = simlib.mask_wave_only(met, res.stats.get("fdtd_fc") or 0.0)
-    if parts:
-        met["by_solver"] = parts
-    fc_pair = res.stats.get("fdtd_fc") or 0.0
-    if res.ambi is not None and fc_pair >= 125.0:
-        # the 63 Hz octave (44-88 Hz) from the wave band alone,
-        # when the whole octave lies below the transition
-        m63 = rm.band_metrics_at(omni, res.fs, [63.0])
-        met["band63"] = {k2: clean(m63[k2][0]) for k2 in ("T20", "T30", "EDT", "C50",
-                                                            "C80", "D50")}
-        met["band63"]["Ts_ms"] = clean(m63["Ts"][0])
-        met["band63"]["G_db"], met["band63"]["SPL_db"] = band63_levels(
-            omni, res.fs, met["G_db"][0], met["SPL_db"][0])
-    short = [lab for lab, x in zip(("125", "250", "500", "1k", "2k", "4k", "8k"),
-                                   met["decay_range_db"]) if x is not None and x > -45.0]
+    # ISO 3382 parameters on the OMNIDIRECTIONAL IR (ambisonic W): the mean of
+    # the two ears is not a pressure (up to 10 % on T30, 2 dB on C80)
+    met = pair_parameters(res, settings, s, r)
+    short = short_decay_bands(met)
     if short:
         print("[Auralis] WARNING: %s -> %s: the IR ends before a 45 dB decay in the %s "
               "band(s): T30 is unreliable there; lengthen the IR (Advanced: IR length "

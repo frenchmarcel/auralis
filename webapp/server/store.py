@@ -24,14 +24,9 @@ def new_id(prefix):
 
 
 def default_settings():
-    return {"mode": "survey", "transition_hz": None, "ir_length_s": None,
-            "ism_order": 2, "n_rays": 200000, "solvers": "both",
-            "temperature_c": 20.0, "humidity_percent": 50.0,
-            "diffraction": True, "conformal": True, "open_scene": False,
-            "speech_effort": "normal", "background_noise": "none", "grid_rays": 50000,
-            "stop_decay_db": None, "rbs_scattering": True, "head": "model",
-            "background_recording": None, "ambisonic_order": 2, "waterhouse": None,
-            "weather": None}
+    """Settings of a new simulation (the engine's presets.default_settings)."""
+    from auralis.engine.presets import default_settings as _defaults
+    return _defaults()
 
 
 class Store:
