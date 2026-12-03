@@ -705,6 +705,26 @@ export interface WeatherSettings {
   wind_toward_deg: number;
 }
 
+/** GET /examples: what the example install did ({} before the first install). */
+export interface ExamplesInfo {
+  version?: number;
+  project_id?: string;
+  examples?: {
+    example?: string;
+    simulation?: string;
+    ok?: boolean;
+    error?: string;
+    /** false: not started automatically (pre-rendered, or too long without a GPU). */
+    queue?: boolean;
+    /** CPU run-time estimate (s), set when the machine has no GPU. */
+    estimate_s?: number | null;
+    /** Why it waits for the user, with its estimate. */
+    note?: string;
+  }[];
+  /** Examples not installed, with the reason (e.g. local data missing). */
+  skipped?: { example: string; reason: string }[];
+}
+
 /** GET /heads: listener heads of the binaural rendering. */
 export interface HeadInfo {
   id: string;
@@ -1321,6 +1341,7 @@ export const api = {
   getAmbisonicDecoder: (fs: number, head = 'model', order = 2) =>
     request<AmbisonicDecoder>('GET', `/ambisonic/decoder?fs=${fs}&head=${enc(head)}&order=${order}`),
   getHeads: () => request<HeadInfo[]>('GET', '/heads'),
+  getExamples: () => request<ExamplesInfo>('GET', '/examples'),
   getEstimate: (id: string) => request<RunEstimate>('GET', `/simulations/${enc(id)}/estimate`),
 
   checkMotion: (simId: string, body: MotionCheckBody) => request<MotionCheck>('POST', `/simulations/${enc(simId)}/motion/check`, body),

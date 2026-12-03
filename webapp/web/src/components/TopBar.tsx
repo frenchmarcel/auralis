@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 import { useApp } from '../AppContext';
 import { href } from '../lib/router';
 import { locateSimulation } from '../lib/tree';
+import { startTour } from './Tour';
+import { Menu } from './ui';
+
+const DOCS_URL = 'https://auralis.readthedocs.io';
 
 export type View = 'editor' | 'results' | 'auralizer';
 
@@ -43,6 +47,16 @@ export function TopBar({ simId, view, right }: { simId?: string; view?: View; ri
       <div className="topbar-right">
         {right}
         <EngineStatus />
+        <span className="help-menu" data-tour="help-button">
+          <Menu
+            label="?"
+            title="Help: guided tour and documentation"
+            items={[
+              { label: 'Guided tour', onClick: startTour },
+              { label: 'Documentation (opens a new tab)', onClick: () => window.open(DOCS_URL, '_blank', 'noopener') },
+            ]}
+          />
+        </span>
       </div>
     </header>
   );

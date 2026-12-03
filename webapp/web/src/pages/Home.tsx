@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { api, errorMessage, type GeometrySummary, type Project, type RecentSimulation, type SimulationSummary, type Space } from '../api';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { api, errorMessage, type ExamplesInfo, type GeometrySummary, type Project, type RecentSimulation, type SimulationSummary, type Space } from '../api';
 import { useApp } from '../AppContext';
 import { TopBar } from '../components/TopBar';
 import { EmptyState, ErrorBox, Menu, Spinner, StatusBadge } from '../components/ui';
@@ -10,6 +10,12 @@ import { href, navigate } from '../lib/router';
 import { nextName } from '../lib/tree';
 import { ImportWizard, type ImportPreset } from './ImportWizard';
 
+type ExampleEntry = NonNullable<ExamplesInfo['examples']>[number];
+/** Example simulations that wait for the user (no GPU), by simulation id. */
+const PendingExamples = createContext<Map<string, ExampleEntry>>(new Map());
+/** How long the home page waits for the first install of the examples. */
+const EXAMPLES_WAIT_MS = 120000;
+
 export function Home() {
   const app = useApp();
   const { tree, treeError, refreshTree } = app;
@@ -17,6 +23,7 @@ export function Home() {
   const [importPreset, setImportPreset] = useState<ImportPreset | null>(null);
   const [recent, setRecent] = useState<RecentSimulation[] | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
+  const [examples, setExamples] = useState<ExamplesInfo | null>(null);
 
   const loadRecent = async () => {
     try {
@@ -27,14 +34,47 @@ export function Home() {
     }
   };
 
+  const loadExamples = async () => {
+    try {
+      const info = await api.getExamples();
+      setExamples(info);
+      return info;
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
     void refreshTree();
     void loadRecent();
+    // first launch: the server builds the examples in the background, so poll until they exist
+    let live = true;
+    const t0 = Date.now();
+    const poll = async () => {
+      const info = await loadExamples();
+      if (!live) return;
+      if (info && !info.version && Date.now() - t0 < EXAMPLES_WAIT_MS) {
+        window.setTimeout(() => void poll(), 2000);
+      } else if (info?.version) {
+        await refreshTree();
+      }
+    };
+    void poll();
+    return () => {
+      live = false;
+    };
   }, [refreshTree]);
 
   const reload = async () => {
-    await Promise.all([refreshTree(), loadRecent()]);
+    await Promise.all([refreshTree(), loadRecent(), loadExamples()]);
   };
+
+  const pending = useMemo(() => {
+    const m = new Map<string, ExampleEntry>();
+    for (const e of examples?.examples ?? []) if (e.simulation && e.note) m.set(e.simulation, e);
+    return m;
+  }, [examples]);
+  const preparing = !!examples && !examples.version;
 
   const filtered = useMemo(() => filterTree(tree ?? [], query), [tree, query]);
 
@@ -84,7 +124,12 @@ export function Home() {
               <Spinner /> Loading projects…
             </div>
           )}
-          {tree && tree.length === 0 && (
+          {tree && tree.length === 0 && preparing && (
+            <div className="loading-row">
+              <Spinner /> Preparing the example project…
+            </div>
+          )}
+          {tree && tree.length === 0 && !preparing && (
             <EmptyState title="No projects yet">
               Import an <code>.obj</code> model to create your first project, space and geometry.
               <div className="empty-actions">
@@ -98,9 +143,18 @@ export function Home() {
             </EmptyState>
           )}
           {tree && tree.length > 0 && filtered.length === 0 && <EmptyState title={`Nothing matches “${query}”`} />}
-          {filtered.map((p) => (
-            <ProjectCard key={p.id} project={p} act={act} onImport={(preset) => setImportPreset(preset)} forceOpen={!!query} />
-          ))}
+          <PendingExamples.Provider value={pending}>
+            {filtered.map((p) => (
+              <ProjectCard
+                key={p.id}
+                project={p}
+                act={act}
+                onImport={(preset) => setImportPreset(preset)}
+                forceOpen={!!query}
+                skipped={p.id === examples?.project_id ? (examples?.skipped ?? []) : []}
+              />
+            ))}
+          </PendingExamples.Provider>
         </main>
         <aside className="home-side">
           <h2>Recent simulations</h2>
@@ -175,18 +229,21 @@ function ProjectCard({
   act,
   onImport,
   forceOpen,
+  skipped,
 }: {
   project: Project;
   act: Act;
   onImport: (p: ImportPreset) => void;
   forceOpen: boolean;
+  /** Examples not installed in this project, with the reason. */
+  skipped: { example: string; reason: string }[];
 }) {
   const app = useApp();
   const [open, setOpen] = useState(true);
   const spaces = project.spaces ?? [];
   const isOpen = open || forceOpen;
   return (
-    <section className="project-card">
+    <section className="project-card" data-tour={`project-${project.id}`}>
       <header className="project-head">
         <button className="caret" aria-expanded={isOpen} onClick={() => setOpen((o) => !o)}>
           {isOpen ? '▾' : '▸'}
@@ -243,6 +300,15 @@ function ProjectCard({
           ]}
         />
       </header>
+      {isOpen && skipped.length > 0 && (
+        <div className="examples-notes">
+          {skipped.map((x) => (
+            <div key={x.example} className="muted small">
+              Not installed: {x.example}: {x.reason}.
+            </div>
+          ))}
+        </div>
+      )}
       {isOpen && (
         <div className="project-body">
           {spaces.length === 0 && <div className="muted small pad">No spaces yet. Create one, or import a model here.</div>}
@@ -412,13 +478,25 @@ function GeometryRow({ geometry, act }: { geometry: GeometrySummary; act: Act })
 function SimRow({ sim, act }: { sim: SimulationSummary; act: Act }) {
   const app = useApp();
   const hasResults = !!sim.last_run;
+  const waiting = useContext(PendingExamples).get(sim.id);
+  const showRun = !!waiting && !hasResults && sim.status === 'draft';
   return (
-    <li className="sim-row">
+    <li className="sim-row" data-tour={`sim-row-${sim.id}`}>
       <a className="sim-name" href={href.editor(sim.id)}>
         {sim.name}
       </a>
       <StatusBadge status={sim.status} stale={sim.results_stale} />
       <span className="muted small">{sim.last_run ? `run ${fmtDate(sim.last_run)}` : `created ${fmtDate(sim.created)}`}</span>
+      {showRun && (
+        <>
+          <span className="chip chip-warn sim-estimate" title={waiting.note}>
+            {waiting.estimate_s != null ? `about ${fmtDuration(waiting.estimate_s)} on the CPU` : 'not run yet'}
+          </span>
+          <button className="btn btn-xs btn-primary" title={`${waiting.note ?? ''} The estimate is rough.`} onClick={() => void act(() => api.runSimulation(sim.id), `“${sim.name}” queued`)}>
+            Run
+          </button>
+        </>
+      )}
       <div className="grow" />
       <a className="icon-link" href={href.editor(sim.id)}>
         Edit

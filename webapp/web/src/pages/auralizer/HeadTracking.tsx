@@ -57,6 +57,8 @@ export function useHeadTracked(head: HeadStore, active: boolean) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
+  /** Set when the simulation's head is not installed here and the model head decodes instead. */
+  const [headNote, setHeadNote] = useState<string | null>(null);
   const [render, setRender] = useState<TrackedRender | null>(null);
   const mix = useMixTask();
   const runMix = mix.run;
@@ -174,8 +176,14 @@ export function useHeadTracked(head: HeadStore, active: boolean) {
         // the order comes with the file: (order + 1)^2 channels, in groups the browser can hold
         const info = parseWavHeader(data);
         const order = orderOf(info.channels);
-        const headId = (await api.getSimulation(simId)).settings?.head ?? 'model';
+        let headId = (await api.getSimulation(simId)).settings?.head ?? 'model';
+        const headInfo = headId === 'model' ? null : (await api.getHeads()).find((h) => h.id === headId);
         if (my !== token.current) return;
+        if (headInfo && !headInfo.available) {
+          // the mix does not depend on the head: decode it with the model rather than fail
+          setHeadNote(`${headInfo.name} is not installed on this machine: decoded with the spherical model head.`);
+          headId = 'model';
+        } else setHeadNote(null);
         const got = await loadPlayer(data, order, headId, my);
         if (!got) return;
         loaded.current = { data, headId };
@@ -229,7 +237,7 @@ export function useHeadTracked(head: HeadStore, active: boolean) {
   }, []);
   const stop = useCallback(() => playerRef.current?.stop(), []);
 
-  return { phase, error, cancelled, render, playing, play, stop, renderMix, playAtOrder, mix, gainDb, setGainDb, loop, setLoop, player: playerRef };
+  return { phase, error, cancelled, headNote, render, playing, play, stop, renderMix, playAtOrder, mix, gainDb, setGainDb, loop, setLoop, player: playerRef };
 }
 
 export type HeadTracked = ReturnType<typeof useHeadTracked>;
@@ -303,6 +311,7 @@ export function HeadTrackingPanel({
       {whyNot && !busy && <div className="small muted">{whyNot}</div>}
       {ht.phase === 'rendering' && <MixTaskProgress mix={ht.mix} what={`${nTracks} track${nTracks === 1 ? '' : 's'}, ${channelsOf(resultsOrder)} channels`} />}
       {ht.error && <div className="small text-err">{ht.error}</div>}
+      {ht.headNote && <div className="small text-warn">{ht.headNote}</div>}
       {ht.cancelled && !busy && <div className="small text-warn">Mix cancelled.</div>}
       {r && (
         <div className="small muted">

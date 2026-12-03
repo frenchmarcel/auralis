@@ -32,6 +32,7 @@ class JobManager:
         self.last_end = 0.0
         self.gpu = None
         self.native = None
+        self.probed = threading.Event()
         pending = self._recover(resume)
         threading.Thread(target=self._probe, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -92,6 +93,12 @@ class JobManager:
             self.native, self.gpu = json.loads(out.stdout.strip().splitlines()[-1])
         except Exception:
             self.native, self.gpu = None, None
+        finally:
+            self.probed.set()
+
+    def wait_probe(self, timeout=90.0):
+        """Wait for the first engine probe (GPU and native library); False on timeout."""
+        return self.probed.wait(timeout)
 
     def health(self):
         return {"native": self.native, "gpu": self.gpu, "version": "0.1"}
@@ -180,7 +187,8 @@ class JobManager:
             job = self.jobs.get(jid)
             if job is None or job["status"] != "queued":
                 continue
-            wait = COOLDOWN_S - (time.time() - self.last_end)
+            # the pause only helps a GPU that refuses new CUDA contexts: none without a GPU
+            wait = COOLDOWN_S - (time.time() - self.last_end) if self.gpu is not False else 0.0
             if wait > 0:
                 job["stage"] = "cooling down the GPU (%.0f s)" % wait
                 time.sleep(wait)

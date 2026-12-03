@@ -33,6 +33,30 @@ def test_unknown_or_missing_heads_are_refused(monkeypatch):
     assert {"id": "ghost", "name": "Ghost", "credit": None, "available": False} in heads.listing()
 
 
+def test_a_missing_head_blocks_the_run_before_it_starts(monkeypatch):
+    """A simulation that names a head not installed here (a store from another machine) is
+    blocked by the validation with the way out, instead of failing in the run."""
+    import tempfile
+    from webapp.server import examples
+    from webapp.server.library import Library
+    from webapp.server.store import Store
+    monkeypatch.setitem(heads.HEADS, "ghost", {"name": "Ghost", "path": "/nonexistent.npz",
+                                               "credit": None})
+    store = Store(tempfile.mkdtemp())
+    lib = Library(os.path.join(store.root, "materials_custom.json"))
+    sid = store.create_space(store.create_project("t")["id"], "M")["id"]
+    m = store.get_simulation(examples._meeting_room(store, lib, sid)["simulation"])
+    g = store.get_geometry(m["geometry_id"])
+
+    def check():
+        return simlib.validate(m, g, store.load_mesh(g["id"]), lib, store.load_closure(g["id"]))
+    assert check()["ok_to_run"]
+    m["settings"]["head"] = "ghost"
+    v = check()
+    assert not v["ok_to_run"] and any("Ghost head is not installed" in b and "spherical" in b
+                                      for b in v["blocking"])
+
+
 @pytest.mark.skipif(not os.path.exists(FABIAN), reason="FABIAN head not installed (data_hrtf)")
 def test_fabian_head_reaches_the_engine_and_the_decoder():
     eng, _ = simlib.engine_settings(dict(default_settings(), head="fabian"))

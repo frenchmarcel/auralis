@@ -758,7 +758,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
               </aside>
             )}
           </div>
-          <div className="mixer">
+          <div className="mixer" data-tour="auralizer-mixer">
             <div className="mixer-transport">
               <Segmented<ListenMode>
                 value={listenMode}

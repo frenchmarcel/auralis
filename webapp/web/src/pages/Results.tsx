@@ -493,7 +493,7 @@ function ResultsBody({
             </div>
           ) : (
             <div className="results">
-              <div className="results-main">
+              <div className="results-main" data-tour="results-main">
                 {cardsBar}
                 {results?.stale && (
                   <div className="notice notice-warn">

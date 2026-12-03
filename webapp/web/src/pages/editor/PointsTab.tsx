@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Directivity, Path, PathValidity, PointGroup, PointValidity, Receiver, Source, Vec3 } from '../../api';
 import { useApp } from '../../AppContext';
-import { anyModalOpen, isTypingTarget, Menu, Modal, NumField } from '../../components/ui';
+import { anyModalOpen, isTypingTarget, Menu, Modal, NumField, Segmented } from '../../components/ui';
 import { SERIES } from '../../lib/colors';
 import { azElTowards, distance, roundVec, type Bounds } from '../../lib/geom';
 import { translatePath, withPath } from '../../lib/trajectory';
 import { EQ_TITLE, EqCurve, eqActive, eqSummary, SourceEqEditor, withEq } from './SourceEq';
+import { parsePointsTable, UNIT_SCALE, type TablePoint, type TableUnit } from '../../lib/pointsTable';
 import { TrajectorySection } from './TrajectorySection';
 
 export type PointKind = 'source' | 'receiver';
@@ -58,36 +59,6 @@ function freePosition(start: Vec3, occupied: Vec3[]): Vec3 {
     p = [p[0] + 0.5, p[1], p[2]];
   }
   return start;
-}
-
-/** Lines "x, y, z[, name]" (or "name, x, y, z"); comma, semicolon, tab or space separated. */
-export function parsePointsText(text: string): { points: { name?: string; position: Vec3 }[]; errors: string[] } {
-  const points: { name?: string; position: Vec3 }[] = [];
-  const errors: string[] = [];
-  text.split(/\r?\n/).forEach((raw, i) => {
-    const line = raw.replace(/#.*/, '').trim();
-    if (!line) return;
-    const tokens = /[;\t]/.test(line) ? line.split(/[;\t]+/) : line.includes(',') ? line.split(',') : line.split(/\s+/);
-    const t = tokens.map((x) => x.trim()).filter(Boolean);
-    const num = (x: string) => (/^[-+]?(\d+([.]\d*)?|[.]\d+)(e[-+]?\d+)?$/i.test(x) ? Number(x) : NaN);
-    const nums = t.map(num);
-    let name: string | undefined;
-    let xyz: number[];
-    if (t.length >= 4 && !Number.isFinite(nums[0])) {
-      name = t[0];
-      xyz = nums.slice(1, 4);
-    } else {
-      xyz = nums.slice(0, 3);
-      if (t.length >= 4) name = t.slice(3).join(', ');
-    }
-    if (xyz.length < 3 || xyz.some((v) => !Number.isFinite(v))) {
-      if (i === 0 && /[a-z]/i.test(line)) return; // header
-      errors.push(`Line ${i + 1}: “${line}” is not “x, y, z[, name]”.`);
-      return;
-    }
-    points.push({ name, position: [xyz[0], xyz[1], xyz[2]] });
-  });
-  return { points, errors };
 }
 
 function centroid(ps: Vec3[]): Vec3 {
@@ -757,8 +728,8 @@ export function PointsTab({
         <button className="btn btn-xs" disabled={locked || (full && !surfaceActive)} onClick={() => setSurfaceOpen((o) => !o)} title="Click surfaces in the 3D view: one point along each surface normal">
           From surface…
         </button>
-        <button className="btn btn-xs" disabled={locked} onClick={() => setImportOpen(true)} title="Lines “x, y, z[, name]”">
-          Import text…
+        <button className="btn btn-xs" disabled={locked} onClick={() => setImportOpen(true)} title="Positions from a table: paste it, or load a .txt, .csv or .tsv file">
+          Import…
         </button>
         {onAddEnsemble && (
           <button className="btn btn-xs" disabled={locked} onClick={onAddEnsemble} title="One source per player of a recorded ensemble, laid out on a stage">
@@ -875,10 +846,29 @@ export function PointsTab({
             const base = replace ? [] : items;
             let n = nextIndex(kind, base);
             const fit = MAX_POINTS - base.length;
-            const group = groupName ? { ...newGroup(), name: groupName } : null;
+            // one group per name: the file's "group" column, else the dialog's group name;
+            // a group that already exists under that name is reused
+            const byName = new Map<string, PointGroup>();
+            for (const g of allGroups.values()) if (!byName.has(g.name)) byName.set(g.name, g);
+            const taken = new Set(allGroups.keys());
+            const usedColors = new Set([...allGroups.values()].map((g) => g.color));
+            const groupOf = (name: string): PointGroup => {
+              let g = byName.get(name);
+              if (!g) {
+                let k = 1;
+                while (taken.has(`G${k}`)) k++;
+                const color = GROUP_COLORS.find((c) => !usedColors.has(c)) ?? GROUP_COLORS[(k - 1) % GROUP_COLORS.length];
+                g = { id: `G${k}`, name, color };
+                taken.add(g.id);
+                usedColors.add(color);
+                byName.set(name, g);
+              }
+              return g;
+            };
             const created = pts.slice(0, fit).map((p) => {
               const it = makeItem(kind, n++, p.position, p.name);
-              return group ? ({ ...it, group } as Item) : it;
+              const gname = p.group ?? groupName;
+              return gname ? ({ ...it, group: groupOf(gname) } as Item) : it;
             });
             if (created.length < pts.length) app.toast('warning', limitMessage(kind, pts.length, fit));
             onChange([...base, ...created]);
@@ -1054,27 +1044,115 @@ function GroupDialog({ initial, count, noun, isNew, onSave, onClose }: { initial
   );
 }
 
-function ImportPointsDialog({ kind, onClose, onImport, room }: { kind: PointKind; onClose: () => void; onImport: (pts: { name?: string; position: Vec3 }[], replace: boolean, groupName: string | null) => void; room: number }) {
+/** Largest table file read in the browser (a table of 999 points is far smaller). */
+const MAX_TABLE_BYTES = 2_000_000;
+const TABLE_EXTENSIONS = ['.txt', '.csv', '.tsv'];
+
+function ImportPointsDialog({ kind, onClose, onImport, room }: { kind: PointKind; onClose: () => void; onImport: (pts: TablePoint[], replace: boolean, groupName: string | null) => void; room: number }) {
   const [text, setText] = useState('');
   const [replace, setReplace] = useState(false);
   const [asGroup, setAsGroup] = useState(false);
   const [groupName, setGroupName] = useState('Imported');
-  const parsed = parsePointsText(text);
+  const [unit, setUnit] = useState<TableUnit>('m');
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const parsed = parsePointsTable(text, UNIT_SCALE[unit]);
   const limit = replace ? MAX_POINTS : room;
+  const fileGroups = [...new Set(parsed.points.map((p) => p.group).filter((g): g is string => !!g))];
+  const readFile = async (f: File | undefined) => {
+    if (!f) return;
+    const lower = f.name.toLowerCase();
+    setFileError(null);
+    if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.ods')) {
+      setFileError(`${f.name}: spreadsheets are not read here. Save the sheet as CSV first.`);
+      return;
+    }
+    if (!TABLE_EXTENSIONS.some((e) => lower.endsWith(e))) {
+      setFileError(`${f.name}: use a .txt, .csv or .tsv file.`);
+      return;
+    }
+    if (f.size > MAX_TABLE_BYTES) {
+      setFileError(`${f.name} is too large (${(f.size / 1e6).toFixed(1)} MB, at most 2 MB).`);
+      return;
+    }
+    setText(await f.text());
+    setFileName(f.name);
+  };
   return (
-    <Modal title={`Import ${kind}s from text`} onClose={onClose} width={520}>
+    <Modal title={`Import ${kind}s from a table`} onClose={onClose} width={560}>
       <div className="modal-body">
-        <p className="muted small">One point per line: “x, y, z” in metres, optionally followed by a name (“2.0, 3.5, 1.5, Stage left”) or preceded by one. Comma, semicolon, tab or space separated; # starts a comment.</p>
-        <textarea rows={10} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoFocus placeholder={'2.0, 3.0, 1.5, Row A seat 1\n4.0, 3.0, 1.5, Row A seat 2'} />
+        <p className="muted small">
+          One point per line: “x, y, z”, optionally followed by a name (“2.0, 3.5, 1.5, Stage left”) or preceded by one. A header line such as “x,y,z,name,group” is recognised:
+          its columns are then read by name, and a group column puts the points in groups. Comma, semicolon, tab or space separated. # starts a comment.
+        </p>
+        <div className="points-file-row">
+          <button className="btn btn-sm" onClick={() => fileRef.current?.click()} title="A .txt, .csv or .tsv file">
+            Load file…
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values"
+            hidden
+            onChange={(e) => {
+              void readFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <span className="muted small">{fileName ? `Loaded ${fileName}` : 'or drop a file on the text box'}</span>
+          <div className="grow" />
+          <span className="small muted">Unit</span>
+          <Segmented<TableUnit>
+            value={unit}
+            onChange={setUnit}
+            options={[
+              { value: 'm', label: 'm' },
+              { value: 'cm', label: 'cm' },
+              { value: 'mm', label: 'mm' },
+            ]}
+          />
+        </div>
+        <div
+          className={`points-drop ${over ? 'over' : ''}`}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            setOver(false);
+            void readFile(e.dataTransfer.files[0]);
+          }}
+        >
+          <textarea
+            rows={10}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            spellCheck={false}
+            autoFocus
+            aria-label={`${kind} positions`}
+            placeholder={'x, y, z, name, group\n2.0, 3.0, 1.5, Row A seat 1, Row A\n4.0, 3.0, 1.5, Row A seat 2, Row A'}
+          />
+        </div>
+        {fileError && <div className="small text-err">{fileError}</div>}
         <label className="check">
           <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Replace the existing {kind}s
         </label>
-        <label className="check">
+        <label className="check" title={fileGroups.length ? 'For the lines without a group in the file' : undefined}>
           <input type="checkbox" checked={asGroup} onChange={(e) => setAsGroup(e.target.checked)} /> Put them in a new group
+          {fileGroups.length ? ' (lines without a group)' : ''}
           {asGroup && <input className="group-name-inline" value={groupName} onChange={(e) => setGroupName(e.target.value)} aria-label="Group name" />}
         </label>
         <div className="small">
           {parsed.points.length} point{parsed.points.length === 1 ? '' : 's'} recognised
+          {parsed.columns && <span className="muted"> · columns {parsed.columns.join(', ')}</span>}
+          {fileGroups.length > 0 && <span className="muted"> · groups {fileGroups.join(', ')}</span>}
+          {unit !== 'm' && <span className="muted"> · converted from {unit} to m</span>}
           {parsed.points.length > limit && <span className="text-warn"> · {limitMessage(kind, parsed.points.length, limit)}</span>}
         </div>
         {parsed.errors.slice(0, 6).map((e, i) => (
@@ -1082,6 +1160,7 @@ function ImportPointsDialog({ kind, onClose, onImport, room }: { kind: PointKind
             {e}
           </div>
         ))}
+        {parsed.errors.length > 6 && <div className="small text-err">… and {parsed.errors.length - 6} more lines.</div>}
       </div>
       <div className="modal-footer">
         <button className="btn" onClick={onClose}>

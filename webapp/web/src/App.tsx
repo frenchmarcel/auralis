@@ -1,5 +1,6 @@
 import { AppProvider } from './AppContext';
 import { TopBar } from './components/TopBar';
+import { Tour } from './components/Tour';
 import { EmptyState } from './components/ui';
 import { href, useRoute } from './lib/router';
 import { Home } from './pages/Home';
@@ -11,6 +12,7 @@ export function App() {
   return (
     <AppProvider>
       <Routes />
+      <Tour />
     </AppProvider>
   );
 }

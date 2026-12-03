@@ -382,6 +382,20 @@ function HeadSettings({ settings, onChange }: { settings: SimulationSettings; on
           : 'Measured head and torso: sound outside the head, front/back cues. Head tracking uses it at once; the fixed-head IRs need a new run.'}
         {info?.credit ? ` ${info.credit}.` : ''}
       </div>
+      {info && !info.available && (
+        <div className="small text-warn">
+          {info.name} is not installed on this machine, so this simulation cannot run.{' '}
+          <button className="link" onClick={() => onChange({ head: 'model' })}>
+            Use the spherical model
+          </button>{' '}
+          or install it (see data_hrtf/README.md).
+        </div>
+      )}
+      {current === 'model' && heads.some((h) => h.id !== 'model' && !h.available) && (
+        <div className="muted small">
+          The measured FABIAN head is not installed, so the spherical model is used. To add it, see data_hrtf/README.md in the repository.
+        </div>
+      )}
     </>
   );
 }

@@ -149,24 +149,15 @@ async def import_geometry(sid: str, file: UploadFile = File(...), name: str = Fo
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as fh:
         fh.write(data)
         tmp = fh.name
-    skp_notes, path = [], tmp
     try:
         if ext == ".skp":            # SketchUp: metres and Z up, whatever the form says
-            from . import skpfile
-            path = tmp[:-4] + ".obj"
-            report = skpfile.to_obj(tmp, path)
             unit, up_axis = "m", "z"
-            skp_notes = ["SketchUp model converted by OpenSKP (metres, Z up, one layer per "
-                         "material)"] + [ln.split(" -> ")[0].strip() for ln in report
-                                         if ln.startswith(("bounding", "WARNING"))]
         v, f, fl, names, notes = meshcheck.import_model(
-            path, unit=unit, up_axis=up_axis, ifc_space=ifc_space or None,
+            tmp, unit=unit, up_axis=up_axis, ifc_space=ifc_space or None,
             ifc_exclude=None if ifc_exclude is None else [c for c in ifc_exclude.split(",") if c])
-        notes = skp_notes + list(notes)
+        notes = list(notes)
     finally:
         os.remove(tmp)
-        if path != tmp and os.path.exists(path):
-            os.remove(path)
     closure = {}
     summary, closed = meshcheck.analyse(v, f, fl, names, closure_out=closure)
     for layer in summary["layers"]:
@@ -1216,6 +1207,17 @@ def install_examples(body: dict):
     """(Re)build the Examples project; `force` makes a new copy, `run` queues the runs."""
     return examples.install(store, library, jobs, run=bool(body.get("run", True)),
                             force=bool(body.get("force", False)))
+
+
+@app.get("/api/examples")
+def examples_info():
+    """What the last install did: examples built (with a CPU estimate and a note when they
+    wait for the user), and those skipped with the reason. {} before the first install."""
+    p = os.path.join(store.root, examples.MARK)
+    if not os.path.exists(p):
+        return {}
+    with open(p) as fh:
+        return json.load(fh)
 
 
 @app.get("/api/ensembles")

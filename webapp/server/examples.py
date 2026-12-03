@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Example project built on first launch: concerts in Odeon hall models (local data), the BRAS
-rooms CR1-CR4 of TU Berlin, and a Paris street with real recordings.
-Everything is derived from the source files, nothing is tuned."""
+"""Example project built on first launch: a small furnished meeting room, concerts in Odeon hall
+models (local data), the BRAS rooms CR1-CR4 of TU Berlin, and a Paris street with real recordings.
+Everything is derived from the source files or the material library, nothing is tuned."""
 from __future__ import annotations
 
 import json
@@ -15,6 +15,7 @@ import numpy as np
 from . import directivities as dirlib
 from . import heads as headlib
 from . import meshcheck, parfile
+from . import objects as objlib
 from . import sim as simlib
 from . import sounds as soundlib
 from . import trajectory as trajlib
@@ -23,9 +24,16 @@ from .store import new_id, now
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOMS = os.path.join(REPO, "data_odeon", "rooms")
 MARK = "examples.json"
-VERSION = 7               # 1: halls + CR2. 6: the Paris street with real recordings. 7: the
-                          # BRAS rooms CR1, CR3 and CR4. The examples of versions 2-5 are no
-                          # longer built: a store that has them keeps them.
+VERSION = 8               # 1: halls + CR2. 6: the Paris street with real recordings. 7: the
+                          # BRAS rooms CR1, CR3 and CR4. 8: a small meeting room that runs in about
+                          # a minute on a CPU. The examples of versions 2-5 are no longer built: a
+                          # store that has them keeps them.
+# Without a GPU, a newcomer must see results quickly: only the examples estimated under
+# CPU_AUTO_RUN_S each, and CPU_AUTO_BUDGET_S in all (shortest first), start on their own.
+# The others wait with their estimate and a Run button.
+CPU_AUTO_RUN_S = 60.0
+CPU_AUTO_BUDGET_S = 120.0
+ODEON_DIR = os.path.join(REPO, "data_odeon")
 BRAS_DIR = os.path.join(REPO, "BRAS")
 # key, geometry name, bench manifest (BRAS/: geometry converted from BRAS, materials fitted by
 # BRAS, measurement positions and air of the session), CC BY-SA 4.0
@@ -283,6 +291,178 @@ def _bras_room(store, library, sid, key, name, manifest_path):
             "example": name}
 
 
+MEETING_NAME = "Meeting room"
+MEETING_SIZE = (6.0, 4.5, 2.8)       # m, a meeting room for eight, z up
+MEETING_OPENINGS = [                 # layer, wall (normal axis, side), span along it, z span
+    ("Door", (0, 0), (0.4, 1.3), (0.0, 2.1)),
+    ("Window", (1, 0), (1.0, 5.0), (0.9, 2.3)),
+]
+MEETING_MATERIALS = {                # library materials of a typical office meeting room
+    "Walls": "pyroomacoustics:plasterboard",
+    "Ceiling": "pyroomacoustics:ceiling_fissured_tile",
+    "Floor": "pyroomacoustics:carpet_thin",
+    "Window": "pyroomacoustics:double_glazing_10mm",
+    "Door": "pyroomacoustics:wooden_door",
+}
+MEETING_TABLE = (3.2, 2.25)          # centre of the table (x, y)
+MEETING_TABLE_SCALE = (1.25, 1.1, 1.0)
+MEETING_EAR_Z = 1.2                  # seated ear and mouth height
+MEETING_SPEECH = "SI Harvard Word Lists Male"
+
+
+def _box_room(size, openings, names):
+    """Closed box with each opening as its own layer. Every face is cut on the same
+    coordinate breaks, so neighbouring faces share their edges (a watertight mesh)."""
+    br = [{0.0, size[0]}, {0.0, size[1]}, {0.0, size[2]}]
+    for _name, (ax, _side), (a0, a1), (z0, z1) in openings:
+        br[1 - ax] |= {a0, a1}
+        br[2] |= {z0, z1}
+    br = [sorted(b) for b in br]
+    verts, index, faces, fl = [], {}, [], []
+
+    def vid(p):
+        k = tuple(round(float(c), 6) for c in p)
+        if k not in index:
+            index[k] = len(verts)
+            verts.append(k)
+        return index[k]
+
+    for axis in range(3):
+        ua, va = [a for a in range(3) if a != axis]
+        winding = 1 if axis != 1 else -1                 # sign of e_ua x e_va along the axis
+        for side in (0, 1):
+            for u0, u1 in zip(br[ua][:-1], br[ua][1:]):
+                for v0, v1 in zip(br[va][:-1], br[va][1:]):
+                    um, vm = (u0 + u1) / 2, (v0 + v1) / 2
+                    if axis == 2:
+                        name = "Ceiling" if side else "Floor"
+                    else:
+                        name = next((n for n, wall, span, zs in openings
+                                     if wall == (axis, side) and span[0] < um < span[1]
+                                     and zs[0] < vm < zs[1]), "Walls")
+                    quad = []
+                    for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1)):
+                        p = [0.0, 0.0, 0.0]
+                        p[axis], p[ua], p[va] = side * size[axis], u, v
+                        quad.append(vid(p))
+                    if winding != (1 if side == 0 else -1):    # normals into the room
+                        quad = quad[::-1]
+                    faces += [quad[:3], [quad[0], quad[2], quad[3]]]
+                    fl += [names.index(name)] * 2
+    return (np.array(verts, dtype=np.float64), np.array(faces, dtype=np.int64),
+            np.array(fl, dtype=np.int32), list(names))
+
+
+def _meeting_objects(dims):
+    """Table, eight chairs, a bookshelf and a screen on a cabinet, from the catalog dims
+    (the visual models' own size when they are downloaded)."""
+    L, W, _H = MEETING_SIZE
+    tx, ty = MEETING_TABLE
+    k = MEETING_TABLE_SCALE
+    half_w, half_d = 0.5 * dims["dining_table"][0] * k[0], 0.5 * dims["dining_table"][1] * k[1]
+    _, cd, _ = dims["dining_chair_02"]
+    _, sd, _ = dims["Shelf_01"]
+    _, bd, bh = dims["modern_wooden_cabinet"]
+    items = [("dining_table", "Meeting table", (tx, ty, 0.0), 0.0, list(k))]
+    n = 0
+    for x in (tx - 0.75, tx, tx + 0.75):
+        for side, rot in ((-1, 180.0), (1, 0.0)):         # a chair faces -y in its own frame
+            n += 1
+            items.append(("dining_chair_02", "Chair %d" % n,
+                          (x, ty + side * (half_d + cd / 2 - 0.08), 0.0), rot, None))
+    for side, rot, name in ((-1, 90.0, "Chair at the head"), (1, -90.0, "Chair at the foot")):
+        items.append(("dining_chair_02", name, (tx + side * (half_w + cd / 2 - 0.05), ty, 0.0),
+                      rot, None))
+    items += [
+        ("Shelf_01", "Bookshelf", (1.2, W - sd / 2 - 0.03, 0.0), 0.0, None),
+        ("modern_wooden_cabinet", "Screen cabinet", (L - bd / 2 - 0.04, ty, 0.0), -90.0, None),
+        ("Television_01", "Screen", (L - bd / 2 - 0.04, ty, bh), -90.0, None),
+        ("potted_plant_01", "Plant", (L - 0.4, W - 0.4, 0.0), 0.0, None),
+    ]
+    return [{"id": "O%d" % (i + 1), "catalog_id": cid, "name": name,
+             "position": [round(c, 4) for c in pos], "rotation_deg": rot,
+             "scale": scale or [1.0, 1.0, 1.0]}
+            for i, (cid, name, pos, rot, scale) in enumerate(items)]
+
+
+def _obj_text(v, f, fl, names, title):
+    lines = ["# Auralis example: %s (generated, z up, metres)" % title]
+    lines += ["v %.4f %.4f %.4f" % tuple(p) for p in v]
+    for k, name in enumerate(names):
+        lines += ["g " + name, "usemtl " + name]
+        lines += ["f %d %d %d" % tuple(t + 1) for t in f[fl == k]]
+    return ("\n".join(lines) + "\n").encode()
+
+
+def _meeting_room(store, library, sid):
+    """A small furnished meeting room from simple geometry and library materials: one talker
+    at the head of the table, two listeners at the table. Light enough to run in about a
+    minute without a GPU, so a newcomer sees results, parameters and the auralizer at once."""
+    missing = [mid for mid in MEETING_MATERIALS.values() if library.get(mid) is None]
+    if missing:
+        raise ValueError("library materials missing: %s" % ", ".join(missing))
+    names = ["Walls", "Ceiling", "Floor", "Window", "Door"]
+    v, f, fl, names = _box_room(MEETING_SIZE, MEETING_OPENINGS, names)
+    closure = {}
+    summary, closed = meshcheck.analyse(v, f, fl, names, closure_out=closure)
+    for layer in summary["layers"]:
+        layer["kind"] = "room"
+    meta = dict(summary, name="Meeting room (6 x 4.5 m)", unit_in="m", up_axis_in="z",
+                objects=[], import_notes=["generated room with catalog furniture (example)"])
+    g = store.create_geometry(sid, meta, v, f, fl, names, closed,
+                              _obj_text(v, f, fl, names, "meeting room"), "meeting_room.obj",
+                              closure=closure or None)
+    catalog = objlib.load_catalog()
+    items = _meeting_objects({e["id"]: e["dims"] for e in catalog["objects"]})
+    v2, f2, fl2, names2, owners = objlib.assemble((v, f, fl, names), items, catalog)
+    summary, closed2 = meshcheck.analyse(v2, f2, fl2, names2, closure=store.load_closure(g["id"]))
+    store.save_assembled(g["id"], v2, f2, fl2, closed2, names2, owners)
+    for layer in summary["layers"]:
+        layer["kind"] = "object" if layer["name"].startswith(objlib.LAYER_PREFIX) else "room"
+    g.update(summary)
+    g["objects"] = items
+    store.save_geometry(g)
+
+    m = store.create_simulation(g["id"], "Talk at the table")
+    for n in names2:
+        m["layers"][n] = (objlib.default_layer_settings(catalog, n)
+                          if n.startswith(objlib.LAYER_PREFIX)
+                          else {"material_id": MEETING_MATERIALS[n], "scattering": None})
+    head = next(o for o in items if o["name"] == "Chair at the head")
+    speech = next((s for s in soundlib.odeon_sounds().values()
+                   if s["track"] == MEETING_SPEECH), None)
+    m["sources"] = [{"id": "S1", "name": "Talker at the head of the table",
+                     "position": [round(head["position"][0] + 0.1, 3), MEETING_TABLE[1],
+                                  MEETING_EAR_Z],
+                     "directivity": "voice", "azimuth_deg": 0.0, "elevation_deg": 0.0,
+                     "gain_db": 0.0, "sound_id": speech["id"] if speech else "gen:speechish"}]
+    middle = next(o for o in items if o["name"] == "Chair 4")
+    foot = next(o for o in items if o["name"] == "Chair at the foot")
+    m["receivers"] = [
+        {"id": "R1", "name": "Seat in the middle of the table", "position": [
+            middle["position"][0], round(middle["position"][1] - 0.05, 3), MEETING_EAR_Z],
+         "azimuth_deg": 270.0, "elevation_deg": 0.0},
+        {"id": "R2", "name": "Seat at the foot of the table", "position": [
+            foot["position"][0], foot["position"][1], MEETING_EAR_Z],
+         "azimuth_deg": 180.0, "elevation_deg": 0.0}]
+    for r in m["receivers"]:                           # each listener faces the talker
+        d = np.asarray(m["sources"][0]["position"]) - np.asarray(r["position"])
+        r["azimuth_deg"] = round(math.degrees(math.atan2(d[1], d[0])) % 360, 1)
+    m["settings"]["background_noise"] = "NC-30"
+    m["description"] = (
+        "A meeting room for eight (6 x 4.5 x 2.8 m): plasterboard walls, a suspended mineral "
+        "tile ceiling, thin carpet, a window and a door, furniture from the object library. "
+        "A person talks at the head of the table. It runs in about a minute without a GPU: "
+        "look at the results, then listen in the auralizer. Materials: the library's "
+        "pyroomacoustics tables (Vorlaender), background noise NC-30 for the STI. %s"
+        % ("Voice: Odeon's Harvard sentences (local licence)." if speech else
+           "Voice: the synthetic speech-like signal (pick any sound in the auralizer)."))
+    v_ = _nudge(m, g, store.load_mesh(g["id"]), library, store.load_closure(g["id"]))
+    store.save_simulation(m)
+    return {"simulation": m["id"], "ok": v_["ok_to_run"], "blocking": v_["blocking"],
+            "example": MEETING_NAME}
+
+
 FABIAN_CREDIT = ("FABIAN HRTF database, TU Berlin (Brinkmann et al., JAES 2017), CC BY 4.0")
 
 
@@ -501,6 +681,9 @@ def _paris_recordings(store, library, sid):
     m["description"] = ("Réaumur Street in Paris, from OpenStreetMap, with real recordings. A "
                         "pedestrian walks to Sébastopol Boulevard while cars and a bus pass. "
                         "Two finished renders: full physics, and the geometrical solver only.")
+    if m["settings"]["head"] == "model":
+        m["description"] += (" The two renders were made with the measured FABIAN head. It is not "
+                             "installed here, so new runs use the spherical model head.")
     store.save_simulation(m)
     v_ = simlib.validate(m, g, store.load_mesh(g["id"]), library, store.load_closure(g["id"]))
     out = {"simulation": m["id"], "ok": v_["ok_to_run"], "blocking": v_["blocking"],
@@ -523,9 +706,62 @@ def _paris_recordings(store, library, sid):
     return out
 
 
+def _gpu_present(jobs):
+    """True when the job manager's engine probe found a GPU (waits for the probe)."""
+    wait = getattr(jobs, "wait_probe", None)
+    if wait is not None:
+        wait(90.0)
+    return bool(getattr(jobs, "gpu", False))
+
+
+def _cpu_estimate(store, library, sim_id):
+    """Rough CPU run time (s) of a simulation, or None when it cannot be estimated."""
+    m = store.get_simulation(sim_id)
+    g = store.get_geometry(m["geometry_id"])
+    try:
+        est = simlib.estimate_runtime(m, g, store.load_mesh(g["id"]), library, gpu=False,
+                                      closure=store.load_closure(g["id"]), root=store.root)
+        return float(est["total_s"])
+    except Exception as exc:                  # a run the estimate cannot price waits for the user
+        print("[Auralis] WARNING: no run-time estimate for example %s: %s" % (sim_id, exc),
+              flush=True)
+        return None
+
+
+def _fmt_duration(s):
+    return "about %d s" % max(10, round(s, -1)) if s < 90 else "about %d min" % round(s / 60.0)
+
+
+def _schedule(store, library, built, gpu):
+    """Which built examples to queue now. With a GPU: all of them. Without one: the light
+    ones only, shortest first (CPU_AUTO_RUN_S each, CPU_AUTO_BUDGET_S in all). The others get
+    their CPU estimate and a note: the user starts them from the home page or the editor."""
+    todo = [b for b in built if b.get("ok") and b.get("queue", True)]
+    if gpu:
+        return todo
+    for b in todo:
+        b["estimate_s"] = _cpu_estimate(store, library, b["simulation"])
+    picked, total = [], 0.0
+    for b in sorted(todo, key=lambda b: float("inf") if b["estimate_s"] is None
+                    else b["estimate_s"]):
+        est = b["estimate_s"]
+        if est is not None and est <= CPU_AUTO_RUN_S and total + est <= CPU_AUTO_BUDGET_S:
+            picked.append(b)
+            total += est
+            continue
+        b["queue"] = False
+        b["note"] = ("Not started: no GPU on this machine%s. Press Run to compute it."
+                     % ("" if est is None else ", %s on the CPU" % _fmt_duration(est)))
+        print("[Auralis] example '%s' not started automatically (no GPU, estimate %s): "
+              "run it from the app." % (b.get("example"), "unknown" if est is None
+                                        else "%.0f s" % est), flush=True)
+    return [b for b in todo if b in picked]
+
+
 def install(store, library, jobs=None, run=True, force=False):
     """Create the 'Examples' project (once, unless forced) and queue its runs; a store
-    made by an older version only gets the examples added since."""
+    made by an older version only gets the examples added since. Examples whose data is
+    missing are skipped with a reason; without a GPU only the light runs start on their own."""
     with _lock:
         mark = os.path.join(store.root, MARK)
         old = None
@@ -543,18 +779,29 @@ def install(store, library, jobs=None, run=True, force=False):
                 p = None
         if p is None:
             p = store.create_project("Examples",
-                                     "Ready-made scenes: concerts in Odeon's hall models (their own "
-                                     "materials, local licence), the BRAS rooms of TU Berlin "
-                                     "(measured geometry, materials and positions) and a Paris "
-                                     "street with real recordings.")
+                                     "Ready-made scenes: a small meeting room to start with, "
+                                     "concerts in Odeon's hall models (their own materials, local "
+                                     "licence), the BRAS rooms of TU Berlin (measured geometry, "
+                                     "materials and positions) and a Paris street with real "
+                                     "recordings.")
 
         def guarded(fn, *a):
             try:
                 return fn(store, library, *a)
             except Exception as exc:              # an example must never break the app
+                print("[Auralis] WARNING: example not built (%s): %s: %s"
+                      % (fn.__name__.strip("_"), type(exc).__name__, exc), flush=True)
                 return {"error": "%s: %s" % (type(exc).__name__, exc)}
 
-        built = []
+        built, skipped = [], []
+
+        def skip(example, reason):
+            print("[Auralis] example '%s' skipped: %s" % (example, reason), flush=True)
+            skipped.append({"example": example, "reason": reason})
+
+        if since < 8:
+            s = store.create_space(p["id"], MEETING_NAME, "")
+            built.append(dict(guarded(_meeting_room, s["id"]), example=MEETING_NAME))
         if since < 1:
             s = store.create_space(p["id"], "Concert halls", "")
             halls = [dict(r, example=spec[1]) for spec in HALLS
@@ -562,6 +809,10 @@ def install(store, library, jobs=None, run=True, force=False):
             built.extend(halls)
             if not halls:                         # no local Odeon data: no empty space
                 store.delete_space(s["id"])
+                skip("Concert halls (%s)" % ", ".join(h[1].split(",")[0] for h in HALLS),
+                     "needs the local Odeon data (data_odeon/), which is not part of the "
+                     "repository" if not os.path.isdir(ODEON_DIR) else
+                     "the Odeon hall models or recordings were not found in data_odeon/")
         if since < 7:
             # a store from before version 7 already has CR2 (its own space): the others join
             rooms = BRAS_ROOMS if since < 1 else [x for x in BRAS_ROOMS if x[0] != "cr2"]
@@ -570,6 +821,8 @@ def install(store, library, jobs=None, run=True, force=False):
                 r = guarded(_bras_room, s["id"], *spec)
                 if r:
                     built.append(dict(r, example=spec[1]))
+                else:
+                    skip(spec[1], "its bench manifest BRAS/%s is missing" % spec[2])
         if since < 6:
             r = guarded(_paris_recordings,
                         store.create_space(p["id"], "Paris street", "")["id"])
@@ -579,18 +832,18 @@ def install(store, library, jobs=None, run=True, force=False):
                                                    "Paris street")))
         motions = {b["simulation"]: b.pop("motion", None) for b in built if b.get("simulation")}
         if run and jobs is not None:
-            for b in built:
-                if b.get("ok") and b.get("queue", True):      # the street comes pre-rendered
-                    m = store.get_simulation(b["simulation"])
-                    jobs.submit(m)
-                    req = motions.get(b["simulation"])
-                    if req:
-                        rinfo = store.create_motion(m["id"], req)
-                        jobs.submit_motion(m, rinfo)
-                        b["motion_render"] = rinfo["id"]
+            for b in _schedule(store, library, built, _gpu_present(jobs)):
+                m = store.get_simulation(b["simulation"])
+                jobs.submit(m)
+                req = motions.get(b["simulation"])
+                if req:
+                    rinfo = store.create_motion(m["id"], req)
+                    jobs.submit_motion(m, rinfo)
+                    b["motion_render"] = rinfo["id"]
         info = {"version": VERSION, "project_id": p["id"],
                 "examples": (old["examples"] if old and old.get("project_id") == p["id"] else [])
-                + built}
+                + built,
+                "skipped": skipped}
         with open(mark, "w") as fh:
             json.dump(info, fh, indent=1)
         return info

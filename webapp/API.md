@@ -66,9 +66,9 @@ Create / edit / delete:
   - Rhino **`.3dm`**: meshes, and the render meshes saved with Breps and extrusions.
     Layers are the Rhino layers.
   - **`.ifc`**: see the IFC fields below.
-  - **SketchUp `.skp`** (2013-2020 files): converted by `BRAS/skp_to_obj.py` in a separate
-    Python environment with the SketchUp reader (see `webapp/server/skpfile.py`, or set
-    `AURALIS_SKP_PYTHON`). Metres, Z up, one layer per SketchUp material, groups and
+  - **SketchUp `.skp`** (2013-2020 files): converted by `auralis/io/skp.py` with OpenSKP, in
+    the server's Python when it has OpenSKP, else in a separate Python environment (see
+    `auralis/io/skp.py`, or set `AURALIS_SKP_PYTHON`). Metres, Z up, one layer per SketchUp material, groups and
     components flattened. `unit` and `up_axis` are ignored. Without that environment, the
     import is refused (400) with the install command.
 
@@ -593,7 +593,9 @@ the stored Simulation. `DELETE` removes it.
   head-tracked decoder. `"model"` is the parametric sphere (no pinnae). `"fabian"` is the
   measured FABIAN head and torso (TU Berlin, CC BY 4.0, credit mandatory).
   `GET /api/heads` → `[{"id", "name", "available", "credit"}]`. A head whose data is not installed locally
-  (`data_hrtf/`, see its README) is listed with `available: false` and refused (400).
+  (`data_hrtf/`, see its README) is listed with `available: false` and refused (400). A
+  simulation that names it (a store from another machine) gets a blocking reason in
+  `validation`, and the head-tracked player decodes its mix with the model head, with a note.
   Changing it makes the binaural results stale.
 - `ambisonic_order` (all modes, 1-5, default 2): the order of the ambisonic IRs, (order +
   1)² channels (ACN/SN3D): `ambi.wav`, the zip, the ambisonic mixes and head tracking.
@@ -699,7 +701,7 @@ Show invalid sources and receivers in red. The Run button is disabled unless `ok
 
 `GET /api/simulations/{id}/estimate` → `{"pairs_s", "wave_s", "grids_s", "total_s",
 "transition_hz", "ir_length_s", "results_mb", "ambisonic_order", "gpu", "note"}`: a rough
-run time from unit costs measured on this machine. `ir_length_s` is the IR length the run
+run time from unit costs measured once on a reference GPU or CPU (`gpu` says which). `ir_length_s` is the IR length the run
 will use (fixed, from `stop_decay_db`, or automatic). `pairs_s` includes the synthesis of
 the ambisonic channels above order 2. `results_mb` is the disk space of the pairs' IRs
 (float32: binaural, ambisonic, and the omni IR of each solver with the wave band). 409
@@ -1192,13 +1194,26 @@ Rough cost: about 2.5 × real time per source with the GPU, 7 × on the CPU
 
 On first launch (no `examples.json` in the projects folder), the server builds an
 "Examples" project in the background and queues the runs of its static examples
-(version 7). There are three groups: the **concert halls** (Musikverein, Gothenburg
-Konserthus, Royal Festival Hall, only with the local Odeon data), the **BRAS rooms**
-(CR1 with two door openings, CR2, CR3, CR4, built from the files in `BRAS/`), and a
-**Paris street** with real recordings and two finished animated renders (nothing queued,
-`"queue": false`). A store made by an older version gets only the examples added after
-its version. Examples that this version no longer ships stay in a store that has them.
+(version 8). There are four groups: a small furnished **meeting room** (simple geometry,
+library materials and catalog furniture, survey mode, a few seconds on a CPU), the **concert
+halls** (Musikverein, Gothenburg Konserthus, Royal Festival Hall, only with the local Odeon
+data), the **BRAS rooms** (CR1 with two door openings, CR2, CR3, CR4, built from the files in
+`BRAS/`), and a **Paris street** with real recordings and two finished animated renders
+(nothing queued, `"queue": false`). A store made by an older version gets only the examples
+added after its version. Examples that this version no longer ships stay in a store that has
+them.
+
+Without a GPU (the job manager's engine probe), only the light runs are queued: each under
+60 s and 120 s in all by `estimate_runtime` on the CPU, shortest first. The others get
+`"queue": false`, `"estimate_s"` (CPU seconds) and a `"note"`: the UI shows them with their
+estimate and a Run button. With a GPU, every static example is queued as before.
+
+Examples whose data is missing are not built. They are listed in `skipped` with a reason (and
+a line in the server log).
 
 `POST /api/examples/install` with `{"force": false, "run": true}` → `{"version",
-"project_id", "examples": [{"example", "simulation", "ok", "blocking"}]}` (the Paris
-street adds `"queue": false`). `force` builds a new copy.
+"project_id", "examples": [{"example", "simulation", "ok", "blocking"}], "skipped":
+[{"example", "reason"}]}` (the Paris street adds `"queue": false`). `force` builds a new copy.
+
+`GET /api/examples` → the same record as stored by the last install (`{}` before the first
+install ends: the UI shows "Preparing the example project" and polls).

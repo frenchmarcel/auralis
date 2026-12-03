@@ -1243,7 +1243,7 @@ export function Editor({ simId }: { simId: string }) {
     <div className="app-shell">
       <TopBar simId={simId} view="editor" right={jobChip} />
       <div className={`editor ${vt.captureOpen ? 'capture-mode' : ''}`}>
-        <div className={`viewport-wrap ${tMax > 0 ? 'has-timeline' : ''}`}>
+        <div className={`viewport-wrap ${tMax > 0 ? 'has-timeline' : ''}`} data-tour="editor-view">
           {geoError ? (
             <div className="pad">
               <ErrorBox message={`Could not load the geometry: ${geoError}`} />
@@ -1886,7 +1886,7 @@ export function Editor({ simId }: { simId: string }) {
                 Progress…
               </button>
             ) : (
-              <span className="run-wrap" title={canRun ? 'Run the simulation' : reasons.length ? `Cannot run:\n• ${reasons.join('\n• ')}` : 'Saving…'}>
+              <span className="run-wrap" data-tour="editor-run" title={canRun ? 'Run the simulation' : reasons.length ? `Cannot run:\n• ${reasons.join('\n• ')}` : 'Saving…'}>
                 <button className="btn btn-primary btn-run" disabled={!canRun} onClick={() => void startRun()}>
                   Run
                 </button>
@@ -1970,7 +1970,7 @@ export function Editor({ simId }: { simId: string }) {
 
 function TabButton({ id, tab, setTab, label, alert }: { id: Tab; tab: Tab; setTab: (t: Tab) => void; label: string; alert?: string }) {
   return (
-    <button role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)} title={alert}>
+    <button role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)} title={alert} data-tour={`tab-${id}`}>
       {label}
       {alert && <span className="tab-alert" />}
     </button>
