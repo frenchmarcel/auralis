@@ -59,7 +59,8 @@ def test_3dm_box_mesh_by_layer():
     for n in ("floor", "rest"):
         lay = r3.Layer()
         lay.Name = n
-        idx[n] = model.Layers.Add(lay)
+        model.Layers.Add(lay)
+        idx[n] = len(model.Layers) - 1    # Add returns None from rhino3dm 9
     for key, sel in (("floor", [n == "floor" for n in names]), ("rest", [n != "floor" for n in names])):
         mesh = r3.Mesh()
         for t in tri[np.asarray(sel)]:

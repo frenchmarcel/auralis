@@ -20,8 +20,11 @@ FS = 44100
 
 
 def _skip(name, var):
+    """Skip a check whose data is missing: a pytest skip, or a message when run as a script."""
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        import pytest
+        pytest.skip("set %s" % var)
     print("%s: skipped (set %s)" % (name, var))
-    return True
 
 
 def _read_wav(p):

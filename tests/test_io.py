@@ -253,7 +253,8 @@ def test_3dm(tmp_path):
     model.Settings.ModelUnitSystem = r3.UnitSystem.Meters
     lay = r3.Layer()
     lay.Name = "room"
-    li = model.Layers.Add(lay)
+    model.Layers.Add(lay)
+    li = len(model.Layers) - 1        # Add returns the index up to rhino3dm 8, None from 9
     mesh = r3.Mesh()
     for t in np.asarray(tri, float):
         a, b, c = (mesh.Vertices.Add(*q) for q in t)
