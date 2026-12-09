@@ -94,3 +94,94 @@ def config_speed_of_sound(cfg) -> float:
     if getattr(cfg, "air_cramer", False):
         return speed_of_sound_cramer(cfg.temperature_c, getattr(cfg, "humidity_percent", 50.0))
     return speed_of_sound(cfg.temperature_c)
+
+
+def apply_air_to_ir(ir, fs: int, speed_of_sound_ms: float, temperature_c: float = 20.0,
+                    humidity_percent: float = 50.0, pressure_kpa: float = 101.325,
+                    frame: int = 1024) -> np.ndarray:
+    """Air absorption applied to an impulse response that has none (the wave band).
+
+    Sound arriving at time t has travelled c t through the air, so every arrival is
+    attenuated by 10 ** (-a(f) c t / 20), a(f) the ISO 9613-1 coefficient in dB/m. The
+    zero-phase filter of time t is applied to Hann frames (50 % overlap, their sum is 1)
+    and the filtered frames are added with linear convolution: no circular wrap. Time 0 is
+    the emission. ir: (n,) or (n, channels); same shape returned."""
+    x = np.asarray(ir, dtype=np.float64)
+    one = x.ndim == 1
+    x2 = x[:, None] if one else x
+    n = x2.shape[0]
+    N = int(frame)
+    hop = N // 2
+    n_fft = 2 * N
+    f = np.fft.rfftfreq(n_fft, 1.0 / float(fs))
+    a_db = air_attenuation_db_per_m(np.maximum(f, 1.0), temperature_c, humidity_percent,
+                                    pressure_kpa)
+    k_amp = (np.log(10.0) / 20.0) * a_db * float(speed_of_sound_ms)
+    w = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(N) / N)        # periodic Hann
+    pad = 2 * N
+    xp = np.zeros((n + 2 * pad, x2.shape[1]))
+    xp[pad:pad + n] = x2
+    yp = np.zeros_like(xp)
+    # a frame covers padded samples [s, s + N), centred on original time (s + N/2 - pad) / fs
+    for s in range(0, pad + n + 1, hop):
+        seg = xp[s:s + N]
+        if not seg.any():
+            continue
+        t = (s + N // 2 - pad) / float(fs)
+        buf = np.zeros((n_fft, x2.shape[1]))
+        buf[N // 2:N // 2 + N] = seg * w[:, None]
+        spec = np.fft.rfft(buf, axis=0) * np.exp(-k_amp * max(t, 0.0))[:, None]
+        out = np.fft.irfft(spec, n_fft, axis=0)
+        lo = s - N // 2
+        a0 = max(lo, 0)
+        yp[a0:lo + n_fft] += out[a0 - lo:]
+    y = yp[pad:pad + n]
+    return y[:, 0] if one else y
+
+
+#: Sub-band width of the in-band air correction (twelfth octaves)
+AIR_SUBBANDS_PER_OCTAVE = 12
+
+
+def air_subbands(freqs, mask, center_hz: float, air_model: dict, t_max: float):
+    """In-band air absorption of a late-tail noise band: [(bins, amplitude rate 1/s), ...].
+
+    The echogram carries the air absorption of the band centre. Within one octave of a late
+    tail the air absorption still changes about threefold at 8 kHz, and the bins near a band
+    edge belong to two synthesis bands with different decays: the octave of a measured
+    response then decays at the pace of its slowest frequencies. Each twelfth octave of the
+    band's mask gets exp(-(m(f) - m(fc)) c t / 2) on top of the band envelope. air_model:
+    temperature_c, humidity_percent, pressure_kpa, speed_of_sound. None when the correction
+    stays below 0.1 dB of energy over t_max."""
+    freqs = np.asarray(freqs, dtype=np.float64)
+    support = np.asarray(mask) > 0.0
+    if not support.any():
+        return None
+    k = np.full(len(freqs), -10 ** 6, dtype=np.int64)
+    pos = freqs > 0.0
+    k[pos] = np.floor(AIR_SUBBANDS_PER_OCTAVE * np.log2(freqs[pos] / 1000.0)).astype(np.int64)
+    ks = np.unique(k[support])
+    fk = 1000.0 * 2.0 ** ((ks + 0.5) / AIR_SUBBANDS_PER_OCTAVE)
+    db = air_attenuation_db_per_m(np.append(fk, center_hz), air_model["temperature_c"],
+                                  air_model["humidity_percent"],
+                                  air_model.get("pressure_kpa", 101.325))
+    rate = 0.5 * (np.log(10.0) / 10.0) * (db[:-1] - db[-1]) * float(air_model["speed_of_sound"])
+    if float(np.abs(rate).max()) * float(t_max) < 0.0115:      # 0.1 dB of energy at the end
+        return None
+    return [(support & (k == kk), float(r)) for kk, r in zip(ks, rate)]
+
+
+def masked_noise(spec, nfft: int, n: int, fs: float, subbands=None):
+    """(plain, with in-band air) time signals of a masked noise spectrum (inverse rFFT on the
+    last axis, first n samples). Without subbands both are the same array."""
+    if subbands is None:
+        x = np.fft.irfft(spec, nfft, axis=-1)[..., :n]
+        return x, x
+    t = np.arange(n) / float(fs)
+    plain = np.zeros(spec.shape[:-1] + (n,))
+    air = np.zeros_like(plain)
+    for sel, rate in subbands:
+        x = np.fft.irfft(np.where(sel, spec, 0.0), nfft, axis=-1)[..., :n]
+        plain += x
+        air += x * np.exp(-rate * t)
+    return plain, air

@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import numpy as np
 
-from .bands import band_masks, interp_band_gains, band_energy_fraction
+from .air import air_subbands, masked_noise
+from .bands import CENTERS, band_masks, interp_band_gains, band_energy_fraction
 from .reflection import event_reflection_spectrum, long_event_fir, scattered_event_fir
-from .hrtf import (FIR_TAPS, _FIR_NFFT, event_fir_pair, event_fir_stereo,
-                   late_tail_binaural, late_tail_stereo,
+from .hrtf import (FIR_TAPS, NOISE_NORM_BINS, _FIR_NFFT, event_fir_pair, event_fir_stereo,
+                   expected_power, late_tail_binaural, late_tail_stereo,
                    place_fir, receiver_basis)
 
 
@@ -85,9 +86,11 @@ def _event_signs(events, seed):
 def synthesize_binaural(events, hist, dirs, bin_dt, fs, speed_of_sound,
                         forward=(0.0, 1.0, 0.0), up=(0.0, 0.0, 1.0),
                         seed: int = 0, normalize: bool = True,
-                        adm_table=None, hrtf_set=None):
+                        adm_table=None, hrtf_set=None, match: str = "window",
+                        air_model=None):
     """Full binaural impulse response; returns (ir (n, 2), info). With
-    normalize, peak at 0.985 and info['scale'] = applied factor."""
+    normalize, peak at 0.985 and info['scale'] = applied factor. match: energy match of
+    the late noise (hrtf.expected_power)."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     L = np.zeros(n)
@@ -125,7 +128,8 @@ def synthesize_binaural(events, hist, dirs, bin_dt, fs, speed_of_sound,
     rng = np.random.default_rng(seed)
     tL, tR = late_tail_binaural(hist, dirs, bin_dt, fs, n, right,
                                 speed_of_sound, rng,
-                                rho=None if hrtf_set is None else hrtf_set.band_coherence())
+                                rho=None if hrtf_set is None else hrtf_set.band_coherence(),
+                                match=match, air_model=air_model)
     if hrtf_set is not None:
         # the events carry the full measured HRTFs; the diffuse tail gets the
         # set's diffuse-field colour and coherence
@@ -147,7 +151,8 @@ def synthesize_binaural(events, hist, dirs, bin_dt, fs, speed_of_sound,
 def synthesize_stereo(events, hist, dirs, bin_dt, fs, speed_of_sound,
                       forward=(0.0, 1.0, 0.0), up=(0.0, 0.0, 1.0),
                       seed: int = 0, normalize: bool = False,
-                      adm_table=None, base_deg: float = 30.0):
+                      adm_table=None, base_deg: float = 30.0, match: str = "window",
+                      air_model=None):
     """LOUDSPEAKER STEREO impulse response: constant-power amplitude
     panning (base +/-base_deg), no ITD. Returns (ir, info)."""
     nb, n_bins = hist.shape
@@ -179,7 +184,7 @@ def synthesize_stereo(events, hist, dirs, bin_dt, fs, speed_of_sound,
 
     rng = np.random.default_rng(seed)
     tL, tR = late_tail_stereo(hist, dirs, bin_dt, fs, n, right, base_deg,
-                              rng)
+                              rng, match=match, air_model=air_model)
     L += tL
     R += tR
 
@@ -194,8 +199,10 @@ def synthesize_stereo(events, hist, dirs, bin_dt, fs, speed_of_sound,
 
 def synthesize_mono(events, hist, bin_dt, fs, seed: int = 0,
                     normalize: bool = False,
-                    adm_table=None):
-    """Omnidirectional IR (no head model). Handy for tests and metrics."""
+                    adm_table=None, match: str = "window", air_model=None):
+    """Omnidirectional IR (no head model). Handy for tests and metrics. match: energy match
+    of the late noise (hrtf.expected_power). air_model: in-band air absorption of the late
+    noise (air.air_subbands), None = off."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     out = np.zeros(n)
@@ -219,7 +226,8 @@ def synthesize_mono(events, hist, bin_dt, fs, seed: int = 0,
             place_fir(out, sc[0], ev.time * fs - sc[1])
 
     rng = np.random.default_rng(seed)
-    masks = band_masks(np.fft.rfftfreq(n, 1.0 / fs), fs)
+    freqs_n = np.fft.rfftfreq(n, 1.0 / fs)
+    masks = band_masks(freqs_n, fs)
     spb = bin_dt * fs
     edges = np.minimum((np.arange(n_bins + 1) * spb).astype(np.int64), n)
     centers = (np.arange(n_bins) + 0.5) * spb
@@ -227,30 +235,34 @@ def synthesize_mono(events, hist, bin_dt, fs, seed: int = 0,
         if hist[b].max() <= 0.0:
             continue
         x = rng.standard_normal(n)
-        nx = np.fft.irfft(np.fft.rfft(x) * masks[b], n)
+        sub = (air_subbands(freqs_n, masks[b], CENTERS[b], air_model, n / fs)
+               if air_model is not None else None)
+        if sub is None:
+            nx = np.fft.irfft(np.fft.rfft(x) * masks[b], n)
+            nx_out = nx
+        else:
+            nx, nx_out = masked_noise(np.fft.rfft(x) * masks[b], n, n, fs, sub)
         p = nx * nx
         fac_b = float(band_energy_fraction(n, fs)[b])
+        p_mean = expected_power(p, edges, match)
         gain = np.zeros(n_bins)
         for k in range(n_bins):
             a, bb = edges[k], edges[k + 1]
             if bb <= a:
                 continue
-            pk = float(p[a:bb].sum())
+            pk = float(p[a:bb].sum()) if p_mean is None else p_mean * (bb - a)
             if pk > 1e-30 and hist[b, k] > 0.0:
                 gain[k] = np.sqrt(hist[b, k] * fac_b / pk)
         g = np.interp(np.arange(n), centers, gain,
                       left=gain[0] if n_bins else 0.0,
                       right=gain[-1] if n_bins else 0.0)
-        out += nx * g
+        out += nx_out * g
 
     if normalize:
         peak = float(np.abs(out).max())
         if peak > 0:
             out *= 0.985 / peak
     return out
-
-
-NOISE_NORM_BINS = 41
 
 
 def sh_sn3d(directions, order: int = 2):
@@ -308,14 +320,17 @@ def _sh_degree(n_ch):
 
 
 def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
-                         seed: int = 0, adm_table=None):
+                         seed: int = 0, adm_table=None, match: str = "window",
+                         air_model=None):
     """Ambisonic IR (n, (order+1)^2), ACN / SN3D, world axes.
 
     Events: their mono band FIR times the harmonics of their arrival direction.
     Late field, per bin: the fraction a = |mean direction| (smoothed over 21 bins,
     metrics.smoothed_directions) arrives as one plane wave from the mean direction.
     The rest is isotropic (each degree-l channel carries 1/(2l+1) of W's energy).
-    W is energy-matched to the echogram exactly, as in synthesize_mono."""
+    W is energy-matched to the echogram over 41-bin windows (match 'window'), or in
+    expectation only (match 'expected', hrtf.expected_power).
+    air_model: in-band air absorption of the late noise (air.air_subbands), None = off."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     n_ch = (order + 1) ** 2
@@ -363,7 +378,8 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     # factors, which makes FFTs at that length slow
     nfft = 1 << int(np.ceil(np.log2(n)))
     n_f = nfft // 2 + 1
-    masks = band_masks(np.fft.rfftfreq(nfft, 1.0 / fs), fs)
+    freqs_n = np.fft.rfftfreq(nfft, 1.0 / fs)
+    masks = band_masks(freqs_n, fs)
     edges = np.minimum((np.arange(n_bins + 1) * spb).astype(np.int64), n)
     centers = (np.arange(n_bins) + 0.5) * spb
     fac = band_energy_fraction(n, fs)
@@ -371,30 +387,45 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     for b in range(nb):
         if hist[b].max() <= 0.0:
             continue
+        sub = (air_subbands(freqs_n, masks[b], CENTERS[b], air_model, n / fs)
+               if air_model is not None else None)
         spec = (rng.standard_normal((n_lo + 1, n_f))
                 + 1j * rng.standard_normal((n_lo + 1, n_f))) * masks[b]
-        noises = [np.fft.irfft(spec, nfft, axis=1)[:, :n]]
+        pl, ai = masked_noise(spec, nfft, n, fs, sub)
+        noises, noises_air = [pl], [ai]
         for deg, r_hi in enumerate(rng_hi, BASE_NOISE_ORDER + 1):
             spec = (r_hi.standard_normal((2 * deg + 1, n_f))
                     + 1j * r_hi.standard_normal((2 * deg + 1, n_f))) * masks[b]
-            noises.append(np.fft.irfft(spec, nfft, axis=1)[:, :n])
+            pl, ai = masked_noise(spec, nfft, n, fs, sub)
+            noises.append(pl)
+            noises_air.append(ai)
         noises = np.concatenate(noises) if len(noises) > 1 else noises[0]
         n_p, n_d = noises[0], noises[1]
         w = sa * n_p + sd * n_d
+        if sub is not None:
+            # the energy match above uses the band noise as drawn; the output carries the
+            # in-band air decay on top of the matched envelope
+            noises = np.concatenate(noises_air) if len(noises_air) > 1 else noises_air[0]
+            n_p, n_d = noises[0], noises[1]
+            w_out = sa * n_p + sd * n_d
         p = np.add.reduceat(w * w, np.minimum(edges[:-1], n - 1)) * (edges[1:] > edges[:-1])
         # the noise's energy per bin is smoothed before the match: matching every
         # 1 ms bin to its own (narrow-band, strongly fluctuating) realisation
         # inflates the other channels by E[1/p] > 1/E[p] (measured: order 1 at
         # 0.52 of W instead of 1/3)
-        win_k = np.ones(NOISE_NORM_BINS)
-        p_s = np.convolve(p, win_k, "same") / np.maximum(
-            np.convolve((edges[1:] > edges[:-1]).astype(float), win_k, "same"), 1e-12)
+        p_mean = None if match == "window" else expected_power(w * w, edges, match)
+        if p_mean is None:
+            win_k = np.ones(max(1, min(NOISE_NORM_BINS, n_bins)))   # 'same' keeps n_bins
+            p_s = np.convolve(p, win_k, "same") / np.maximum(
+                np.convolve((edges[1:] > edges[:-1]).astype(float), win_k, "same"), 1e-12)
+        else:
+            p_s = p_mean * (edges[1:] - edges[:-1])
         gain = np.where((p_s > 1e-30) & (hist[b] > 0.0),
                         np.sqrt(hist[b] * float(fac[b]) / np.maximum(p_s, 1e-30)), 0.0)
         g = np.interp(np.arange(n), centers, gain,
                       left=gain[0] if n_bins else 0.0,
                       right=gain[-1] if n_bins else 0.0)
-        out[:, 0] += g * w
+        out[:, 0] += g * (w if sub is None else w_out)
         for ch in range(1, n_ch):
             out[:, ch] += g * (sa * n_p * y_pw[:, ch] + sd * noises[ch + 1] * diff_gain[ch])
     return out

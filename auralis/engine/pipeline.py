@@ -85,6 +85,11 @@ class BakeConfig:
     humidity_percent: float = 50.0
     # Speed of sound with humidity (Cramer 1993). False = the dry formula 331.3 + 0.606 T.
     air_cramer: bool = True
+    # Air absorption inside each octave of the late noise (air.air_subbands): the echogram
+    # carries the band centre's, and the octave of a reverberant room then decays at the pace
+    # of the band centre instead of its slowest frequencies, while two synthesis bands mix at
+    # each edge. Off by default: it changes the 4-8 kHz decay of the published runs.
+    air_in_band: bool = False
     pressure_kpa: float = 101.325
     energy_cap: float = 1e-6         # ReverbEnergyCap
     seed: int = 1234
@@ -121,6 +126,19 @@ class BakeConfig:
     # keep only their specular share, so nothing is counted twice (exact against image
     # sources and radiosity, tools/ga_reference_box.py).
     rbs_scattering: bool = True
+    # Statistics of the synthesized late field. The echogram is an ensemble mean; the tail
+    # noise turns it into one response.
+    # tail_seed "fixed": every source and receiver gets the same noise, so animated keys
+    # cross-fade without beating. "position": the seed also depends on the source and
+    # receiver positions, so two positions get independent responses, as in a room beyond
+    # the correlation length of its diffuse field.
+    tail_seed: str = "position"
+    # tail_match "window": the noise energy follows the echogram over 41 ms windows (the
+    # ears, the stereo layout and the ambisonic channels), which removes most of the natural
+    # fluctuation of a diffuse field. "expected": it follows the echogram in expectation
+    # only, so each response keeps the energy fluctuations of a Gaussian diffuse field
+    # (Schroeder 1962), and with them the spread of EDT and T30 between positions.
+    tail_match: str = "expected"
     # Directional source in the wave band too: a first-order pattern of the same power,
     # two FDTD runs. An omni wave band sends about 3 dB too much of a directional
     # loudspeaker's energy into the room (QSC K8, 250-315 Hz).
@@ -163,6 +181,11 @@ class BakeConfig:
     # SPL come from its energy, and the ISO 3382 parameters are its own. Octaves whose upper
     # edge lies above the transition hold no result. Needs fdtd, else an error is raised.
     wave_only: bool = False
+    # Air absorption in the wave band. The FDTD propagates in lossless air, while the
+    # geometrical solver attenuates every path (ISO 9613-1). On: each arrival of the wave
+    # band at time t is attenuated over the distance c t (air.apply_air_to_ir). In a
+    # reverberation chamber this is 4 to 12 % of the absorption at 250 Hz-1 kHz.
+    wave_air: bool = True
     # Refraction by the weather in an open scene (refraction.py): a weather.SoundSpeedProfile,
     # or a dict with "gradient" (dc/dz, 1/s) or "temperature_gradient" (K/m) and a wind
     # ("wind_speed" m/s at "wind_height" m, towards "wind_toward_deg", CCW from +X), and
@@ -414,6 +437,34 @@ def scene_cached(scene: SceneData, fn: Callable, **kw):
     return value
 
 
+TAIL_SEEDS = ("fixed", "position")
+TAIL_MATCHES = ("window", "expected")
+
+
+def synthesis_seed(cfg, src, rcv) -> int:
+    """Seed of the synthesis noise. With tail_seed 'position' it also hashes the source
+    and receiver positions to the millimetre: the same pair gives the same response, and
+    two positions give independent ones."""
+    base = int(cfg.seed) ^ 0x5DEECE66D
+    mode = getattr(cfg, "tail_seed", "fixed")
+    if mode not in TAIL_SEEDS:
+        raise ValueError("tail_seed must be one of %s, not %r" % (TAIL_SEEDS, mode))
+    if mode == "fixed":
+        return base
+    mm = np.round(np.concatenate([np.asarray(src, dtype=np.float64).ravel(),
+                                  np.asarray(rcv, dtype=np.float64).ravel()]) * 1000.0)
+    words = [base] + [int(v) + (1 << 40) for v in mm.astype(np.int64)]
+    return int(np.random.SeedSequence(words).generate_state(1, np.uint32)[0])
+
+
+def tail_match_mode(cfg) -> str:
+    """The tail_match option, checked."""
+    mode = getattr(cfg, "tail_match", "window")
+    if mode not in TAIL_MATCHES:
+        raise ValueError("tail_match must be one of %s, not %r" % (TAIL_MATCHES, mode))
+    return mode
+
+
 def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
          config: BakeConfig = None,
          progress: Optional[Callable[[float, str], Optional[bool]]] = None,
@@ -595,14 +646,19 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             _wh.apply(hist, dirs, wh_gains)
 
     t0 = _time.time()
+    syn_seed = synthesis_seed(cfg, src, rcv)
+    match = tail_match_mode(cfg)
+    air_model = (dict(temperature_c=cfg.temperature_c, humidity_percent=cfg.humidity_percent,
+                      pressure_kpa=cfg.pressure_kpa, speed_of_sound=c)
+                 if cfg.air_in_band else None)
     if cfg.output_layout == "stereo":
         tick(0.72, "stereo loudspeaker synthesis")
         ir, info = synthesize_stereo(
             events, hist, dirs, cfg.bin_dt, cfg.fs, c,
             forward=receiver.forward, up=receiver.up,
-            seed=cfg.seed ^ 0x5DEECE66D,
+            seed=syn_seed,
             normalize=False, adm_table=adm_table,
-            base_deg=cfg.stereo_base_deg)
+            base_deg=cfg.stereo_base_deg, match=match, air_model=air_model)
     else:
         hset = None
         if cfg.hrtf_path:
@@ -617,17 +673,18 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
         ir, info = synthesize_binaural(
             events, hist, dirs, cfg.bin_dt, cfg.fs, c,
             forward=receiver.forward, up=receiver.up,
-            seed=cfg.seed ^ 0x5DEECE66D,
+            seed=syn_seed,
             # normalization is centralized below (gain logged)
-            normalize=False, adm_table=adm_table, hrtf_set=hset)
+            normalize=False, adm_table=adm_table, hrtf_set=hset, match=match,
+            air_model=air_model)
     ambi = None
     omni_parts = None
     if int(cfg.ambisonic_order) > 0:
         from .ir_synthesis import synthesize_ambisonic
         ambi = synthesize_ambisonic(events, hist, dirs, cfg.bin_dt, cfg.fs,
                                     order=int(cfg.ambisonic_order),
-                                    seed=cfg.seed ^ 0x5DEECE66D,
-                                    adm_table=adm_table)
+                                    seed=syn_seed,
+                                    adm_table=adm_table, match=match, air_model=air_model)
     timings["synthesis_s"] = _time.time() - t0
     if not np.isfinite(ir).all():
         raise RuntimeError("NaN/Inf in the SYNTHESIS (events and "
@@ -1156,7 +1213,12 @@ def wave_source_gains_db(source: SourceDef, cfg: BakeConfig, fc: float):
 
 
 def _wave_spectrum(ir_low, source: SourceDef, cfg: BakeConfig, fc: float):
-    """The wave band (n,) or (n, probes) filtered by wave_source_gains_db; as is when None."""
+    """The wave band (n,) or (n, probes) filtered by wave_source_gains_db (as is when None),
+    with the air's absorption when cfg.wave_air."""
+    if getattr(cfg, "wave_air", False):
+        from .air import apply_air_to_ir
+        ir_low = apply_air_to_ir(ir_low, cfg.fs, config_speed_of_sound(cfg), cfg.temperature_c,
+                                 cfg.humidity_percent, cfg.pressure_kpa)
     g = wave_source_gains_db(source, cfg, fc)
     if g is None:
         return ir_low

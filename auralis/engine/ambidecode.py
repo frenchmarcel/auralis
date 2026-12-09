@@ -85,8 +85,8 @@ def _magls_spectra(order, h, fs, dirs, f_cut, latency=0.0):
     """(n_ch, 2, F) decoder spectra fitted on the HRTFs h (S, 2, n) of the directions dirs.
 
     Complex least squares below f_cut, magnitude least squares above (the phase of the
-    previous bin's solution, iterated upwards: Zaunschirm, Schoerkhuber and Hoeldrich,
-    JASA 2018). The common latency (samples) is taken out first. Carried along, its linear
+    previous bin's solution, iterated upwards: Schoerkhuber, Zaunschirm and Hoeldrich,
+    DAGA 2018). The common latency (samples) is taken out first. Carried along, its linear
     phase would freeze at its cutoff value and the high band would land near t = 0."""
     Y = sh_sn3d(dirs, order)                                   # (S, C)
     P = np.linalg.pinv(Y)                                      # (C, S)

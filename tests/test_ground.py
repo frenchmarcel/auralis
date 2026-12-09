@@ -349,7 +349,9 @@ def test_rough_ground_matches_nord2000_in_octaves():
     free = np.asarray(bake(_ground_scene(spec, d, -500.0), src, rcv, base).ambi[:, 0])
     octs = np.array([125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0])
     eng = []
-    for seed in range(6):
+    # each draw is one realisation of the diffuse share: 30 draws bring the mean within
+    # 0.2 dB of its expectation (6 draws leave about 1 dB in one octave)
+    for seed in range(30):
         from dataclasses import replace
         h = np.asarray(bake(_ground_scene(spec, d, 0.0), src, rcv,
                             replace(base, seed=seed)).ambi[:, 0])

@@ -342,10 +342,12 @@ def test_hybrid_box_c50():
     e50 = float(E[r < 0.05].sum()); et = float(E.sum())
     C50_th = 10 * np.log10(e50 / (et - e50))
     for order, tol in ((1, 0.7), (2, 0.7)):
+        # the seam is a property of the mean response: the tail noise of the published
+        # default is one realisation, whose C50 moves by about 0.7 dB from draw to draw
         cfg = BC(normalize=False, max_time=1.2, n_rays=120000,
                  ism_order=order, seed=7, n_threads=1, fs=44100,
                  temperature_c=20.0, humidity_percent=50.0,
-                 diffraction=False)
+                 diffraction=False, tail_seed="fixed", tail_match="window")
         res = bake(scene, SourceDef(name="s", position=S),
                    ReceiverDef(name="r", position=R), cfg)
         m = rm.band_metrics(res.ir.mean(axis=1), res.fs)

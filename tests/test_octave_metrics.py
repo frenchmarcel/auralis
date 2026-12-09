@@ -34,3 +34,15 @@ def test_levels_are_relative_to_the_seven_octaves():
     rng = np.random.default_rng(5)
     m = rm.band_metrics(rng.standard_normal(fs) * np.exp(-np.arange(fs) / fs * 6.9), fs)
     assert abs(np.sum(10 ** (np.asarray(m["level_db"]) / 10)) - 1.0) < 1e-9
+
+
+def test_echogram_centre_time_starts_at_the_direct_sound():
+    """Ts of the echogram metrics is measured from the direct sound, as C50 and C80."""
+    from auralis.engine.metrics import band_metrics
+    dt, T = 1e-3, 0.5
+    e = np.exp(-13.8155 * np.arange(2000) * dt / T)
+    k0 = 30
+    late = np.concatenate([np.zeros(k0), e])
+    a, b = band_metrics(e, dt, 0), band_metrics(late, dt, k0)
+    assert abs(a["Ts"] - b["Ts"]) < 1e-12
+    assert abs(a["C50"] - b["C50"]) < 1e-12

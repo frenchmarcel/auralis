@@ -27,7 +27,8 @@ from .hrtf import (FIR_TAPS, _FIR_NFFT, event_fir_pair, event_fir_stereo,
 from .ism import compute_direct, compute_image_sources
 from .pipeline import (BakeConfig, ReceiverDef, SourceDef,
                        apply_source_directivity, effective_max_bounces, estimate_max_time,
-                       wave_ear_half, _select_engine, resolve_order2, resolve_spherical)
+                       wave_ear_half, _select_engine, resolve_order2, resolve_spherical,
+                       synthesis_seed, tail_match_mode)
 
 __all__ = ["Trajectory", "MovingSource", "MovingReceiver", "MotionConfig",
            "render_moving", "render_scene_moving"]
@@ -256,7 +257,10 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     refl_a = np.sqrt(scene.reflectance())
     dirv = as_directivity(msrc.directivity)
     g_lin = 10.0 ** (msrc.gain_db / 20.0)
-    tail_seed = cfg.seed ^ 0x5DEECE66D
+    # one seed for the whole render, from the start positions: every key draws the same
+    # noise (no beating between keys), and a static render equals the bake of that pair
+    tail_seed = synthesis_seed(cfg, msrc.trajectory.position(0.0), mrcv.trajectory.position(0.0))
+    match = tail_match_mode(cfg)
     n_rays = int(mc.tail_rays or cfg.n_rays)
     rbs_dims = None
     if getattr(cfg, "rbs_scattering", False):
@@ -319,11 +323,12 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         rng = np.random.default_rng(tail_seed)      # same noise at each key
         if stereo_out:
             tl, tr = late_tail_stereo(hist, dirs, cfg.bin_dt, fs, n_ir,
-                                      right, cfg.stereo_base_deg, rng)
+                                      right, cfg.stereo_base_deg, rng, match=match)
         else:
             tl, tr = late_tail_binaural(hist, dirs, cfg.bin_dt, fs, n_ir,
                                         right, c, rng,
-                                        rho=None if hset is None else hset.band_coherence())
+                                        rho=None if hset is None else hset.band_coherence(),
+                                        match=match)
             if hset is not None:                     # as in synthesize_binaural
                 dfl, dfr = hset.diffuse_field_firs()
                 tl = np.convolve(tl, dfl)[:n_ir]
@@ -424,7 +429,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
 
         ir_events = events[1:] if mc.doppler else events
         off = 1 if mc.doppler else 0
-        sgn = _event_signs(events, cfg.seed ^ 0x5DEECE66D)
+        sgn = _event_signs(events, tail_seed)
         placed = []
         for iev, ev in enumerate(ir_events):
             if float(np.max(ev.amps)) <= 0.0:

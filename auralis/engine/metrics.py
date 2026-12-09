@@ -72,7 +72,8 @@ def band_metrics(e, bin_dt, t0_bin=0):
     if l80 > 0 and e80 > 0:
         out["C80"] = 10.0 * np.log10(e80 / l80)
     out["D50"] = e50 / total if total > 0 else None
-    out["Ts"] = float((t * e).sum() / total)
+    # centre time from the direct sound, as C50 and C80 (ISO 3382-1)
+    out["Ts"] = float((np.maximum(t - t0_bin * bin_dt, 0.0) * e).sum() / total)
     return out
 
 
@@ -134,7 +135,8 @@ def smoothed_directions(hist, dirs, win=DIR_WINDOW_BINS):
     n_bins = len(e)
     if dirs is None:
         return np.zeros(n_bins), np.tile([1.0, 0.0, 0.0], (n_bins, 1))
-    k = np.ones(int(win))
+    # a window longer than the echogram would make 'same' return the window's length
+    k = np.ones(max(1, min(int(win), n_bins)))
     es = np.convolve(e, k, "same")
     ds = np.stack([np.convolve(dirs[:, i], k, "same") for i in range(3)], axis=1)
     dn = np.linalg.norm(ds, axis=1)

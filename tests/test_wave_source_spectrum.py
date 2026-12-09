@@ -25,7 +25,7 @@ def test_on_axis_normalised_tables_leave_the_wave_band_untouched():
     src = _source(_table(np.ones(7), [0.8, 0.6, 0.4, 0.3, 0.2, 0.2, 0.2]))
     assert wave_source_gains_db(src, BakeConfig(), 400.0) is None
     ir = np.random.default_rng(1).standard_normal((2000, 2))
-    assert _wave_spectrum(ir, src, BakeConfig(), 400.0) is ir
+    assert _wave_spectrum(ir, src, BakeConfig(wave_air=False), 400.0) is ir
     assert wave_source_gains_db(SourceDef(name="o", position=np.zeros(3)), BakeConfig(),
                                 400.0) is None
 

@@ -121,3 +121,41 @@ def test_ear_responses_do_not_depend_on_the_directions_asked_before(tmp_path):
     fresh = HrtfSet(path, FS)
     for a, b in zip(warm.ear_responses(d2, basis, 256), fresh.ear_responses(d2, basis, 256)):
         assert np.array_equal(a, b)
+
+
+def _band_coherence(x, fs, lo, hi):
+    L, R = np.fft.rfft(x[0]), np.fft.rfft(x[1])
+    f = np.fft.rfftfreq(len(x[0]), 1.0 / fs)
+    s = (f >= lo) & (f < hi)
+    return float(np.sum((L[s] * np.conj(R[s])).real)
+                 / np.sqrt(np.sum(np.abs(L[s]) ** 2) * np.sum(np.abs(R[s]) ** 2)))
+
+
+def test_diffuse_tail_keeps_its_coherence_and_a_directional_one_its_side():
+    """A diffuse echogram whose 1 ms bins each hold a few deposits has a random mean
+    direction per bin. The tail must keep the coherence it is given (0.9 in the
+    125 Hz band) instead of being lateralised at random from bin to bin. A field that
+    really comes from one side keeps its interaural level difference."""
+    from auralis.engine.bands import N_BANDS
+    from auralis.engine.hrtf import late_tail_binaural
+    rng = np.random.default_rng(5)
+    n_bins, bin_dt = 400, 0.001
+    t = (np.arange(n_bins) + 0.5) * bin_dt
+    hist = np.exp(-t / 0.08)[None, :].repeat(N_BANDS, 0)
+    rho = np.array([0.9, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0])
+    right = np.array([0.0, -1.0, 0.0])
+    # four deposits per bin from random directions: the raw mean is far from zero
+    d = rng.standard_normal((n_bins, 4, 3))
+    d /= np.linalg.norm(d, axis=2, keepdims=True)
+    dirs = d.sum(axis=1) / 4.0 * hist.sum(axis=0)[:, None]
+    n = int(n_bins * bin_dt * FS)
+    coh = []
+    for seed in range(6):
+        L, R = late_tail_binaural(hist, dirs, bin_dt, FS, n, right, 343.0,
+                                  np.random.default_rng(seed), rho=rho)
+        coh.append(_band_coherence((L, R), FS, 100.0, 160.0))
+    assert abs(np.mean(coh) - 0.9) < 0.06
+    side = np.tile(right, (n_bins, 1)) * hist.sum(axis=0)[:, None]
+    L, R = late_tail_binaural(hist, side, bin_dt, FS, n, right, 343.0,
+                              np.random.default_rng(0), rho=rho)
+    assert 10 * np.log10(np.sum(R ** 2) / np.sum(L ** 2)) > 8.0
