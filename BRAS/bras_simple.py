@@ -20,23 +20,86 @@ import bras_style                                   # noqa: E402 (shared style)
 
 C_SCENE1 = 343.6      # 20.3 C (BRAS documentation)
 
-# ERRATUM scene 01: the SOFA ReceiverPosition carry z+0.240 m with
-# respect to the labels of the official diagram (which prevail,
-# cf. Documentation.pdf) AND to the measured acoustics (Delta of the
-# dips and of the arrivals checked on 4 pairs within 1-2 %). True
-# heights, symmetric with the sources:
+# ERRATUM scene 01: the SOFA heights do not match the official scene
+# descriptions (labelled diagrams, skp and obj, which prevail per
+# Documentation.pdf). The ReceiverPosition heights of each SOFA file
+# belong to another sub-scene (Rigid carries the Diffuse heights,
+# Absorbing the Rigid ones, Diffuse the Absorbing ones), and the
+# EmitterPosition heights are the Rigid ones in all three files. The
+# measured arrivals confirm the diagrams (dip spacing and reflection
+# delays within 1-2 %). Rigid heights, from the diagram:
+SCENE1_LS_Z = {1: 1.500, 2: 2.121, 3: 2.598}
 SCENE1_MP_Z = {1: 1.500, 2: 2.121, 3: 2.598, 4: 1.573}
+# In each sub-scene every transducer was raised by the height of the
+# reflecting surface (20 mm Rockfon, 240 mm highest diffuser slats), so
+# that it stays at the same height above that surface. The harness puts
+# the Rockfon impedance on z = 0, the top of the layer, so the Absorbing
+# condition keeps the Rigid heights. The diffuser stands on the floor at
+# z = 0, so the Diffuse condition takes the full 0.240 m lift.
+SCENE1_LIFT = {"rigid": 0.0, "absorbing": 0.0, "diffuse": 0.240,
+               "diffusing": 0.240}
 
 
-def fix_scene1_positions(pairs_dict):
+# Footprint of the 7 x 7 Rockfon tiles of the Absorbing sub-scene (official obj):
+# x0, x1, y0, y1 (m).
+ABSORBER_PATCH = (3.397, 7.603, 0.881, 5.087)
+# Plane 12 mm MDF of the slats, 125 Hz-8 kHz.
+SLAT_ALPHA_MDF = (0.05, 0.05, 0.05, 0.05, 0.04, 0.04, 0.04)
+# The generic "Wooden chair" preset another tool used for the diffuser of this scene
+# (125 Hz-8 kHz). Not BRAS data: for comparison runs only.
+SLAT_ALPHA_WOODEN_CHAIR = (0.06, 0.07, 0.10, 0.11, 0.12, 0.12, 0.12)
+
+
+def _alpha7(text):
+    """argparse type: 7 comma-separated alphas, or the name 'wooden-chair'."""
+    if text.strip().lower() == "wooden-chair":
+        return SLAT_ALPHA_WOODEN_CHAIR
+    vals = tuple(float(v) for v in text.split(","))
+    if len(vals) != 7 or not all(0.0 <= v < 1.0 for v in vals):
+        raise ValueError("7 alphas in [0, 1) expected, got %r" % text)
+    return vals
+
+
+def fix_scene1_positions(pairs_dict, condition="rigid", lift=True):
+    """Replace the SOFA heights of scene 01 by those of the scene
+    description of `condition`. lift=False keeps the Rigid heights for
+    every condition (the geometry used before the lift was known)."""
+    dz = SCENE1_LIFT.get(condition.lower(), 0.0) if lift else 0.0
     out = {}
     for key, (src, mic, ir, fs) in pairs_dict.items():
+        ls = int(key.split("-")[0][2:])
         mp = int(key.split("MP")[1])
+        src = src.copy()
         mic = mic.copy()
+        if ls in SCENE1_LS_Z:
+            src[2] = SCENE1_LS_Z[ls] + dz
         if mp in SCENE1_MP_Z:
-            mic[2] = SCENE1_MP_Z[mp]
+            mic[2] = SCENE1_MP_Z[mp] + dz
         out[key] = (src, mic, ir, fs)
     return out
+
+
+# Aim of the three Genelec 8020c of scene 01 (diagram: (phi, theta) =
+# (0, -30 / -45 / -60) deg): each one faces +x, tilted down at the
+# reflection point.
+SCENE1_LS_ELEV_DEG = {1: -30.0, 2: -45.0, 3: -60.0}
+# Below its 3 kHz crossover only the Genelec 8020 woofer radiates. The
+# maker's dimensioned drawing puts the woofer centre 44 mm below the BRAS
+# reference point (the acoustic axis, between the two drivers), along the
+# loudspeaker's own vertical: the same value as the RS5-RS7 harnesses.
+GENELEC_WOOFER_DZ = -0.044
+
+
+def scene1_source_point(src, pair, dz):
+    """Simulated source of a scene 01 pair: the BRAS point moved by dz (m)
+    along the vertical of its tilted loudspeaker. dz = 0 keeps it."""
+    src = np.asarray(src, float)
+    if dz == 0.0:
+        return src.copy()
+    el = np.radians(SCENE1_LS_ELEV_DEG[int(pair.split("-")[0][2:])])
+    fwd = np.array([np.cos(el), 0.0, np.sin(el)])
+    up = np.array([0.0, 0.0, 1.0]) - fwd[2] * fwd
+    return src + dz * up / np.linalg.norm(up)
 
 
 # ---------------------------------------------------------------- SOFA
@@ -75,9 +138,12 @@ def load_sofa(scene_dir, condition):
 
 # ------------------------------------------------------ scene builders
 def scene01(condition, domain, rockfon=None, diffuse_phase="low",
-            diffuse_full=False, slat_width=0.120):
+            diffuse_full=False, slat_width=0.120, slat_alpha=None,
+            absorber_patch=False):
     """Floor spanning the whole domain ('infinite' plane), material set
-    by the condition. domain = (x0, x1, y0, y1); rockfon = (gi, A, l)."""
+    by the condition. domain = (x0, x1, y0, y1); rockfon = (gi, A, l).
+    absorber_patch: the Rockfon covers only its real footprint, rigid
+    floor around it (otherwise it covers the whole floor)."""
     x0, x1, y0, y1 = domain
     tv = np.array([[[x0, y0, 0], [x1, y0, 0], [x1, y1, 0]],
                    [[x0, y0, 0], [x1, y1, 0], [x0, y1, 0]]], float)
@@ -96,8 +162,32 @@ def scene01(condition, domain, rockfon=None, diffuse_phase="low",
         # multi-angle alphas: the reflection PHASE then comes out
         # right by construction (an alpha-only fit is blind to phase,
         # unusable for an interference bench).
-        s.mat_phys = [{"layers": [{"model": "miki",
-                                   "sigma": 127128.0, "d": 0.020}]}]
+        rock = {"layers": [{"model": "miki", "sigma": 127128.0, "d": 0.020}]}
+        s.mat_phys = [rock]
+        if absorber_patch:
+            # 7 x 7 tiles of 0.6 m (official obj). The impedance stays on
+            # z = 0, the top of the layer; the 20 mm step at the patch edge
+            # to the rigid floor is left out.
+            px0, px1, py0, py1 = ABSORBER_PATCH
+            cx0, cx1 = max(px0, x0), min(px1, x1)
+            cy0, cy1 = max(py0, y0), min(py1, y1)
+            rects = [((cx0, cx1, cy0, cy1), 1),
+                     ((x0, cx0, y0, y1), 0), ((cx1, x1, y0, y1), 0),
+                     ((cx0, cx1, y0, cy0), 0), ((cx0, cx1, cy1, y1), 0)]
+            tvs, mats = [], []
+            for (a0, a1, b0, b1), m in rects:
+                if a1 - a0 < 1e-6 or b1 - b0 < 1e-6:
+                    continue
+                tvs += [[[a0, b0, 0], [a1, b0, 0], [a1, b1, 0]],
+                        [[a0, b0, 0], [a1, b1, 0], [a0, b1, 0]]]
+                mats += [m, m]
+            s.tri_verts = np.asarray(tvs, float)
+            s.tri_mat = np.asarray(mats, np.int32)
+            s.mat_names = ["floor", "rockfon"]
+            s.absorption = np.zeros((2, 7), np.float32)
+            s.scattering = np.zeros((2, 7), np.float32)
+            s.transmission = np.zeros((2, 7), np.float32)
+            s.mat_phys = [None, rock]
     elif condition.lower() in ("diffuse", "diffusing"):
         # BRAS 1-D diffuser (skp labels + geometric consistency):
         # 33 MDF slats 120 mm wide, 1 mm spacing, alternating heights
@@ -137,9 +227,10 @@ def scene01(condition, domain, rockfon=None, diffuse_phase="low",
         s.tri_verts = np.asarray(tvs, float)
         s.tri_mat = np.asarray(mats, np.int32)
         s.mat_names = ["floor", "mdf12"]
+        if slat_alpha is None:
+            slat_alpha = SLAT_ALPHA_MDF
         s.absorption = np.array([[0, 0, 0, 0, 0, 0, 0],
-                                 [0.05, 0.05, 0.05, 0.05,
-                                  0.04, 0.04, 0.04]], np.float32)
+                                 list(slat_alpha)], np.float32)
         s.scattering = np.zeros((2, 7), np.float32)
         s.transmission = np.zeros((2, 7), np.float32)
     else:
@@ -339,6 +430,22 @@ def main():
     ap.add_argument("--slat-width", type=float, default=0.120,
                     help="width of the diffuser slats (m), pitch 0.121: 0.120 leaves the "
                          "1 mm gaps of the official model, 0.121 closes them (A/B test)")
+    ap.add_argument("--slat-alpha", type=_alpha7, default=SLAT_ALPHA_MDF,
+                    help="7 octave alphas (125 Hz-8 kHz) of the diffuser slats, comma "
+                         "separated. Default: plane MDF. 'wooden-chair' gives the generic "
+                         "preset another tool used for this scene (comparison only)")
+    ap.add_argument("--absorber-patch", action="store_true",
+                    help="Rockfon on its real 4.2 x 4.2 m footprint only, rigid floor "
+                         "around it (default: Rockfon on the whole floor)")
+    ap.add_argument("--src-dz", type=float, default=0.0,
+                    help="move the simulated source by this much (m) along the vertical "
+                         "of its tilted loudspeaker; %g puts it at the Genelec woofer, "
+                         "the only driver below 3 kHz. 0 (default): the BRAS reference "
+                         "point" % GENELEC_WOOFER_DZ)
+    ap.add_argument("--no-lift", action="store_true",
+                    help="keep the Rigid heights in every condition, without the "
+                         "0.24 m lift of the Diffuse scene description (replays the "
+                         "geometry used before the lift was known)")
     ap.add_argument("--margin", type=float, default=1.6,
                     help="lateral margin of the domain (m)")
     ap.add_argument("--out", default="out_rs1")
@@ -358,6 +465,20 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     rf = None
+    _meas = {}
+
+    def measured(cond):
+        """Measured IRs of one condition with the scene-description
+        positions of that condition (cached per process)."""
+        if cond not in _meas:
+            _meas[cond] = fix_scene1_positions(
+                load_sofa(args.scene_dir, cond), cond,
+                lift=not args.no_lift)
+        return _meas[cond]
+
+    def sim_source(cond, pair):
+        """Source position given to the solver (woofer offset applied)."""
+        return scene1_source_point(measured(cond)[pair][0], pair, args.src_dz)
 
     def npz_path(cond, pair):
         return os.path.join(args.out, "%s%s_%s.npz"
@@ -366,11 +487,11 @@ def main():
     def do_one(cond, pair):
         """ONE simulation (condition, pair) -> npz. Runs in the
         current process (worker mode or --no-subprocess)."""
-        meas0 = fix_scene1_positions(
-            load_sofa(args.scene_dir, args.conditions[0]))
-        measC = meas0 if cond == args.conditions[0] else             fix_scene1_positions(load_sofa(args.scene_dir, cond))
+        meas0 = measured(args.conditions[0])
+        measC = measured(cond)
         s_, m_, ref, fs = measC[pair]
         src, mic = s_, m_
+        s_ = sim_source(cond, pair)
         dom = (min(src[0], mic[0]) - args.margin,
                max(src[0], mic[0]) + args.margin,
                min(src[1], mic[1]) - args.margin,
@@ -386,7 +507,9 @@ def main():
         sc = scene01(cond, dom, rockfon=rf,
                      diffuse_phase=args.diffuse_phase,
                      diffuse_full=args.diffuse_full,
-                     slat_width=args.slat_width)
+                     slat_width=args.slat_width,
+                     slat_alpha=args.slat_alpha,
+                     absorber_patch=args.absorber_patch)
         ir, info = run_pair(sc, s_, m_, fs, args.fc,
                             args.win + 0.015, args.engine,
                             args.max_cells)
@@ -403,7 +526,8 @@ def main():
                        20 * np.log10(np.abs(R) + 1e-15))
         np.savez(npz_path(cond, pair), ir=ir, fs=fs, grid=grid,
                  tf_sim=ds, tf_ref=dr, fc=args.fc, win=args.win,
-                 diffuse_phase=args.diffuse_phase)
+                 diffuse_phase=args.diffuse_phase,
+                 src=np.asarray(s_, float), mic=np.asarray(m_, float))
         print("[bench] %s %s: [%s] %d cells; TF %d pts"
               % (cond, pair, info.engine, info.n_air, len(grid)))
 
@@ -419,6 +543,20 @@ def main():
     # --report-only: pairs skipped for lack of npz (we still report on
     # the cached ones instead of dropping the whole report)
     report_only_missing = set()
+
+    def cached_positions_match(z, cond, pair):
+        """An npz is reusable only if it was computed with the positions
+        this run uses. Caches without stored positions predate the lift
+        and the woofer offset: Rigid heights for every condition, source
+        at the BRAS point."""
+        mic = measured(cond)[pair][1]
+        src = sim_source(cond, pair)
+        if "src" in z and "mic" in z:
+            return bool(np.allclose(z["src"], src, atol=1e-4) and
+                        np.allclose(z["mic"], mic, atol=1e-4))
+        rigid = fix_scene1_positions({pair: measured(cond)[pair]}, "rigid")
+        return bool(np.allclose(rigid[pair][0], src, atol=1e-4) and
+                    np.allclose(rigid[pair][1], mic, atol=1e-4))
 
     def run_tier(prefix, fc_t, fmin_t, fmax_t, dfull):
         """Run or load every (cond, pair) of one tier; returns
@@ -436,10 +574,15 @@ def main():
                 usable = False
                 if os.path.exists(pth) and not args.force:
                     z = np.load(pth, allow_pickle=True)
-                    if "fc" not in z or abs(float(z["fc"]) - fc_t) \
-                            < 1e-6:
+                    fc_ok = "fc" not in z or abs(float(z["fc"]) - fc_t) < 1e-6
+                    pos_ok = cached_positions_match(z, cond, pair)
+                    if fc_ok and pos_ok:
                         usable = True
                         print("[bench] %s%s %s: cached"
+                              % (prefix, cond, pair))
+                    elif fc_ok:
+                        print("[bench] %s%s %s: cached npz made with other "
+                              "source/microphone positions, not reused"
                               % (prefix, cond, pair))
                 if not usable:
                     if args.report_only:
@@ -463,7 +606,14 @@ def main():
                            "--margin", str(args.margin),
                            "--diffuse-phase", args.diffuse_phase,
                            "--slat-width", repr(args.slat_width),
+                           "--slat-alpha", ",".join(repr(float(a)) for a in args.slat_alpha),
                            "--npz-prefix", prefix]
+                    if args.no_lift:
+                        cmd += ["--no-lift"]
+                    if args.src_dz:
+                        cmd += ["--src-dz", repr(args.src_dz)]
+                    if args.absorber_patch:
+                        cmd += ["--absorber-patch"]
                     if dfull:
                         cmd += ["--diffuse-full"]
                     cmd += ["--out", args.out]

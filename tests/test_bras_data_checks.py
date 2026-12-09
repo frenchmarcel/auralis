@@ -157,7 +157,7 @@ def test_scene01_erratum():
     PAIRS = [(1, 1), (2, 1), (3, 1), (1, 3)]
     wavdir = None
     for root, _, files in os.walk(scene):
-        if any(f.startswith("scene1_RIR_Rigid") and
+        if any(f.startswith(("scene1_RIR_Rigid", "RS1_RIR_Rigid")) and
                f.endswith(".wav") for f in files):
             wavdir = root
     assert wavdir, "Rigid wav files not found under %s" % scene
@@ -182,8 +182,7 @@ def test_scene01_erratum():
 
     ev, es = [], []
     for ls, mp in PAIRS:
-        x, _ = _read_wav(os.path.join(
-            wavdir, "scene1_RIR_Rigid_LS%d_MP%d.wav" % (ls, mp)))
+        x, _ = _read_wav(_scene01_wav(wavdir, "Rigid", ls, mp))
         dm = delta_measured(x)
         ev.append(abs(dm - delta_geo(ls, mp, Z_VRAI[mp]))
                   / delta_geo(ls, mp, Z_VRAI[mp]))
@@ -193,6 +192,56 @@ def test_scene01_erratum():
     print("test_scene01_erratum: diagram %.1f %% / SOFA %.1f %%"
           % (100 * mv, 100 * ms))
     assert mv < 0.03 and ms > 2.5 * mv
+
+
+def _scene01_wav(scene, cond, ls, mp):
+    """Path of a scene 01 RIR wav; both the old and the current file names."""
+    for root, _, files in os.walk(scene):
+        for pre in ("RS1_RIR_", "scene1_RIR_"):
+            fn = "%s%s_LS%d_MP%d.wav" % (pre, cond, ls, mp)
+            if fn in files:
+                return os.path.join(root, fn)
+    raise AssertionError("%s LS%d MP%d wav not found under %s" % (cond, ls, mp, scene))
+
+
+def test_scene01_diffuse_lift():
+    """Diffuse sub-scene: sources and microphones stand 0.24 m higher than in
+    the Rigid one (diagram, skp, obj). The first reflection, off the tops of
+    the high slats, then comes at the Rigid delay after the direct sound; with
+    the Rigid heights it would come 0.6-0.8 ms earlier."""
+    scene = os.environ.get("BRAS_SCENE01_DIR")
+    if not scene:
+        return _skip("test_scene01_diffuse_lift", "BRAS_SCENE01_DIR")
+    LS = {1: (2.902, 1.500), 2: (3.379, 2.121)}
+    MP = {1: (8.098, 1.500), 4: (8.098, 1.573)}
+    PAIRS = [(1, 1), (2, 1), (2, 4)]
+
+    def delay_geo(ls, mp, lift, top=0.24):
+        (xs, zs), (xm, zm) = LS[ls], MP[mp]
+        zs, zm = zs + lift - top, zm + lift - top
+        return (np.hypot(xm - xs, zs + zm) - np.hypot(xm - xs, zs - zm)) / C
+
+    def delay_measured(x):
+        h = np.abs(x)
+        k = int(np.nonzero(h > 0.2 * h.max())[0][0])
+        k += int(np.argmax(h[k:k + int(0.0006 * FS)]))
+        # first strong arrival after the direct lobe (later slat echoes can be
+        # as strong as the first one, so not the global maximum)
+        a = k + int(0.0004 * FS)
+        j = a + int(np.nonzero(h[a:] > 0.3 * h[k])[0][0])
+        j += int(np.argmax(h[j:j + int(0.0003 * FS)]))
+        return (j - k) / FS
+
+    e_lift, e_old = [], []
+    for ls, mp in PAIRS:
+        x, _ = _read_wav(_scene01_wav(scene, "Diffuse", ls, mp))
+        dm = delay_measured(x)
+        e_lift.append(abs(dm / delay_geo(ls, mp, 0.24) - 1))
+        e_old.append(abs(dm / delay_geo(ls, mp, 0.0) - 1))
+    ml, mo = float(np.mean(e_lift)), float(np.mean(e_old))
+    print("test_scene01_diffuse_lift: lifted %.1f %% / Rigid heights %.1f %%"
+          % (100 * ml, 100 * mo))
+    assert ml < 0.04 and mo > 5 * ml
 
 
 # ------------------------------------------------------------- CR2
@@ -313,7 +362,8 @@ def test_cr2_8k_comparability():
 if __name__ == "__main__":
     fails = 0
     for t in (test_rockfon_fit, test_genelec_phase,
-              test_scene01_erratum, test_dodeca_source_lvl,
+              test_scene01_erratum, test_scene01_diffuse_lift,
+              test_dodeca_source_lvl,
               test_cr2_8k_comparability):
         try:
             t()
