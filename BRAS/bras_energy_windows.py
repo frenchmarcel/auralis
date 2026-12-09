@@ -1,5 +1,7 @@
 """Energy per time window, relative to the direct sound, simulated against measured, per
-octave and averaged over the pairs: python BRAS/bras_energy_windows.py <manifest> <run_dir>"""
+octave and averaged over the pairs (or per pair with --pairs):
+python BRAS/bras_energy_windows.py <manifest> <run_dir> [--pairs]"""
+import argparse
 import json
 import os
 import sys
@@ -33,25 +35,36 @@ def windows_db(ir, fs):
     return 10.0 * np.log10(np.maximum(out, 1e-30) / np.maximum(out[:, :1], 1e-30))
 
 
+def print_table(title, d):
+    """One table of simulated minus measured window energies (octaves x windows)."""
+    print(title)
+    print("octave " + "".join("%9s" % lab for lab in LABELS[1:]))
+    for b, c in enumerate(CENTERS):
+        print("%6s " % ("%g" % c if c < 1000 else "%gk" % (c / 1000)) + "".join("%+9.1f" % v for v in d[b, 1:]))
+
+
 def main():
-    man_path, run_dir = sys.argv[1], sys.argv[2]
-    base = os.path.dirname(os.path.abspath(man_path))
-    man = json.load(open(man_path))
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("manifest")
+    ap.add_argument("run_dir")
+    ap.add_argument("--pairs", action="store_true", help="also print one table per pair")
+    a = ap.parse_args()
+    base = os.path.dirname(os.path.abspath(a.manifest))
+    man = json.load(open(a.manifest))
     diffs = []
     for p in man["pairs"]:
-        sim_path = os.path.join(run_dir, "%s_sim.wav" % p["label"])
+        sim_path = os.path.join(a.run_dir, "%s_sim.wav" % p["label"])
         if not os.path.exists(sim_path) or not p.get("reference_wav"):
             continue
         data, fs = read_wav(sim_path)
         sim = data.mean(axis=1) if data.ndim == 2 else data
         ref, _ = load_reference(os.path.join(base, p["reference_wav"]), fs)
         diffs.append(windows_db(sim, fs) - windows_db(ref, fs))
+        if a.pairs:
+            print_table("%s: simulated minus measured, dB" % p["label"], diffs[-1])
     d = np.mean(diffs, axis=0)
-    print("%s: %d pairs; simulated minus measured, dB, energy per window relative to the "
-          "0-5 ms window (direct sound)" % (os.path.basename(man_path), len(diffs)))
-    print("octave " + "".join("%9s" % lab for lab in LABELS[1:]))
-    for b, c in enumerate(CENTERS):
-        print("%6s " % ("%g" % c if c < 1000 else "%gk" % (c / 1000)) + "".join("%+9.1f" % v for v in d[b, 1:]))
+    print_table("%s: %d pairs; simulated minus measured, dB, energy per window relative to the "
+                "0-5 ms window (direct sound)" % (os.path.basename(a.manifest), len(diffs)), d)
 
 
 if __name__ == "__main__":

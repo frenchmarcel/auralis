@@ -15,10 +15,15 @@ each room separately, with Eyring.
 
 | Door | Materials | Mean | ≤ 1 JND | T30 | C50 | Ts | Level |
 |---|---|---|---|---|---|---|---|
-| 30.4° | fitted | **3.01** | **26 %** | 4.44 | 2.39 | 4.01 | 1.18 |
-| 4.1° | fitted | **3.99** | **18 %** | 6.81 | 2.39 | 5.19 | 1.56 |
-| 30.4° | initial (blind) | 3.91 | 26 % | 7.49 | 2.23 | 3.73 | 2.21 |
-| 4.1° | initial (blind) | 4.46 | 23 % | 5.41 | 3.28 | 6.93 | 2.21 |
+| 30.4° | fitted | **2.90** | **29 %** | 4.32 | 2.27 | 3.79 | 1.21 |
+| 4.1° | fitted | **3.89** | **21 %** | 6.79 | 2.22 | 4.93 | 1.61 |
+| 30.4° | initial (blind) | 4.05 | 24 % | 7.33 | 2.60 | 3.97 | 2.31 |
+| 4.1° | initial (blind) | 4.68 | 20 % | 5.61 | 3.61 | 7.08 | 2.41 |
+
+With the previous engine defaults (see CR2): 3.01 / 26 % and 3.99 / 18 % with the fitted
+materials, 3.91 / 26 % and 4.46 / 23 % with the initial ones. Over three random seeds, the
+fitted runs gain 0.06 JND on average (2.96 → 2.90 and 3.94 → 3.88), mostly from the air
+absorption now applied to the wave band.
 
 ## What remains, and why
 
@@ -30,9 +35,28 @@ each room separately, with Eyring.
 - **At 4.1°, the door leaves a slot of about 4 cm**, thinner than a grid cell. It is a sub-cell
   opening (`auralis/engine/subcell.py`). Its conductance is uncertain by 10-15 %, which weighs
   about 0.05 JND. Nothing is tuned on it.
-- **The laboratory's early decay is too slow** (EDT +16 to +40 % at 500 Hz-2 kHz, C50 2-3 dB
-  low). Its absorption is concentrated and its scattering is low, as in CR3 and CR4. We do not
-  add scattering to correct it.
+- **The laboratory's decay is too slow, because of narrow gaps in the BRAS model.** The
+  response is right up to 80 ms after the direct sound and 2 to 8 dB too strong after 150 ms.
+  BRAS models the equipment as simple boxes, which stand 1 to 7 cm from the walls. 12 % of the
+  laboratory's surface (23.9 of 194.7 m²) faces another surface less than 10 cm away. Rays
+  rarely reach these faces, so they absorb little. BRAS fitted its absorption with Eyring's
+  formula, which counts the whole area. Cut out of the model with its door shut, the
+  laboratory gives a ray T30 of 1.07 s at 1 kHz against 0.78 s for Eyring with the same
+  absorption (0.80 to 0.83 s measured). The engine itself matches Eyring and radiosity within
+  3 % in boxes of the same size. CR2 has 2.3 % of its area in such gaps, CR3 0.4 % and CR4
+  0.1 % (`../bras_gap_area.py`). This is why CR1 is much worse than the other rooms on EDT and
+  Ts.
+- **A sensitivity test, not used for the published numbers.** Moving the absorption of the
+  hidden faces of the tables to their visible faces, with the same total absorption area as
+  BRAS, gives 2.63 JND instead of 3.01 at 30.4° (EDT error of the microphone mean 30.5 →
+  22.1 %, Ts 35.1 → 24.3 %), and 3.63 instead of 3.97 at 4.1°. It is not adopted: the rule has
+  a threshold and was found while looking at this room, which is too close to a fit.
+- **The reverberation chamber loses more energy than the model**, about 0.5 to 1.6 m² of
+  absorption at both door angles, more with the door nearly shut. The door itself is right
+  (opening 1.48 × 2.14 m in a 0.57 m wall, leaf of 1.33 m at the documented angle, hinge on
+  the side of the photos, no transmission in the material data). The source directivity, the
+  scattering, the receiver size and the image-source order were checked too: none of them
+  explains the gap.
 
 ## Geometry
 

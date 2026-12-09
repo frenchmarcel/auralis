@@ -15,14 +15,23 @@ within 1 JND. Parameters use the omni response, like the BRAS microphone, in tru
 
 | Run | Reading | Mean | ≤ 1 JND | T30 | C50 | Ts | Level |
 |---|---|---|---|---|---|---|---|
-| `reference_run/` (2026-11-10) | published | **1.09** | **67 %** | 1.11 | 1.10 | 1.01 | 1.14 |
+| `reference_run/` | published | **1.10** | **64 %** | 1.15 | 1.17 | 0.97 | 1.12 |
+| (previous defaults) | one tail seed for every pair, tail matched per window, no air in the wave band | 1.09 | 67 % | 1.11 | 1.10 | 1.01 | 1.14 |
 | `reference_run_2026-11-10_flatwave/` | no source spectrum in the wave band | 1.07 | 68 % | 1.10 | 1.10 | 1.01 | 1.06 |
 | `reference_run_ears/` | ears, older default | 1.15 | 61 % | 1.09 | 1.16 | 0.96 | 1.41 |
 
 - **Published:** omni metrics and the current engine defaults: size-dependent scattering
   (`rbs_scattering`, exact against image sources and radiosity,
-  `../../tools/ga_reference_box.py`), a 16 Hz subsonic cut on the wave band, and the speed of
-  sound of humid air (Cramer).
+  `../../tools/ga_reference_box.py`), a 16 Hz subsonic cut on the wave band, the speed of
+  sound of humid air (Cramer), air absorption in the wave band (`wave_air`), and a late tail
+  that is one realisation of a diffuse field per position (`tail_seed="position"`,
+  `tail_match="expected"`).
+- **Previous defaults:** every pair had the same tail noise, matched to the echogram over short
+  windows. The EDT then hardly changed from one position to the next: its standard deviation
+  over the 10 pairs was 0.011 / 0.010 / 0.005 s at 1 / 2 / 4 kHz, against 0.059 / 0.049 /
+  0.032 s measured. The published run gives 0.133 / 0.045 / 0.053 s (one realisation;
+  `../bras_spread.py report.csv`). The mean score changes by less than its spread over random
+  seeds (about ±0.03).
 - **Source spectrum:** the wave band radiates the power per octave of the source table
   (+0.91 / +0.28 / +0.27 dB at 125 / 250 / 500 Hz), like the geometrical solver. Without it,
   it radiates the power of the 1 kHz band. This is an engine fix, not a fit.
@@ -98,12 +107,27 @@ machine. Labelled exception: the binaural session decayed about 12 % faster than
 session. For this test only, a uniform absorption per octave corrects the room
 (`--no-session-fit` keeps the published materials).
 
+## Binaural validation
+
+```bash
+python3 BRAS/CR2/binaural_validation.py --session-fit CR2    # needs h5py; matplotlib for figures
+```
+
+It compares the measured binaural responses of CR2, CR3 and CR4 (FABIAN at MP6, QSC-K8 at
+LS3-LS7) with simulated ones in the published configuration of each room: spectra per ear,
+ITD, ILD, IACC, per-ear parameters and the late interaural coherence. It writes
+`run_binaural/report.txt` and `report.json`, and the figures of the documentation page
+(`docs/validation/binaural.md`). `--session-fit CR2` adds the labelled secondary line with the
+absorption of the binaural session. `--simulate-only` computes the responses from the positions
+kept in `run_binaural/`, `--no-simulate` analyses cached responses only.
+
 ## Files
 
 - `cr2_run.py`: the room bench (CR1 to CR4). `plot.py`, `figures/`: the figures.
 - `relabel_cr2_obj.py`, `check_obj_areas.py`: geometry fix and area check.
 - `cr2_dodecahedron_*.json`: manifests. `*_directivity.json`: source directivities.
 - `listening_test.py`, `listening_test_page.html`: the listening test.
+- `binaural_validation.py`, `run_binaural/`: the binaural validation (CR2, CR3, CR4).
 - `binaural_lowband.py`, `binaural_lowband_run/`: binaural low end of the wave band.
 - `reference_run_ears/report_engine_bands.*`: the ears run on the old engine bands.
 - Earlier runs: `reference_run_2026-11-06/` (dry-air speed of sound),

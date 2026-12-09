@@ -108,10 +108,11 @@ tuned to the measurements.
 
 | Scene | Metric | Result |
 |---|---|---|
-| CR2, seminar room | Mean error over T30, C50, Ts and level | 1.09 JND, 67 % within 1 JND |
-| CR3, chamber music hall | Same | 1.51 JND, 40 % within 1 JND |
-| CR4, auditorium | Same | 1.86 JND, 37 % within 1 JND |
-| CR1, coupled rooms, door at 30.4° | Same | 3.01 JND, 26 % within 1 JND |
+| CR2, seminar room | Mean error over T30, C50, Ts and level | 1.10 JND, 64 % within 1 JND |
+| CR3, chamber music hall | Same | 1.49 JND, 42 % within 1 JND |
+| CR4, auditorium | Same | 1.88 JND, 35 % within 1 JND |
+| CR1, coupled rooms, door at 30.4° | Same | 2.90 JND, 29 % within 1 JND |
+| RS1, reflection from a plane | Transfer-function difference, absorber / diffuser | 0.825 / 0.826 |
 | RS7, rows of seats | Insertion loss, third octaves (raw transfer function) | 0.901 (0.770) |
 | RS6, a finite body | Same | 0.888 (0.671) |
 | RS5, a screen edge | Same | 0.913 (0.642) |

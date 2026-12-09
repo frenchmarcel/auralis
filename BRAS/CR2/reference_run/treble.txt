@@ -1,0 +1,2 @@
+runs/pub/cr2_dodecahedron_fitted31_dir/report.csv, octaves 125-4k, mean of the microphones
+  T30 5.3 %  EDT 7.3 %  Ts 8.0 %  C80 -0.61 dB  T20 5.9 %  C50 -0.34 dB  D50 -0.02
