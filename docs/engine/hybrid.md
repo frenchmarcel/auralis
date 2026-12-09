@@ -53,3 +53,9 @@ measurements. See {doc}`../user-guide/results`.
 Auralis keeps the omni response of each band. You can read the parameters of
 the hybrid, of the geometrical band over the full range, or of the wave band
 alone.
+
+## Equations and references
+
+The crossover, the transition frequency and the level formulas are in part 3
+of {doc}`equations`. The Schroeder frequency and the Waterhouse factor are
+listed in {ref}`bib-ga`.

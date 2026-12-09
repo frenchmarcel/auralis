@@ -32,11 +32,11 @@ omni microphone of BRAS, in true octave bands.
 
 | Scene | Room | Mean error | Share within 1 JND |
 |---|---|---|---|
-| CR2 | Seminar room | 1.09 JND | 67 % |
-| CR3 | Chamber music hall | 1.51 JND | 40 % |
-| CR4 | Auditorium | 1.86 JND | 37 % |
-| CR1 | Coupled rooms, door at 30.4° | 3.01 JND | 26 % |
-| CR1 | Coupled rooms, door at 4.1° | 3.99 JND | 18 % |
+| CR2 | Seminar room | 1.10 JND | 64 % |
+| CR3 | Chamber music hall | 1.49 JND | 42 % |
+| CR4 | Auditorium | 1.88 JND | 35 % |
+| CR1 | Coupled rooms, door at 30.4° | 2.90 JND | 29 % |
+| CR1 | Coupled rooms, door at 4.1° | 3.89 JND | 21 % |
 
 What is known about the remaining errors:
 
@@ -50,7 +50,11 @@ What is known about the remaining errors:
   the data sheet.
 - **CR1:** the coupling between the two rooms is right when the grid resolves
   it. The low end of the reverberant room is too long, for the same reason as
-  CR3 and CR4.
+  CR3 and CR4. The decay of the laboratory is too slow because the BRAS model
+  puts its equipment boxes 1 to 7 cm from the walls: 12 % of the laboratory's
+  surface sits in these narrow gaps, where rays rarely go, while the BRAS
+  absorption was fitted with Eyring's formula over the whole area. Details:
+  `BRAS/CR1/README.md`.
 
 ## Scenes with one object (RS scenes)
 
@@ -80,21 +84,42 @@ states.
 
 | Difference | Correlation |
 |---|---|
-| Rigid against absorbing | 0.632 |
-| Rigid against diffuser | 0.263 |
+| Rigid against absorbing | 0.825 |
+| Rigid against diffuser | 0.826 |
 
 These numbers use the anisotropic wall correction, as the other open scenes,
-on a converged grid. The settings published before used a coarser
-grid and gave 0.658 and 0.511. Those were not converged: a finer grid changes
-them, while the converged values agree across wall corrections (0.54 to 0.68
-for the absorber, 0.22 to 0.26 for the diffuser). The diffuser is still not
-well reproduced.
+on a converged grid. Two input errors held the diffuser at 0.263 before:
+
+- In the diffuser state, BRAS raised every loudspeaker and microphone by
+  240 mm, the height of the slats. Its diagrams and model show it, and the
+  measured reflection arrives at the time the raised geometry predicts. The
+  SOFA files mix up the heights of the three states, and we had kept the heights
+  of the rigid floor.
+- The source is the woofer of the loudspeaker, 44 mm below the BRAS reference
+  point, as in RS5 to RS7. The loudspeakers of RS1 are tilted, so this changes
+  the path difference between the direct sound and the reflection by about 2 cm.
+
+Both fixes come from the BRAS description and the maker's drawing, not from the
+measured responses. Details: `BRAS/RS1/README.md`.
 
 ## Exact references for the geometrical solver
 
 In a box, the geometrical solver is compared with image sources of all orders
 and with radiosity. C50 and EDT match these exact references to the second
 decimal.
+
+## Verification of the solvers
+
+The comparisons with BRAS test the whole chain against measurements. Two more
+pages test the solvers alone: against exact solutions, and against their own
+resolution (grid step, number of rays).
+
+```{toctree}
+:maxdepth: 1
+
+exact-solutions
+convergence
+```
 
 ## Outdoor propagation
 
@@ -103,6 +128,31 @@ the exact solution for a point source over an impedance plane (see
 {doc}`../engine/outdoor-ground`). Refraction by weather is checked against
 exact modes and against the 1995 benchmark cases of Attenborough et al. (see
 {doc}`../engine/outdoor-weather`).
+
+## Binaural responses
+
+BRAS also has binaural responses measured with the FABIAN head in CR2, CR3 and
+CR4. {doc}`binaural` compares them with simulated binaural responses: spectra
+at each ear, time and level differences between the ears, IACC and the
+coherence of the late field.
+
+```{toctree}
+:maxdepth: 1
+
+binaural
+```
+
+## The transition frequency
+
+{doc}`transition` runs CR1 and CR2 with the transition between the wave
+solver and the rays at 250 Hz, automatic, 710 Hz and 1 kHz. It also compares
+the hybrid with the wave solver alone up to 2 kHz, to check the joint.
+
+```{toctree}
+:maxdepth: 1
+
+transition
+```
 
 ## Reproduce the results
 

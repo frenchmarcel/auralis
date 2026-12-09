@@ -212,3 +212,8 @@ high-pass filter at 16 Hz to the output of closed rooms.
   matter less. With 47 players in the BRAS auditorium CR4 (default correction,
   142 Hz transition), the two paths differ by 0.05 dB on average per third
   octave and by 0.4 dB at most.
+
+## Equations and references
+
+The equations of the wave solver, as the code implements them, are in part 1
+of {doc}`equations`. The methods it builds on are listed in {ref}`bib-fdtd`.

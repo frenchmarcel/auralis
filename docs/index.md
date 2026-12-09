@@ -91,6 +91,7 @@ engine/hybrid
 engine/moving-sources
 engine/binaural-ambisonics
 engine/large-scenes
+engine/equations
 ```
 
 ```{toctree}
@@ -122,4 +123,5 @@ reference/environment
 reference/troubleshooting
 reference/data-licences
 reference/glossary
+reference/bibliography
 ```

@@ -57,7 +57,7 @@ ignore it too, and say so.
 
 Each path from the source to the receiver crosses its own eddies. Two paths
 close together cross nearly the same ones and stay coherent. Two paths far
-apart do not. The model is that of Clifford and Lataitis (JASA 74, 1983) as
+apart do not. The model is that of Clifford and Lataitis (JASA 73, 1983) as
 given by Attenborough, Li and Horoshenkov, *Predicting Outdoor Sound* (2007),
 section 10.5.3. The mean-square pressure of the direct and reflected waves keeps
 their two energies, but their cross term is multiplied by a coherence factor
@@ -302,3 +302,7 @@ computation was compared.
 - The shadow floor is single scattering, with straight paths and a rigid ground
   for the scattered paths by default. It is not validated against measurements.
 - The time series are not wired into the animated renders.
+
+## Equations and references
+
+The works cited on this page are listed in {ref}`bib-outdoor`.

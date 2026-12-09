@@ -75,6 +75,25 @@ follows the echogram, millisecond by millisecond. With a measured head, the
 late part takes the colour of the head in a diffuse field and the interaural
 coherence of the HRTF set. Without this, the reverberation sounds dull.
 
+**Statistics of the late part.** The echogram is a mean over many rays. It
+gives the expected energy of the response, not one response. A measured
+response is one realisation of a diffuse field: its energy fluctuates around
+that mean, and two positions in a room fluctuate independently. The noise of
+the late part decides how much of this the simulation keeps.
+
+- `tail_seed` picks the noise. With `"fixed"`, every source and receiver gets
+  the same noise. With `"position"`, the seed also depends on the source and
+  receiver positions. The same pair always gives the same response, and two
+  positions get independent late parts, as in a real room.
+- `tail_match` sets how closely the noise follows the echogram. With
+  `"window"`, its energy follows the echogram over short windows. This
+  removes most of the natural fluctuation, and EDT and T30 then vary much
+  less between positions than in a real room. With `"expected"`, the noise
+  follows the echogram on average only, and each response keeps the
+  fluctuations of a diffuse field.
+
+The defaults are `"position"` and `"expected"`. See {doc}`../reference/settings`.
+
 **Outputs.**
 
 - Binaural, for headphones (two channels).
@@ -170,3 +189,9 @@ and goes too far in bare rooms with parallel walls. It stays off by default.
 The geometrical solver is compared with two exact references in a box:
 image sources of all orders, and radiosity. C50 and EDT match them to the
 second decimal. See {doc}`../validation/index`.
+
+## Equations and references
+
+The equations of the geometrical solver, as the code implements them, are in
+part 2 of {doc}`equations`. The cited works are listed in {ref}`bib-ga`,
+{ref}`bib-diffraction` and {ref}`bib-air`.

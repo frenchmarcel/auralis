@@ -335,3 +335,7 @@ The wave solver handles the ground as a wall with the same model.
   around them. Only parallel edges make a pair. Three edges or more (back and
   forth between two close screens, or rows of seats) are left out: a pair whose
   path grazes a third edge on the way is not used.
+
+## Equations and references
+
+The works cited on this page are listed in {ref}`bib-outdoor`.

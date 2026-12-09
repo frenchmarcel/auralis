@@ -365,3 +365,7 @@ renders. Each of the last three says so when a weather is set.
   medium needs other equations.
 - Curved rays need a linear profile: the bake uses a linear fit of the others.
 - In the bake, the parabolic equation ignores the roughness of the ground.
+
+## Equations and references
+
+The works cited on this page are listed in {ref}`bib-outdoor`.

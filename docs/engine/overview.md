@@ -58,3 +58,9 @@ These rules guide every change to the engine.
 - **No silent fallback.** When something degrades, the engine says so.
 - **Stay exact against references.** Every faster code path must give the
   same numbers as the reference code, bit for bit where possible.
+
+## Equations and references
+
+Every scheme of the engine is written out, as the code implements it, in
+{doc}`equations`. The methods, the data and the standards are listed in
+{doc}`../reference/bibliography`.

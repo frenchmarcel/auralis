@@ -13,6 +13,13 @@ the torso filter a sound from one direction. Auralis has two heads:
 Each reflection gets the HRTF of its direction. Reflections are placed at an
 exact fractional delay with a phase ramp, so high frequencies are not lost.
 
+The late reverberation is shaped noise. With a measured head, it gets the
+diffuse-field colour of each ear and the diffuse-field coherence between the
+ears, both computed from the HRTF set. Below the transition frequency, the
+wave band gives two ear signals from probes placed so that they have the same
+diffuse-field coherence. {doc}`../validation/binaural` compares binaural
+responses simulated this way with the BRAS measurements.
+
 ## Ambisonics
 
 Ambisonics describes the sound field around the listener with spherical
@@ -86,3 +93,9 @@ order 2 and 2.97 s at order 5 on a laptop. Head tracking in the browser runs one
 convolver per channel, and the field turns in an AudioWorklet. In the browser, the
 decoded output matches the engine's rotation and decoder within 3e-7 of its peak, at
 orders 1 to 5.
+
+## Equations and references
+
+The head model, the late tail and the decoders are written out in part 5 of
+{doc}`equations`. The cited works, MagLS among them, are listed in
+{ref}`bib-binaural`.

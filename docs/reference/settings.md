@@ -38,6 +38,17 @@ simulation settings. In a script you set it yourself. See
 | `rcv_radius` | 0.3 | Radius of the receiver sphere for rays, in metres |
 | `seed` | 1234 | Random seed of the rays |
 
+## Late reverberation
+
+The late part of a response is noise shaped by the echogram. The echogram is
+a mean over many rays. These two settings decide how much of the randomness
+of a real diffuse field the noise keeps. See {doc}`../engine/geometrical-solver`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `tail_seed` | `"position"` | Seed of the late noise. `"fixed"`: every source and receiver gets the same noise, so the keys of an animated render cross-fade without beating. `"position"`: the seed also depends on the source and receiver positions, so two positions get independent late parts. With `"fixed"`, two sources at one receiver have the same late noise. Added together, as when the responses of several sources are mixed, their late parts then add coherently: two equal sources give 3 dB too much late energy. |
+| `tail_match` | `"expected"` | How closely the noise follows the echogram. `"window"`: its energy follows the echogram over short windows, which removes most of the natural fluctuation of a diffuse field. `"expected"`: it follows the echogram on average only, so each response keeps the energy fluctuations of a real diffuse field, and with them the spread of EDT and T30 between positions. |
+
 ## Wave solver
 
 | Field | Default | Meaning |
@@ -70,6 +81,8 @@ simulation settings. In a script you set it yourself. See
 | `humidity_percent` | 50.0 | Relative humidity in % |
 | `pressure_kpa` | 101.325 | Air pressure in kPa |
 | `air_cramer` | True | Speed of sound with humidity (Cramer). False uses the dry formula. |
+| `wave_air` | True | Air absorption in the wave band. The wave solver propagates in air without losses. With this option, each arrival of the wave band at time t is attenuated as ISO 9613-1 gives for the distance c·t. In a reverberation chamber this is 4 to 12 % of the absorption between 250 Hz and 1 kHz. |
+| `air_in_band` | False | Air absorption inside each octave of the late noise, per twelfth of an octave. Without it, each band of the tail decays with the air absorption of its centre frequency. In a very reverberant room this is not enough: within the 8 kHz octave the air absorption changes about three times, and the slower 4 kHz band spills into the 8 kHz octave at their common edge. Off by default, because it changes the decay at 4 to 8 kHz of the published runs. |
 
 ## Hardware
 
