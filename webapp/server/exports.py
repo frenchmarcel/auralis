@@ -15,8 +15,17 @@ BAND_LABELS = ["125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz"]
 PER_BAND = [("T20", "T20 (s)"), ("T30", "T30 (s)"), ("EDT", "EDT (s)"), ("C50", "C50 (dB)"),
             ("C80", "C80 (dB)"), ("D50", "D50"), ("Ts_ms", "Ts (ms)"), ("SPL_db", "SPL (dB)"),
             ("G_db", "G (dB)"), ("MTI", "MTI"), ("JLF", "J_LF"), ("LJ_db", "L_J (dB)")]
-SINGLE = [("STI", "STI"), ("SPL_dbz", "SPL (dB Z)"), ("SPL_dba", "SPL (dB A)"),
-          ("SPL_dbc", "SPL (dB C)")]
+SINGLE = [("STI", "STI"), ("STI_band", "STI band (IEC 60268-16)"), ("SPL_dbz", "SPL (dB Z)"),
+          ("SPL_dba", "SPL (dB A)"), ("SPL_dbc", "SPL (dB C)")]
+
+
+def _single(metrics, key):
+    """A single number of a pair; the STI band is derived from the STI for runs that
+    predate it."""
+    if key == "STI_band" and metrics.get(key) is None:
+        from auralis.engine.speech import qualification_band
+        return qualification_band(metrics.get("STI"))
+    return metrics.get(key)
 
 
 def _names(sim):
@@ -58,7 +67,7 @@ def xlsx(sim, meta, geometry_name=""):
     for p in meta["pairs"]:
         ws.append([src_n.get(p["source_id"], p["source_id"]),
                    rcv_n.get(p["receiver_id"], p["receiver_id"])]
-                  + [p["metrics"].get(k) for k, _lab in SINGLE])
+                  + [_single(p["metrics"], k) for k, _lab in SINGLE])
     ws = wb.create_sheet("Points")
     ws.append(["Kind", "Id", "Name", "x (m)", "y (m)", "z (m)", "Azimuth (deg)",
                "Elevation (deg)", "Directivity", "Gain (dB)"])

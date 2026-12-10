@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, BANDS_HZ, type BackgroundNoise, type HeadInfo, type SettingsMode, type SimulationSettings, type SolverChoice, type SpeechEffort, type Validation } from '../../api';
+import type { StiMode } from '../../api';
 import { NumField, Segmented, Toggle } from '../../components/ui';
 import { bandLabel } from '../../lib/format';
 import { fmtHz, fmtNum } from '../../lib/format';
@@ -428,6 +429,7 @@ function AmbisonicSettings({ settings, onChange }: { settings: SimulationSetting
 
 function StiSettings({ settings, onChange }: { settings: SimulationSettings; onChange: (patch: Partial<SimulationSettings>) => void }) {
   const effort: SpeechEffort = settings.speech_effort === 'raised' ? 'raised' : 'normal';
+  const stiMode: StiMode = settings.sti_mode === 'source' ? 'source' : 'talker';
   const noise = settings.background_noise ?? 'none';
   const kind = noiseKind(noise);
   const custom = Array.isArray(noise) ? noise : null;
@@ -442,6 +444,15 @@ function StiSettings({ settings, onChange }: { settings: SimulationSettings; onC
     <>
       <div className="section-title">Speech intelligibility (STI)</div>
       <div className="form-grid compact">
+        <label>Speech level</label>
+        <Segmented<StiMode>
+          value={stiMode}
+          onChange={(v) => onChange({ sti_mode: v })}
+          options={[
+            { value: 'talker', label: 'Talker', title: 'A talker of the IEC 60268-16 male speech spectrum at 1 m (the effort below), moved to the listener by G − 20 dB' },
+            { value: 'source', label: 'Loudspeaker (PA)', title: "Public address: the speech level at the listener is the source's own SPL there (its sound power, gain, EQ and directivity)" },
+          ]}
+        />
         <label>Speech effort</label>
         <div className="row gap">
           <Segmented<SpeechEffort>
@@ -490,7 +501,7 @@ function StiSettings({ settings, onChange }: { settings: SimulationSettings; onC
         </div>
       )}
       <div className="muted small">
-        Used only by the STI (speech at the listener = this effort&apos;s spectrum at 1 m + G − 20 dB; noise masks it). Changing it marks the results stale: re-run to update the STI.
+        Used only by the STI. Talker: speech at the listener = this effort&apos;s spectrum at 1 m + G − 20 dB. Loudspeaker (PA): the speech level is the source&apos;s own SPL at the listener, so set the source&apos;s gain and EQ to the level and spectrum the system plays (the effort is then unused; the default 94 dB per octave at 1 m is about 100 dB(A), loud enough for the standard&apos;s masking to lower the STI). The background noise masks the speech in both. Changing them marks the results stale: re-run to update the STI.
       </div>
     </>
   );

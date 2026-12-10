@@ -3,6 +3,7 @@ import { api, ApiError, errorMessage, type Job, type MotionCheck, type MotionChe
 import { useApp } from '../AppContext';
 import { NumField, ProgressBar, Segmented, Spinner, StatusBadge, Toggle } from '../components/ui';
 import { fmtDate, fmtDuration, fmtNum } from '../lib/format';
+import { RemixBox } from './auralizer/RemixBox';
 
 /** Render time per second of audio and per source, as a multiple of real time (API.md, measured on CR2 and the Musikverein; tune here). */
 export const MOTION_COST_X_REALTIME_PER_SOURCE_GPU = 2.5;
@@ -410,6 +411,15 @@ export function MotionPanel({
                       </ul>
                     )}
                     {r.result && r.result.warnings.length > 0 && <div className="small text-warn">{r.result.warnings.join(' · ')}</div>}
+                    <RemixBox
+                      simId={simId}
+                      render={r}
+                      strips={strips}
+                      masterDb={masterDb}
+                      srcName={srcName}
+                      onRemixed={(n) => setRenders((l) => (l ?? []).map((x) => (x.id === n.id ? n : x)))}
+                      onListen={onListen}
+                    />
                   </>
                 )}
               </div>

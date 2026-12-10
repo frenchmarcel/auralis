@@ -69,7 +69,7 @@ export function ScatteringCell({ layer, value, materialDefault, disabled, onChan
 }
 
 /** Position under (or above) the anchor, and close on an outside click or Escape. */
-function usePopover(ref: React.RefObject<HTMLDivElement | null>, anchor: HTMLElement | null, onClose: () => void, layoutKey: unknown) {
+export function usePopover(ref: React.RefObject<HTMLDivElement | null>, anchor: HTMLElement | null, onClose: () => void, layoutKey: unknown) {
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   useLayoutEffect(() => {
     const r = anchor?.getBoundingClientRect();

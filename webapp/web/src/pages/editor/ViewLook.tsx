@@ -20,9 +20,12 @@ interface StoredLook {
 const STORE_KEY = 'auralis.viewLook.v1';
 const DEFAULT_LOOK: StoredLook = { shading: 'realistic', shadows: true, ao: true, bloom: false, light: 'auto' };
 
-function readStored(): StoredLook {
+/** The editor keeps the original key; other pages (scope) remember their own look. */
+const storeKey = (scope?: string) => (scope ? `${STORE_KEY}.${scope}` : STORE_KEY);
+
+function readStored(scope?: string): StoredLook {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = localStorage.getItem(storeKey(scope));
     const v = raw ? (JSON.parse(raw) as Partial<StoredLook>) : {};
     const shading = (['realistic', 'shaded', 'wireframe', 'ghosted'] as const).find((s) => s === v.shading);
     const light = (['auto', 'interior', 'exterior'] as const).find((s) => s === v.light);
@@ -38,9 +41,9 @@ function readStored(): StoredLook {
   }
 }
 
-function writeStored(v: StoredLook) {
+function writeStored(v: StoredLook, scope?: string) {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(v));
+    localStorage.setItem(storeKey(scope), JSON.stringify(v));
   } catch {
     // Per-viewer convenience only.
   }
@@ -50,7 +53,7 @@ let libraryPromise: Promise<TextureLibrary | null> | null = null;
 const warned = new Set<string>();
 
 /** Texture index of the server, fetched once per page. */
-function loadLibrary(): Promise<TextureLibrary | null> {
+export function loadLibrary(): Promise<TextureLibrary | null> {
   if (!libraryPromise) {
     libraryPromise = api.getTextures().catch((e) => {
       console.warn('[Auralis] textures index', e);
@@ -71,16 +74,31 @@ export function isIndoor(geometry: Geometry | null, sim: Simulation | null): boo
   return !!geometry && !!sim && !sim.settings.open_scene && !!geometry.check?.watertight;
 }
 
-/** Display look of the editor's 3D view: shading, realistic light options, cut-away. */
-export function useViewLookState({ geometry, sim, bounds, toast }: { geometry: Geometry | null; sim: Simulation | null; bounds: Bounds | null; toast: ToastFn }) {
-  const [stored, setStored] = useState<StoredLook>(readStored);
-  const update = useCallback((patch: Partial<StoredLook>) => {
-    setStored((s) => {
-      const n = { ...s, ...patch };
-      writeStored(n);
-      return n;
-    });
-  }, []);
+/** Display look of a 3D view: shading, realistic light options, cut-away (`scope`: the page, editor if absent). */
+export function useViewLookState({
+  geometry,
+  sim,
+  bounds,
+  toast,
+  scope,
+}: {
+  geometry: Geometry | null;
+  sim: Simulation | null;
+  bounds: Bounds | null;
+  toast: ToastFn;
+  scope?: string;
+}) {
+  const [stored, setStored] = useState<StoredLook>(() => readStored(scope));
+  const update = useCallback(
+    (patch: Partial<StoredLook>) => {
+      setStored((s) => {
+        const n = { ...s, ...patch };
+        writeStored(n, scope);
+        return n;
+      });
+    },
+    [scope],
+  );
   const [library, setLibrary] = useState<TextureLibrary | null>(null);
   const toastRef = useRef(toast);
   toastRef.current = toast;
@@ -175,20 +193,28 @@ export function ViewLookScene({
   );
 }
 
-/** Toolbar part: shading, cut-away, isometric preset, light options. */
-export function ViewLookToolbar({ look, onIso }: { look: ViewLookState; onIso: () => void }) {
+const SHADING_OPTIONS: { value: Shading; label: string; title?: string }[] = [
+  { value: 'realistic', label: 'Realistic', title: 'Surfaces textured from their materials, soft light, shadows and ambient occlusion' },
+  { value: 'shaded', label: 'Shaded', title: 'One flat colour per layer' },
+  { value: 'wireframe', label: 'Wireframe' },
+  { value: 'ghosted', label: 'Ghosted' },
+];
+
+/** Toolbar part: shading, cut-away, isometric preset, light options (`compact`: the shading as a drop-down, for small views). */
+export function ViewLookToolbar({ look, onIso, compact = false }: { look: ViewLookState; onIso: () => void; compact?: boolean }) {
   return (
     <>
-      <Segmented<Shading>
-        value={look.shading}
-        onChange={look.setShading}
-        options={[
-          { value: 'realistic', label: 'Realistic', title: 'Surfaces textured from their materials, soft light, shadows and ambient occlusion' },
-          { value: 'shaded', label: 'Shaded', title: 'One flat colour per layer' },
-          { value: 'wireframe', label: 'Wireframe' },
-          { value: 'ghosted', label: 'Ghosted' },
-        ]}
-      />
+      {compact ? (
+        <select value={look.shading} onChange={(e) => look.setShading(e.target.value as Shading)} aria-label="Shading" title="Shading of the 3D view">
+          {SHADING_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <Segmented<Shading> value={look.shading} onChange={look.setShading} options={SHADING_OPTIONS} />
+      )}
       <button
         className={`btn btn-sm ${look.cutOn ? 'btn-on' : ''}`}
         onClick={() => look.setCutOn(!look.cutOn)}

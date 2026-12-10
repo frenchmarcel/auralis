@@ -4,7 +4,6 @@ import { useApp } from '../AppContext';
 import { TopBar } from '../components/TopBar';
 import { EmptyState, ErrorBox, Segmented, Spinner } from '../components/ui';
 import { loadCatalog, loadGeometry, loadMesh } from '../lib/cache';
-import { layerColor } from '../lib/colors';
 import { downloadUrl } from '../lib/export';
 import { fmtDate, fmtDuration, fmtHz, fmtNum } from '../lib/format';
 import { boundsOf, dirFromAzEl, type Bounds } from '../lib/geom';
@@ -12,8 +11,7 @@ import { PARAMS, paramInfo, type ParamKey } from '../lib/metrics';
 import { href } from '../lib/router';
 import { allSimulations, SimDataStore, useBundles, useCurves, useResultsIndex, type CurveRequest } from '../lib/simdata';
 import { locateSimulation } from '../lib/tree';
-import { PlacedObjects } from '../three/Objects';
-import { LayerMeshes, PointMarkers, SceneCanvas, markerRadius, type PointMarker } from '../three/Scene';
+import { PointMarkers, markerRadius, type PointMarker } from '../three/Scene';
 import { firstFreeColor, newCardKey, PART_LABELS, resolveCards, resultReceivers, sanitizeCard, validView, type CompCard, type ResolvedCard, type SavedView } from './results/cards';
 import { drawable, type Channel, type PlotType } from './results/charts';
 import { ComparisonCards } from './results/ComparisonCards';
@@ -28,7 +26,11 @@ import { OfficeView } from './results/OfficeView';
 import { WaveFieldView } from './results/WaveFieldView';
 import { getSlice, setSlice, useSavedDoc, type DocInfo } from '../lib/savedViews';
 import { NamedConfigsButton } from '../components/NamedConfigs';
+import { RoomView } from '../components/RoomView';
 import type { ComboDef } from './results/cards';
+import { receiverMean } from './results/means';
+import { CaptureBridge, ScreenshotButton, ScreenshotFrame, ScreenshotPanel, useScreenshot } from '../components/ScreenshotMode';
+import { SourceEqList } from '../components/SourceEqReadout';
 
 type View = 'model' | 'report' | 'reflections' | 'grids' | 'modal' | 'field' | 'office';
 const VIEWS: View[] = ['model', 'report', 'reflections', 'grids', 'modal', 'field', 'office'];
@@ -117,6 +119,7 @@ function ResultsBody({
   const [view, setView] = useState<View>(VIEWS.includes(saved?.view as View) ? (saved!.view as View) : 'model');
   const [param, setParam] = useState<ParamKey>(PARAMS.some((p) => p.key === saved?.param) ? (saved!.param as ParamKey) : 'T30');
   const [showTransition, setShowTransition] = useState(saved?.showTransition ?? true);
+  const [showMean, setShowMean] = useState(saved?.showMean ?? true);
   const [allParams, setAllParams] = useState(false);
   // Print layout: the sheet takes the paper width first, so the charts re-layout before printing.
   const [printLayout, setPrintLayout] = useState(false);
@@ -145,8 +148,8 @@ function ResultsBody({
   const setRespPatch = (p: Partial<ResponseState>) => setResp((r) => ({ ...r, ...p }));
 
   useEffect(() => {
-    setSlice(simId, 'results', 'main', { cards, activeKey: activeKey ?? undefined, param, view, showTransition, ...resp });
-  }, [simId, cards, activeKey, param, view, showTransition, resp]);
+    setSlice(simId, 'results', 'main', { cards, activeKey: activeKey ?? undefined, param, view, showTransition, showMean, ...resp });
+  }, [simId, cards, activeKey, param, view, showTransition, showMean, resp]);
 
   // Bumped when a view changed the simulation (e.g. added a grid): its bundle is read again.
   const [epoch, setEpoch] = useState(0);
@@ -177,6 +180,9 @@ function ResultsBody({
   const [comboEdit, setComboEdit] = useState<{ key: string; def: ComboDef } | null>(null);
   const resolved = useMemo(() => resolveCards(cards, bundles, combos), [cards, bundles, combos]);
   const active = resolved.find((c) => c.card.key === activeKey) ?? resolved[0] ?? null;
+  // Mean over the receivers shown (null with fewer than two distinct pairs).
+  const meanAll = useMemo(() => receiverMean(resolved), [resolved]);
+  const mean = showMean ? meanAll : null;
 
   const entries = useMemo(() => allSimulations(app.tree), [app.tree]);
   const index = useResultsIndex(
@@ -277,6 +283,7 @@ function ResultsBody({
 
   const loc = locateSimulation(app.tree, simId);
   const baseName = sim?.name ?? 'results';
+  const shot = useScreenshot(`${baseName}_3d`);
   const pInfo = paramInfo(param);
   const noResults = !!page?.data && !results;
   const loadingPage = !page || page.loading;
@@ -301,8 +308,7 @@ function ResultsBody({
         simId={simId}
         docKey="results"
         what="view"
-        contents="the comparison cards, the page shown (Model, Report, Grid maps…), the parameter and response charts, and the settings of the grid-map, modal-map, wave-field and ISO 3382-3 pages"
-        restoreEffect="The fixed colour scales of the grid maps belong to this browser, not to a configuration."
+        contents="the comparison cards, the page shown (Model, Report, Grid maps…), the parameter and response charts with the mean over receivers, the settings of the Reflections page (filters, sorting, paths, animation, reference curves), and those of the grid-map (fixed colour scales included), modal-map, wave-field and ISO 3382-3 pages"
         onRestored={onRestored}
       />
       {(docInfo?.error || saveError) && (
@@ -339,13 +345,21 @@ function ResultsBody({
         <h3>Parameters</h3>
         <ParamButtons value={param} onChange={setParam} />
         <div className="grow" />
+        {meanAll && (
+          <label
+            className="check inline no-print"
+            title={`${meanAll.label}: arithmetic mean per band over the distinct source–receiver pairs of the comparisons (each counted once; a pair without a value in a band is left out there). A dashed line on the chart, a row in the tables.`}
+          >
+            <input type="checkbox" checked={showMean} onChange={(e) => setShowMean(e.target.checked)} /> Mean
+          </label>
+        )}
         {!pInfo.scalar && (
           <label className="check inline no-print" title="Dashed line at the wave/geometrical transition frequency">
             <input type="checkbox" checked={showTransition} onChange={(e) => setShowTransition(e.target.checked)} /> Transition
           </label>
         )}
       </div>
-      <ParamChart cards={resolved} param={pInfo} showTransition={showTransition} theme={theme} height={height} filename={`${baseName}_${pInfo.label}`} />
+      <ParamChart cards={resolved} param={pInfo} showTransition={showTransition} theme={theme} height={height} filename={`${baseName}_${pInfo.label}`} mean={mean} />
     </section>
   );
 
@@ -471,7 +485,7 @@ function ResultsBody({
                       ))}
                     </tbody>
                   </table>
-                  <SingleNumbers cards={resolved} filename={`${baseName}_single_numbers`} />
+                  <SingleNumbers cards={resolved} filename={`${baseName}_single_numbers`} mean={mean} />
                   {allParams ? (
                     <div className="report-grid">
                       {PARAMS.map((p) => (
@@ -480,7 +494,7 @@ function ResultsBody({
                             <span dangerouslySetInnerHTML={{ __html: p.axis }} />
                             {p.unit ? ` (${p.unit})` : ''}
                           </h3>
-                          <ParamChart cards={resolved} param={p} showTransition={showTransition} theme="light" height={250} filename={`${baseName}_${p.label}`} />
+                          <ParamChart cards={resolved} param={p} showTransition={showTransition} theme="light" height={250} filename={`${baseName}_${p.label}`} mean={mean} />
                         </section>
                       ))}
                     </div>
@@ -503,21 +517,28 @@ function ResultsBody({
                 <RunNotices cards={resolved} />
                 {paramCard('dark', 300)}
                 <section className="card">
-                  <SingleNumbers cards={resolved} filename={`${baseName}_single_numbers`} />
+                  <SingleNumbers cards={resolved} filename={`${baseName}_single_numbers`} mean={mean} />
                 </section>
                 {responseCard('dark', 300)}
               </div>
               <aside className="results-side">
-                <section className="card results-3d">
-                  {geom ? (
-                    <SceneCanvas bounds={geom.bounds} showGizmo={false}>
-                      <LayerMeshes mesh={geom.mesh} shading="ghosted" pickable={false} styleOf={(_, i) => ({ color: layerColor(i) })} />
-                      <PlacedObjects objects={geom.placed} catalog={catalog} showVisual pickable={false} />
-                      <PointMarkers points={points} radius={markerRadius(geom.bounds)} onPointClick={(p, e) => onMarker(p, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey)} />
-                    </SceneCanvas>
-                  ) : (
-                    <Spinner />
+                <section className={`card results-3d ${shot.open ? 'screenshot-stage' : ''}`}>
+                  {/* The room as the editor draws it (realistic look, cut-away, Iso), markers on top. */}
+                  <RoomView scope="results" geometryId={activeSim?.geometry_id ?? null} sim={activeSim}>
+                    {(r) => (
+                      <>
+                        <PointMarkers points={points} radius={markerRadius(r.bounds)} onPointClick={(p, e) => onMarker(p, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey)} />
+                        <CaptureBridge api={shot.api} />
+                      </>
+                    )}
+                  </RoomView>
+                  {geom && !shot.open && (
+                    <div className="results-3d-head no-print">
+                      <ScreenshotButton shot={shot} />
+                    </div>
                   )}
+                  {shot.open && <ScreenshotFrame shot={shot} />}
+                  {shot.open && <ScreenshotPanel shot={shot} />}
                   <div className="muted small pad-x">
                     {active ? (
                       <>
@@ -585,6 +606,9 @@ function ResultsBody({
 function RunInfo({ rc }: { rc: ResolvedCard }) {
   const r = rc.results!;
   const st = r.settings ?? ({} as SimulationSettings);
+  // The sources of this comparison: its source, or every source of a coherent sum.
+  const srcIds = rc.card.combo ? rc.card.combo.sources.map((x) => x.source_id) : rc.card.sourceId ? [rc.card.sourceId] : [];
+  const eqSources = srcIds.map((id) => ({ id, name: rc.sim?.sources.find((x) => x.id === id)?.name ?? id }));
   return (
     <section className="card">
       <h3>
@@ -617,8 +641,19 @@ function RunInfo({ rc }: { rc: ResolvedCard }) {
         <dd title="Common scale applied to all IRs of this simulation (comparisons are put back on one scale)">{fmtNum(r.ir_scale, 4)}</dd>
         <dt>STI inputs</dt>
         <dd>
-          {st.speech_effort === 'raised' ? 'raised' : 'normal'} speech effort, {noiseLabel(st.background_noise)}
+          {st.sti_mode === 'source'
+            ? "public address: the source's own level at the listener"
+            : `${st.speech_effort === 'raised' ? 'raised' : 'normal'} speech effort (talker at 1 m)`}
+          , {noiseLabel(st.background_noise)}
         </dd>
+        {eqSources.length > 0 && (
+          <>
+            <dt title="Per-octave EQ of the sources of this comparison, applied to their results (read-only here)">Source EQ</dt>
+            <dd>
+              <SourceEqList sources={eqSources} runEq={r.source_eq} currentEq={(id) => rc.sim?.sources.find((x) => x.id === id)?.eq_db} />
+            </dd>
+          </>
+        )}
         {rc.sim?.last_run && (
           <>
             <dt>Last run</dt>

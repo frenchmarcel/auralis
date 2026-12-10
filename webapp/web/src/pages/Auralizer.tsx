@@ -6,26 +6,28 @@ import { Timeline } from '../components/Timeline';
 import { TopBar } from '../components/TopBar';
 import { ErrorBox, ProgressBar, Segmented, Spinner, Toggle } from '../components/ui';
 import { loadCatalog, loadGeometry, loadMesh } from '../lib/cache';
-import { layerColor } from '../lib/colors';
 import { fmtDuration, fmtNum, ordinal } from '../lib/format';
 import { boundsOf, dirFromAzEl, type Bounds } from '../lib/geom';
 import { href } from '../lib/router';
 import { useTimeStore } from '../lib/timeline';
-import { endTime, type Movable } from '../lib/trajectory';
+import { endTime, positionAt, type Movable } from '../lib/trajectory';
 import { isSmooth, smoothCurve } from '../lib/smoothPath';
 import { compatibility, type Compatibility } from '../lib/abCompare';
 import { getSlice, setSlice, useSavedDoc } from '../lib/savedViews';
 import { NamedConfigsButton } from '../components/NamedConfigs';
 import { SimDataStore, useBundles } from '../lib/simdata';
 import { locateSimulation } from '../lib/tree';
-import { PlacedObjects } from '../three/Objects';
 import { PathLines, TimedPointMarkers, type PathDraw } from '../three/Paths';
-import { LayerMeshes, SceneCanvas, markerRadius, type PointMarker } from '../three/Scene';
+import { markerRadius, type PointMarker } from '../three/Scene';
+import { RoomView } from '../components/RoomView';
 import { MotionPanel } from './MotionPanel';
 import { useHeadStore } from './auralizer/headStore';
 import { HeadTrackingPanel, useHeadTracked } from './auralizer/HeadTracking';
 import { MixTaskProgress, useMixTask } from './auralizer/MixTask';
 import { FirstPersonView, HeadCone, HeadDial, useHeadKeys } from './auralizer/HeadViews';
+import { dragHasSound, droppedSound, SOUND_GROUPS, SoundList } from './auralizer/SoundList';
+import { ScreenPickBridge, type ScreenPicker } from '../three/ScreenPick';
+import { SourceEqReadout } from '../components/SourceEqReadout';
 
 interface StripState {
   soundId: string | null;
@@ -52,6 +54,8 @@ interface Saved {
   variants?: (string | null)[];
   listenMode?: ListenMode;
   mapView?: MapView;
+  /** Display order of the A/B/C slots (letters follow it); absent = A, B, C. */
+  abcOrder?: number[];
 }
 
 const LETTERS = ['A', 'B', 'C'] as const;
@@ -87,13 +91,10 @@ async function fetchArrayBuffer(url: string): Promise<ArrayBuffer> {
   return await res.arrayBuffer();
 }
 
-const SOUND_GROUPS: [string, (s: Sound) => boolean][] = [
-  ['Test signals', (s) => s.kind === 'generated'],
-  ['My sounds', (s) => s.kind === 'uploaded'],
-  ['Anechoic music (Odeon, local licence)', (s) => s.kind === 'odeon_local' && s.group === 'concerts'],
-  ['Anechoic speech, crowd & noise (Odeon, local licence)', (s) => s.kind === 'odeon_local' && s.group !== 'concerts'],
-  ['Other', (s) => !['generated', 'uploaded', 'odeon_local'].includes(s.kind)],
-];
+/** Display order of the A/B/C slots: a permutation of 0, 1, 2 (slot 0 is this simulation). */
+function cleanOrder(o: unknown): number[] {
+  return Array.isArray(o) && o.length === 3 && [0, 1, 2].every((k) => o.includes(k)) ? (o as number[]) : [0, 1, 2];
+}
 
 /** Restores the saved set-up (strips, A/B/C) before the page starts. */
 export function AuralizerPage({ simId }: { simId: string }) {
@@ -141,6 +142,10 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
   // A/B/C comparison: B and C are other simulations of the same space with the same points.
   const [variants, setVariants] = useState<(string | null)[]>(() => [simId, saved.variants?.[1] ?? null, saved.variants?.[2] ?? null]);
   const [activeVariant, setActiveVariant] = useState(0);
+  // Slots keep their simulation and IRs; dragging the rows only changes which letter each one shows.
+  const [abcOrder, setAbcOrder] = useState<number[]>(() => cleanOrder(saved.abcOrder));
+  /** Letter shown for a slot. */
+  const letterOf = (slot: number) => LETTERS[Math.max(0, abcOrder.indexOf(slot))];
   const [variantLoads, setVariantLoads] = useState<(VariantLoad | null)[]>([null, null, null]);
   const dataStore = useMemo(() => new SimDataStore(), []);
   const loc = locateSimulation(app.tree, simId);
@@ -456,8 +461,8 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
   }, [tracked]);
 
   useEffect(() => {
-    storeSaved(simId, { strips, masterDb, receiverId, loop, variants, listenMode, mapView });
-  }, [simId, strips, masterDb, receiverId, loop, variants, listenMode, mapView]);
+    storeSaved(simId, { strips, masterDb, receiverId, loop, variants, listenMode, mapView, abcOrder });
+  }, [simId, strips, masterDb, receiverId, loop, variants, listenMode, mapView, abcOrder]);
 
   // A restored named set-up is taken in place: the IRs stay loaded and playback goes on.
   const applySaved = () => {
@@ -467,6 +472,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
     setReceiverId((r) => (s.receiverId && receiverIds.includes(s.receiverId) ? s.receiverId : r));
     setLoop(s.loop ?? true);
     setVariants([simId, s.variants?.[1] ?? null, s.variants?.[2] ?? null]);
+    setAbcOrder(cleanOrder(s.abcOrder));
     setListenMode(s.listenMode ?? 'fixed');
     setMapView(s.mapView ?? 'map');
   };
@@ -506,7 +512,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
         } else if (engineRef.current?.isPlaying()) stop();
         else void play();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
-        const i = Number(e.key) - 1;
+        const i = abcOrder[Number(e.key) - 1];
         if (variantReady(i)) setActiveVariant(i);
       }
     };
@@ -538,7 +544,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
   const renderKey = JSON.stringify([activeSimId, receiverId, masterDb, renderStrips]);
   const doRender = async () => {
     if (!receiverId) return;
-    const meta = { key: renderKey, letter: LETTERS[activeVariant], simName: variantSim(activeVariant)?.name ?? '' };
+    const meta = { key: renderKey, letter: letterOf(activeVariant), simName: variantSim(activeVariant)?.name ?? '' };
     const n = renderStrips.filter((r) => !r.muted).length;
     setRenderWhat(`${n} track${n === 1 ? '' : 's'} at ${rcvName(receiverId)}`);
     setRenderError(null);
@@ -565,11 +571,21 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
     void ht.renderMix(
       activeSimId,
       { receiver_id: receiverId, master_db: masterDb, strips: renderStrips },
-      { key: renderKey, letter: LETTERS[activeVariant], simName: variantSim(activeVariant)?.name ?? '' },
+      { key: renderKey, letter: letterOf(activeVariant), simName: variantSim(activeVariant)?.name ?? '' },
     );
   };
 
   const timeStore = useTimeStore();
+  /** Sound being dragged from the list (drop zones show), the source marker under it on the map, the strip under it. */
+  const [dragSound, setDragSound] = useState<string | null>(null);
+  const [dropSource, setDropSource] = useState<string | null>(null);
+  const [dropStrip, setDropStrip] = useState<string | null>(null);
+  const pickRef = useRef<ScreenPicker | null>(null);
+  useEffect(() => {
+    if (dragSound) return;
+    setDropSource(null);
+    setDropStrip(null);
+  }, [dragSound]);
   const [listening, setListening] = useState<{ el: HTMLAudioElement; label: string } | null>(null);
   // While an animated render plays, the map follows its clock.
   useEffect(() => {
@@ -599,7 +615,8 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
             label: s.name,
             position: s.position,
             dir: dirFromAzEl(s.azimuth_deg, s.elevation_deg),
-            dim: !active,
+            dim: !active && dropSource !== s.id,
+            selected: dropSource === s.id,
             badge: active ? (playing ? '▶' : '♪') : undefined,
           };
         }),
@@ -615,7 +632,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
           dim: r.id !== receiverId,
         })),
     ];
-  }, [sim, strips, receiverId, playing, sourceIds, receiverIds]);
+  }, [sim, strips, receiverId, playing, sourceIds, receiverIds, dropSource]);
 
   // Smooth paths are drawn along the curve the server checked (the same curve is computed here otherwise).
   const [pathChecks, setPathChecks] = useState<Map<string, PathValidity>>(new Map());
@@ -655,6 +672,27 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
   const setStrip = (id: string, p: Partial<StripState>) =>
     setStrips((s) => ({ ...s, [id]: { ...(s[id] ?? { soundId: null, gainDb: 0, muted: false }), ...p } }));
 
+  // Sounds dragged from the list onto a strip, a source marker, or every source.
+  const soundName = (sid: string) => sounds.find((s) => s.id === sid)?.name ?? sid;
+  const assignSound = (sourceId: string, soundId: string) => setStrip(sourceId, { soundId, auto: false });
+  const assignAll = (soundId: string) => {
+    setStrips((s) => {
+      const n = { ...s };
+      for (const id of sourceIds) n[id] = { ...(s[id] ?? { gainDb: 0, muted: false }), soundId, auto: false };
+      return n;
+    });
+    app.toast('success', `“${soundName(soundId)}” given to all ${sourceIds.length} source${sourceIds.length === 1 ? '' : 's'}`);
+  };
+  /** The source marker under a drop on the map, at the time the map shows. */
+  const sourceAt = (clientX: number, clientY: number): string | null => {
+    const pick = pickRef.current;
+    if (!pick || !sim) return null;
+    const list = sim.sources.filter((s) => sourceIds.includes(s.id));
+    const t = timeStore.get();
+    const k = pick(clientX, clientY, list.map((s) => (s.path ? positionAt(s, t) : s.position)), 28);
+    return k === null ? null : list[k].id;
+  };
+
   return (
     <div className="app-shell">
       <TopBar simId={simId} view="auralizer" />
@@ -679,7 +717,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
             simId={simId}
             docKey="auralizer"
             what="set-up"
-            contents="the sound, gain and mute of every strip, the master gain, the receiver, Loop, the A/B/C simulations, the listening mode and the map view"
+            contents="the sound, gain and mute of every strip, the master gain, the receiver, Loop, the A/B/C simulations and their order, the listening mode and the map view"
             restoreEffect="It applies at once, during playback too (the head-tracking mode stops playback, as when you switch to it by hand)."
             onRestored={applySaved}
           />
@@ -688,7 +726,28 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
       {(results || (noResults && sim)) && (
         <div className="auralizer">
           <div className="aur-top">
-            <div className={`aur-map ${tMax > 0 ? 'has-timeline' : ''}`}>
+            <div
+              className={`aur-map ${tMax > 0 ? 'has-timeline' : ''} ${dragSound ? 'drop-ready' : ''}`}
+              onDragOver={(e) => {
+                if (!dragHasSound(e)) return;
+                const id = sourceAt(e.clientX, e.clientY);
+                if (id !== dropSource) setDropSource(id);
+                if (!id) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+              }}
+              onDragLeave={() => setDropSource(null)}
+              onDrop={(e) => {
+                const sid = droppedSound(e);
+                const id = sourceAt(e.clientX, e.clientY);
+                setDropSource(null);
+                setDragSound(null);
+                if (!sid || !id) return;
+                e.preventDefault();
+                assignSound(id, sid);
+              }}
+            >
+              {dragSound && <div className="map-drop-hint small">{dropSource ? `Drop: “${soundName(dragSound)}” on ${srcName(dropSource)}` : 'Drop the sound on a source marker'}</div>}
               {tracked && mapView === 'first' && mesh && bounds && curRcv ? (
                 <FirstPersonView
                   mesh={mesh}
@@ -700,9 +759,7 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                   markerRadius={markerRadius(bounds) * 1.3}
                 />
               ) : mesh && bounds ? (
-                <SceneCanvas bounds={bounds} topView showGizmo={false}>
-                  <LayerMeshes mesh={mesh} shading="ghosted" pickable={false} styleOf={(_, i) => ({ color: layerColor(i) })} />
-                  <PlacedObjects objects={placed} catalog={catalogById} showVisual pickable={false} />
+                <RoomView scope="auralizer" geometryId={mapGid} sim={variantSim(activeVariant) ?? sim} topView allowTopToggle>
                   <PathLines paths={pathDraws} radius={markerRadius(bounds) * 1.3} />
                   <TimedPointMarkers
                     time={timeStore}
@@ -714,7 +771,8 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                     }}
                   />
                   {tracked && curRcv && <HeadCone head={head} position={curRcv.position} radius={markerRadius(bounds) * 9} />}
-                </SceneCanvas>
+                  <ScreenPickBridge pickRef={pickRef} />
+                </RoomView>
               ) : (
                 <Spinner />
               )}
@@ -724,16 +782,16 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                     value={mapView}
                     onChange={setMapView}
                     options={[
-                      { value: 'map', label: 'Top view' },
+                      { value: 'map', label: 'Map', title: 'The room from above (or in 3D)' },
                       { value: 'first', label: 'First person', disabled: !curRcv, title: 'The room seen from the receiver: drag to turn the head' },
                     ]}
                   />
                   <span className="small muted">
-                    {mapView === 'first' ? 'Drag to look around' : 'Click a receiver to listen from it · drag to pan'} · ←/→ turn, ↑/↓ pitch (Shift: 15°) · H resets
+                    {mapView === 'first' ? 'Drag to look around' : 'Click a receiver to listen from it'} · ←/→ turn, ↑/↓ pitch (Shift: 15°) · H resets
                   </span>
                 </div>
               ) : (
-                <div className="map-hint small muted">Top view · click a receiver to listen from it · drag to pan, wheel to zoom</div>
+                <div className="map-hint small muted">Click a receiver to listen from it · drag to move, wheel to zoom</div>
               )}
               {tracked && curRcv && (
                 <div className="head-overlay">
@@ -848,6 +906,8 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                   ready={variantReady}
                   geometryNames={geometryNames}
                   playing={playing}
+                  order={abcOrder}
+                  onReorder={setAbcOrder}
                 />
               )}
               <div className="section-title">Receiver</div>
@@ -860,13 +920,61 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
               </div>
             </div>
 
+            <div className="mixer-sounds">
+              <SoundList sounds={sounds} nSources={sourceIds.length} onAll={assignAll} onDragState={setDragSound} />
+            </div>
+
             <div className="mixer-strips">
               {soundsError && <ErrorBox message={`Sounds unavailable: ${soundsError}`} />}
+              {dragSound && sourceIds.length > 1 && (
+                <div
+                  className={`strip strip-drop-all ${dropStrip === '*' ? 'drop-over' : ''}`}
+                  onDragOver={(e) => {
+                    if (!dragHasSound(e)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                    if (dropStrip !== '*') setDropStrip('*');
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropStrip(null);
+                  }}
+                  onDrop={(e) => {
+                    const sid = droppedSound(e);
+                    setDragSound(null);
+                    if (!sid) return;
+                    e.preventDefault();
+                    assignAll(sid);
+                  }}
+                >
+                  <b>All sources</b>
+                  <span className="small muted">Drop here to give “{soundName(dragSound)}” to all {sourceIds.length} sources</span>
+                </div>
+              )}
               {sourceIds.map((id) => {
                 const st = strips[id] ?? { soundId: null, gainDb: 0, muted: false };
                 const missingIr = irsLoaded && receiverId && !engineRef.current?.hasIR(id, receiverId);
                 return (
-                  <div key={id} className={`strip ${st.muted ? 'muted' : ''}`}>
+                  <div
+                    key={id}
+                    className={`strip ${st.muted ? 'muted' : ''} ${dropStrip === id ? 'drop-over' : ''}`}
+                    onDragOver={(e) => {
+                      if (!dragHasSound(e)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dropStrip !== id) setDropStrip(id);
+                    }}
+                    onDragLeave={(e) => {
+                      // Leaving for a child of the strip is not leaving the strip.
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropStrip(null);
+                    }}
+                    onDrop={(e) => {
+                      const sid = droppedSound(e);
+                      setDragSound(null);
+                      if (!sid) return;
+                      e.preventDefault();
+                      assignSound(id, sid);
+                    }}
+                  >
                     <div className="strip-head">
                       <span className="point-dot source">{id}</span>
                       <span className="ellipsis strip-name">{srcName(id)}</span>
@@ -925,6 +1033,8 @@ function AuralizerBody({ simId, docError, saveError }: { simId: string; docError
                         <div className="small text-warn">Track “{track}” of this source is not available here.</div>
                       ) : null;
                     })()}
+                    {/* The source's EQ is already in its IRs (read-only here). */}
+                    <SourceEqReadout eq={results?.source_eq ? results.source_eq[id] : sim?.sources.find((s) => s.id === id)?.eq_db} />
                     <GainSlider value={st.gainDb} onChange={(v) => setStrip(id, { gainDb: v })} label="Gain" />
                     {missingIr && <div className="small text-err">No IR for this source at {rcvName(receiverId!)}</div>}
                   </div>
@@ -1013,6 +1123,8 @@ function AbcPanel({
   ready,
   geometryNames,
   playing,
+  order,
+  onReorder,
 }: {
   sim: Simulation;
   variants: (string | null)[];
@@ -1026,7 +1138,19 @@ function AbcPanel({
   ready: (i: number) => boolean;
   geometryNames: Map<string, string>;
   playing: boolean;
+  /** Slot shown at each letter position. */
+  order: number[];
+  onReorder: (order: number[]) => void;
 }) {
+  const [dragPos, setDragPos] = useState<number | null>(null);
+  const [overPos, setOverPos] = useState<number | null>(null);
+  const move = (from: number, to: number) => {
+    if (from === to) return;
+    const n = [...order];
+    const [x] = n.splice(from, 1);
+    n.splice(to, 0, x);
+    onReorder(n);
+  };
   const probing = candidateIds.some((id) => !candidates.get(id)?.data && !candidates.get(id)?.error);
   const incompatible = candidateIds.filter((id) => compat.get(id) && !compat.get(id)!.ok);
   const nameOf = (id: string) => candidates.get(id)?.data?.sim.name ?? id;
@@ -1037,23 +1161,59 @@ function AbcPanel({
   const used = variants.filter((v): v is string => !!v);
   return (
     <div className="abc">
-      <div className="section-title" title="Up to 3 simulations of the same space whose sources and receivers have the same ids and positions. Switch while playing (keys 1, 2, 3): the IRs are swapped in place, with the same sounds and gains.">
+      <div
+        className="section-title"
+        title="Up to 3 simulations of the same space whose sources and receivers have the same ids and positions. Switch while playing (keys 1, 2, 3): the IRs are swapped in place, with the same sounds and gains. Drag a row by its handle to change the letters."
+      >
         Compare A/B/C
       </div>
-      {LETTERS.map((L, i) => {
+      {order.map((i, pos) => {
+        const L = LETTERS[pos];
         const id = variants[i];
         const c = id && i > 0 ? compat.get(id) : undefined;
         const l = loads[i];
         const isReady = ready(i);
         return (
-          <div key={L} className={`abc-row ${active === i ? 'active' : ''}`}>
+          <div
+            key={i}
+            className={`abc-row ${active === i ? 'active' : ''} ${dragPos === pos ? 'dragging' : ''} ${overPos === pos && dragPos !== null && dragPos !== pos ? 'drop-over' : ''}`}
+            onDragOver={(e) => {
+              if (dragPos === null) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (overPos !== pos) setOverPos(pos);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragPos !== null) move(dragPos, pos);
+              setDragPos(null);
+              setOverPos(null);
+            }}
+          >
+            <span
+              className="abc-grip"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('application/x-auralis-abc', String(pos));
+                e.dataTransfer.effectAllowed = 'move';
+                setDragPos(pos);
+              }}
+              onDragEnd={() => {
+                setDragPos(null);
+                setOverPos(null);
+              }}
+              title="Drag to reorder: the letters (and keys 1, 2, 3) follow the order of the rows"
+              aria-hidden="true"
+            >
+              ⋮⋮
+            </span>
             <button
               type="button"
               className={`abc-letter ${active === i ? 'on' : ''}`}
               disabled={!isReady}
               aria-pressed={active === i}
               onClick={() => onActivate(i)}
-              title={isReady ? `Listen to ${L}${playing ? ' (swaps the IRs in place)' : ''} · key ${i + 1}` : 'Pick a compatible simulation first'}
+              title={isReady ? `Listen to ${L}${playing ? ' (swaps the IRs in place)' : ''} · key ${pos + 1}` : 'Pick a compatible simulation first'}
             >
               {L}
             </button>
@@ -1109,7 +1269,7 @@ function AbcPanel({
         if (!id || !c || (c.ok && !c.warnings.length)) return null;
         return (
           <div key={k} className={`small ${c.ok ? 'text-warn' : 'text-err'}`}>
-            {LETTERS[k + 1]}: {[...c.reasons, ...c.warnings].join('; ')}.
+            {LETTERS[order.indexOf(k + 1)]}: {[...c.reasons, ...c.warnings].join('; ')}.
           </div>
         );
       })}

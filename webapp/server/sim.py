@@ -38,15 +38,75 @@ def engine_settings(settings, open_scene=False):
 def ir_length_for_decay(sim, mesh, library, volume_m3, decay_db):
     """IR length (s) for a decay of `decay_db` + 10 dB of margin in every band
     (presets.ir_length_for_decay with the simulation's materials)."""
-    verts, faces, face_layer, _closed, names = mesh
-    return presets.ir_length_for_decay(
-        verts, faces, face_layer,
-        [library.get(sim["layers"][n]["material_id"])["absorption"] for n in names],
-        volume_m3, decay_db)
+    verts, faces, _face_layer, _closed, _names = mesh
+    face_mat, alphas = absorption_groups(sim, mesh, library)
+    return presets.ir_length_for_decay(verts, faces, face_mat, alphas, volume_m3, decay_db)
+
+
+def _surface_entries(sim, mesh, library):
+    """(layer, surface entry, material or None, mesh triangle indices or None, problem or None)
+    for every per-surface material of the simulation, in layer order."""
+    _verts, _faces, face_layer, _closed, names = mesh
+    for li, name in enumerate(names):
+        surfs = (sim["layers"].get(name) or {}).get("surfaces") or []
+        if not surfs:
+            continue
+        layer_tris = np.flatnonzero(face_layer == li)
+        for s in surfs:
+            label = s.get("label") or s.get("key") or "?"
+            m = library.get(s.get("material_id")) if s.get("material_id") else None
+            idx = np.asarray(s.get("triangles") or [], dtype=np.int64)
+            problem = None
+            if m is None:
+                problem = ("layer '%s', %s: unknown material '%s'"
+                           % (name, label, s.get("material_id")))
+            elif idx.size == 0 or idx.min() < 0 or idx.max() >= len(layer_tris):
+                problem = ("layer '%s', %s: its triangles no longer match the geometry "
+                           "(reassign it)" % (name, label))
+            yield name, s, m, (None if problem else layer_tris[idx]), problem
+
+
+def surface_issues(sim, mesh, library):
+    """Why some per-surface materials cannot be built (empty list when all are fine)."""
+    return [p for *_x, p in _surface_entries(sim, mesh, library) if p]
+
+
+def surface_assignments(sim, mesh, library):
+    """Per-surface materials as presets.build_manifest takes them: [(manifest material name,
+    library material, scattering override, triangle indices into the mesh)]. The name is
+    "<layer> / <surface label>", made unique against the layers and the other surfaces."""
+    taken = set(mesh[4])
+    out = []
+    for layer, s, m, tris, problem in _surface_entries(sim, mesh, library):
+        if problem:
+            raise ValueError(problem)
+        base = "%s / %s" % (layer, s.get("label") or s.get("key"))
+        name, k = base, 2
+        while name in taken:
+            name, k = "%s (%d)" % (base, k), k + 1
+        taken.add(name)
+        out.append((name, m, s.get("scattering"), tris))
+    return out
+
+
+def absorption_groups(sim, mesh, library):
+    """(material index per triangle, octave alphas of each material): the layers' materials,
+    then the per-surface ones."""
+    face_layer, names = mesh[2], mesh[4]
+    alphas = [library.get(sim["layers"][n]["material_id"])["absorption"] for n in names]
+    surfs = surface_assignments(sim, mesh, library)
+    if not surfs:
+        return face_layer, alphas
+    face_mat = np.array(face_layer, dtype=np.int32, copy=True)
+    for _name, m, _sc, tris in surfs:
+        face_mat[tris] = len(alphas)
+        alphas.append(m["absorption"])
+    return face_mat, alphas
 
 
 def build_manifest(sim, mesh, library, open_scene=False):
-    """One manifest material per layer (layer-level scattering overrides)."""
+    """One manifest material per layer (layer-level scattering overrides), plus one per
+    surface that has its own material."""
     from .library import perforated_spec
     verts, faces, face_layer, _closed, names = mesh
     mats, scat = {}, {}
@@ -62,7 +122,8 @@ def build_manifest(sim, mesh, library, open_scene=False):
     st = sim["settings"]
     return presets.build_manifest(sim["id"], st, verts, faces, face_layer, names, mats, scat,
                                   open_scene, heads.hrtf_path(st.get("head", "model")),
-                                  perforated_spec)
+                                  perforated_spec,
+                                  surfaces=surface_assignments(sim, mesh, library) or None)
 
 
 def point_inside(pts, geometry, mesh, closure, settings):
@@ -127,6 +188,7 @@ def validate_motion(sim, geometry, mesh, library, closure, receiver_id, source_i
                   or library.get(sim["layers"][n]["material_id"]) is None]
     if unassigned:
         blocking.append("%d layer(s) without material" % len(unassigned))
+    blocking.extend(surface_issues(sim, mesh, library))
     rcv = next((r for r in sim["receivers"] if r["id"] == receiver_id), None)
     by_id = {x["id"]: x for x in sim["sources"] + sim["receivers"]}
     srcs = [by_id[s] for s in source_ids if s in by_id and s not in
@@ -200,6 +262,10 @@ def validate(sim, geometry, mesh, library, closure=None):
                   or library.get(sim["layers"][n]["material_id"]) is None]
     if unassigned:
         blocking.append("%d layer(s) without material" % len(unassigned))
+    bad_surfaces = surface_issues(sim, mesh, library)
+    blocking.extend(bad_surfaces)
+    # what needs every material: the transition, the warnings and the estimates below
+    materials_ok = not unassigned and not bad_surfaces
     watertight = bool(geometry["check"]["watertight"])
     settings = sim["settings"]
     head = next((h for h in heads.listing() if h["id"] == settings.get("head", "model")), None)
@@ -229,7 +295,7 @@ def validate(sim, geometry, mesh, library, closure=None):
 
     pts = [s["position"] for s in srcs] + [r["position"] for r in rcvs]
     min_dist, why_min = MIN_SURFACE_DIST, ""
-    if uses_wave(settings) and (watertight or open_scene) and not unassigned:
+    if uses_wave(settings) and (watertight or open_scene) and materials_ok:
         # the wave solver samples the field on its grid: a point must lie at least one
         # cell inside the air (the engine refuses points within ~half a cell)
         fc = (float(settings["transition_hz"]) if settings.get("mode") == "advanced"
@@ -282,9 +348,11 @@ def validate(sim, geometry, mesh, library, closure=None):
         warnings.append("wave solver only: results in the octaves below the transition only "
                         "(the others are -), and the IR stops at the transition: it sounds "
                         "muffled. No STI, J_LF or overall level (they need every octave)")
-    if uses_wave(settings) and not unassigned:
+    if uses_wave(settings) and materials_ok:
         rigid = [n for n in names
                  if library.get(sim["layers"][n]["material_id"])["absorption"][0] < 0.03]
+        rigid += [name for name, m, _sc, _t in surface_assignments(sim, mesh, library)
+                  if m["absorption"][0] < 0.03]
         if rigid:
             warnings.append("near-rigid materials in the wave band (alpha < 0.03 at 125 Hz): %s. "
                             "Their wall filters are checked and made passive when needed (log); "
@@ -300,20 +368,25 @@ def validate(sim, geometry, mesh, library, closure=None):
         # volume of an open mesh can even come out negative: -2367 m3 for the street example)
         rt_note = ("no statistical estimate for an open scene: the sound leaves the model "
                    "(run the simulation for its decay)")
-    elif not unassigned:
-        areas = {l["name"]: l["area_m2"] for l in geometry["layers"]}
+    elif materials_ok:
         V = volume if volume else float(np.prod(np.ptp(tri.reshape(-1, 3), axis=0)))
-        sab, eyr = presets.rt_estimate(
-            [areas[n] for n in names],
-            [library.get(sim["layers"][n]["material_id"])["absorption"] for n in names],
-            V, surface)
+        face_mat, alphas = absorption_groups(sim, mesh, library)
+        if len(alphas) == len(names):
+            areas = {l["name"]: l["area_m2"] for l in geometry["layers"]}
+            group_areas = [areas[n] for n in names]
+        else:
+            # per-surface materials split the layers: areas from the triangles
+            tri_area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]),
+                                            axis=1)
+            group_areas = np.bincount(face_mat, weights=tri_area, minlength=len(alphas)).tolist()
+        sab, eyr = presets.rt_estimate(group_areas, alphas, V, surface)
         rt = {"sabine": sab.round(3).tolist(), "eyring": eyr.round(3).tolist()}
     return {"ok_to_run": not blocking, "blocking": blocking, "warnings": warnings,
             "unassigned_layers": unassigned,
             "sources": src_v, "receivers": rcv_v, "rt_estimate": rt, "rt_note": rt_note,
             "volume_m3": volume, "surface_m2": surface,
             "suggested_transition_hz": suggested_transition(sim, mesh, library, open_scene) if (
-                (watertight or open_scene) and not unassigned) else None,
+                (watertight or open_scene) and materials_ok) else None,
             "wave_available": watertight or open_scene,
             "watertight": watertight, "open_scene": open_scene,
             "closure_method": geometry["check"].get("closure", {}).get("method", "topology"),
@@ -367,8 +440,11 @@ def wave_run_counts(sim, root, fc):
     return direct, (3 * len(sim["receivers"]) if points else 0) + len(surf)
 
 
-def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=None):
-    """Rough run time (s) from the measured unit costs: pairs, wave grids, grids."""
+def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=None,
+                     gpus="auto"):
+    """Rough run time (s) from the measured unit costs: pairs, wave grids, grids. On a GPU,
+    `gpus` ('auto' or 1, 2, 4) is the GPU count of the wave runs (memory.gpu_plan); the wave
+    time is that of the chosen count."""
     from . import grids as gridlib
     from auralis.engine.air import speed_of_sound_cramer
     st = sim["settings"]
@@ -395,15 +471,22 @@ def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=
         V = geometry.get("volume_m3") or float(np.prod(np.ptp(mesh[0], axis=0)))
         gcells = wave_gcells(V, dur, c, fc)
         rate = COST["fdtd_gcell_per_s_gpu" if gpu else "fdtd_gcell_per_s_cpu"]
-        wave_one = sum(COST["fdtd_setup_s"] + wave_runs(s, root, fc) * gcells / rate
-                       for s in sim["sources"])
+        setup = COST["fdtd_setup_s"]
+        one_runs = sum(wave_runs(s, root, fc) for s in sim["sources"])
         n_probes = 2 * max(n_r, 1)
-        memory = wave_memory_estimate(mesh, fc, c, dur, eng, is_open_scene(st, geometry),
-                                      geometry.get("volume_m3"), gpu, n_probes)
         n_dir, n_rec = wave_run_counts(sim, root, fc)
         # the pairs take the reciprocal path when it has fewer runs (one grid for all of them)
-        wave_pairs = wave_one if n_rec >= n_dir else COST["fdtd_setup_s"] + n_rec * gcells / rate
-        out["wave_s"] = wave_pairs if n_r else 0.0
+        pair_t = ((len(sim["sources"]) * setup, one_runs * gcells / rate) if n_rec >= n_dir
+                  else (setup, n_rec * gcells / rate))
+        memory = wave_memory_estimate(mesh, fc, c, dur, eng, is_open_scene(st, geometry),
+                                      geometry.get("volume_m3"), gpu, n_probes, gpus=gpus,
+                                      wave_time=pair_t if n_r else None)
+        speed = 1.0
+        if memory.get("gpu_plan"):
+            from auralis.engine.gpuplan import split_speedup
+            speed = split_speedup(memory["n_gpus"], memory["air_cells"])
+        wave_one = len(sim["sources"]) * setup + one_runs * gcells / rate / speed
+        out["wave_s"] = pair_t[0] + pair_t[1] / speed if n_r else 0.0
     for g in sim.get("receiver_grids", []):
         try:
             _p, valid, _w, _a = gridlib.points(g, sim, geometry, mesh, closure)
@@ -421,7 +504,41 @@ def estimate_runtime(sim, geometry, mesh, library, gpu=True, closure=None, root=
                 note="rough: from unit costs measured once on a reference %s" % ("GPU" if gpu else "CPU"))
 
 
-def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu, n_probes=2):
+def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu, n_probes=2,
+                         gpus="auto", wave_time=None):
     """The engine's estimate (auralis.engine.presets.wave_memory_estimate), under its app name."""
     return presets.wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu,
-                                        n_probes)
+                                        n_probes, gpus=gpus, wave_time=wave_time)
+
+
+def launch_refusal(est, settings):
+    """Why a run must not start for its memory (None: it may start), with what to do.
+
+    The engine lowers an AUTOMATIC transition to the largest one that fits (60 Hz at least)
+    and runs; a fixed transition, or one that cannot come down far enough, would lose its wave
+    band: that is refused here, before the run."""
+    mem = est.get("memory") or {}
+    why = mem.get("refusal")
+    if not why or mem.get("fixed_cap"):
+        return None
+    fc_fit = mem.get("fc_fit_hz") or 0.0
+    automatic = not (settings.get("mode") == "advanced" and settings.get("transition_hz"))
+    if automatic and fc_fit >= 60.0:
+        return None
+    plan = mem.get("gpu_plan") or {}
+    tips = []
+    if fc_fit >= 30.0:
+        tips.append("lower the transition frequency to about %.0f Hz" % fc_fit)
+    else:
+        tips.append("lower the transition frequency")
+    n, avail = mem.get("n_gpus") or 1, plan.get("available") or 0
+    if "host memory" in why:
+        tips.append("use a machine with more memory")
+    elif mem.get("gpu_gb") is not None:
+        more = [o["n"] for o in plan.get("options", []) if o["n"] > n and o["fits"]]
+        if more:
+            tips.append("use %d GPUs (this machine has %d)" % (more[0], avail))
+        tips.append("use a GPU with more memory" + (
+            ", or a machine with more GPUs" if n < 4 and avail <= n else ""))
+    return ("The wave solver does not fit in memory: it %s. To run it, %s." % (
+        why, ", or ".join(tips)))

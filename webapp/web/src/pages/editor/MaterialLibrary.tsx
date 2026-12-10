@@ -4,6 +4,8 @@ import { BANDS_HZ, type Material, type MaterialLibrary as MaterialLibraryInfo, t
 import { Plot } from '../../components/Plot';
 import { absorptionColor, COLORS } from '../../lib/colors';
 import { bandLabel, fmtNum } from '../../lib/format';
+import { describeSpec } from '../../lib/physicalSpec';
+import type { PhysicalSpec } from '../../api';
 import { MaterialDetailsDialog } from './MaterialDetails';
 
 const MAX_LIST = 400;
@@ -103,9 +105,12 @@ export function MaterialLibrary({
   locked,
   previewId,
   setPreviewId,
+  targetLabel,
 }: {
   materials: MaterialsResponse;
   selectedCount: number;
+  /** Set when the library assigns to one surface ("<layer> / <surface>") instead of layers. */
+  targetLabel?: string;
   currentIds: string[];
   onAssign: (id: string) => void;
   onClose: () => void;
@@ -151,7 +156,7 @@ export function MaterialLibrary({
   return (
     <aside className="drawer library" aria-label="Material library">
       <div className="drawer-head">
-        <h3>Material library</h3>
+        <h3 title={targetLabel ? `Assigning to the surface ${targetLabel} only` : undefined}>{targetLabel ? `Material for ${targetLabel}` : 'Material library'}</h3>
         <div className="grow" />
         <button className="btn btn-xs" onClick={onNew} disabled={locked}>
           New material…
@@ -289,6 +294,14 @@ export function MaterialLibrary({
             <dl className="kv small">
               <dt>Scattering</dt>
               <dd>{fmtNum(preview.scattering, 2)} (default)</dd>
+              {preview.absorption_thirds && (
+                <>
+                  <dt>Third octaves</dt>
+                  <dd>
+                    {preview.absorption_thirds.f.length} values, {fmtNum(preview.absorption_thirds.f[0], 0)}–{fmtNum(preview.absorption_thirds.f[preview.absorption_thirds.f.length - 1], 0)} Hz (octaves = mean of their three thirds; the wave band follows the table)
+                  </dd>
+                </>
+              )}
               {preview.absorption_63 !== null && (
                 <>
                   <dt>α 63 Hz</dt>
@@ -315,7 +328,7 @@ export function MaterialLibrary({
               )}
             </dl>
             <button className="btn btn-primary btn-block" disabled={locked || selectedCount === 0} onClick={() => onAssign(preview.id)}>
-              {selectedCount === 0 ? 'Select layers to assign' : `Assign to ${selectedCount} layer${selectedCount === 1 ? '' : 's'}`}
+              {targetLabel ? `Assign to ${targetLabel}` : selectedCount === 0 ? 'Select layers to assign' : `Assign to ${selectedCount} layer${selectedCount === 1 ? '' : 's'}`}
             </button>
             {detailsOpen && (
               <MaterialDetailsDialog
@@ -378,6 +391,7 @@ export function describePhysical(p: Material['physical']): string {
     const what = p.input === 'z' ? 'impedance Z/ρc' : p.input === 'r' ? 'reflection factor R' : 'complex';
     return `measured ${what} table${f.length ? `, ${f.length} frequencies, ${fmtNum(f[0], 0)}–${fmtNum(f[f.length - 1], 0)} Hz` : ''} (phase known)`;
   }
+  if (p.type === 'spec') return describeSpec(p.spec as PhysicalSpec);
   const parts: string[] = [p.type];
   for (const [k, v] of Object.entries(p)) {
     if (k === 'type') continue;

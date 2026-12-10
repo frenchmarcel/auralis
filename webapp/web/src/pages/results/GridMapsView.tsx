@@ -69,8 +69,15 @@ function storeMapView(pageSimId: string, v: MapView): void {
 type Scales = Record<string, { min: number; max: number }>;
 const SCALES_KEY = 'auralis.gridmaps.scales';
 
-/** Fixed colour scales, per parameter, band and map kind; shared by every simulation and source. */
-function loadScales(): Scales {
+/**
+ * Fixed colour scales, per parameter, band and map kind. They are part of the page's saved
+ * view (slice `gridscales`, so a named configuration holds them); this browser keeps the last
+ * ones too, as the start of a page that has none yet, so a scale fixed on one simulation also
+ * applies to the next one opened.
+ */
+function loadScales(pageSimId: string): Scales {
+  const own = getSlice<{ scales: Scales }>(pageSimId, 'results', 'gridscales');
+  if (own && own.scales && typeof own.scales === 'object') return own.scales;
   try {
     return (JSON.parse(window.localStorage.getItem(SCALES_KEY) ?? '{}') as Scales) ?? {};
   } catch {
@@ -82,7 +89,7 @@ function storeScales(s: Scales): void {
   try {
     window.localStorage.setItem(SCALES_KEY, JSON.stringify(s));
   } catch {
-    /* storage unavailable: the scale stays fixed for this page only */
+    /* storage unavailable: the page's saved view still holds the scales */
   }
 }
 
@@ -180,7 +187,8 @@ export function GridMapsView({ pageSimId, store, entries, index }: { pageSimId: 
   const setTarget = (value: number | null) => setTargets((t) => ({ ...t, [paramKey]: { op: targetOp, value } }));
   const [showTarget, setShowTarget] = useState(saved.showTarget ?? false);
   const [top, setTop] = useState(saved.top ?? false);
-  const [scales, setScales] = useState<Scales>(() => loadScales());
+  const [scales, setScales] = useState<Scales>(() => loadScales(pageSimId));
+  useEffect(() => setSlice(pageSimId, 'results', 'gridscales', { scales }), [pageSimId, scales]);
   const [hover, setHover] = useState<{ i: number; x: number; y: number } | null>(null);
   const [pinned, setPinned] = useState<number[]>([]);
   const [frame, setFrame] = useState<FrameRequest | null>(null);

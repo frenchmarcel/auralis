@@ -7,6 +7,7 @@ import { Home } from './pages/Home';
 import { Editor } from './pages/editor/Editor';
 import { ResultsPage } from './pages/Results';
 import { AuralizerPage } from './pages/Auralizer';
+import { StudyPage } from './pages/StudyPage';
 
 export function App() {
   return (
@@ -28,6 +29,8 @@ function Routes() {
       return <ResultsPage key={route.simId} simId={route.simId} />;
     case 'auralizer':
       return <AuralizerPage key={route.simId} simId={route.simId} />;
+    case 'study':
+      return <StudyPage key={route.studyId} studyId={route.studyId} />;
     default:
       return (
         <div className="app-shell">

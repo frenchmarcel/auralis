@@ -4,6 +4,8 @@ import { seriesColor } from '../../lib/colors';
 import type { DataTable } from '../../lib/export';
 import { bandLabel, fmtHz } from '../../lib/format';
 import { hasBand63, isoLowMean, meanDbCurves, STI_BANDS, stiRating, type ParamInfo } from '../../lib/metrics';
+import { stiBand } from '../../lib/stiBands';
+import type { ReceiverMean } from './means';
 import { curveKey } from '../../lib/simdata';
 import type { ResolvedCard } from './cards';
 
@@ -50,9 +52,29 @@ function transitions(cards: ResolvedCard[]): { hz: number; color: string }[] {
   return out;
 }
 
-export function paramTraces(cards: ResolvedCard[], p: ParamInfo): Data[] {
+/** Line colour of the mean over receivers on each chart theme. */
+const MEAN_COLOR = { dark: '#e6e9ec', light: '#22262a' };
+
+export function paramTraces(cards: ResolvedCard[], p: ParamInfo, mean: ReceiverMean | null = null, light = false): Data[] {
   const list = drawable(cards);
+  const meanColor = light ? MEAN_COLOR.light : MEAN_COLOR.dark;
   if (p.scalar) {
+    const meanSti = mean?.scalars.STI ?? null;
+    const meanLine: Data[] =
+      meanSti !== null && list.length
+        ? [
+            {
+              type: 'scatter',
+              mode: 'lines',
+              x: list.map((c) => c.label.replace(/ · /g, '<br>')),
+              y: list.map(() => meanSti),
+              line: { color: meanColor, width: 2, dash: 'dash' },
+              name: mean!.label,
+              showlegend: false,
+              hovertemplate: `${mean!.label}: STI %{y:.3f} (band ${stiBand(meanSti)?.label ?? '–'})<extra></extra>`,
+            } as Data,
+          ]
+        : [];
     return [
       {
         type: 'bar',
@@ -62,7 +84,8 @@ export function paramTraces(cards: ResolvedCard[], p: ParamInfo): Data[] {
         text: list.map((c) => {
           const v = c.values!.scalars.STI;
           const r = stiRating(v);
-          return v === null || v === undefined ? 'n/a' : `${v.toFixed(2)} ${r?.label ?? ''}`;
+          const b = stiBand(v);
+          return v === null || v === undefined ? 'n/a' : `${v.toFixed(2)} ${b ? b.label : ''} ${r?.label ?? ''}`;
         }),
         textposition: 'outside',
         cliponaxis: false,
@@ -70,6 +93,7 @@ export function paramTraces(cards: ResolvedCard[], p: ParamInfo): Data[] {
         name: 'STI',
         showlegend: false,
       } as Data,
+      ...meanLine,
     ];
   }
   const key = p.key as Exclude<typeof p.key, 'STI'>;
@@ -108,6 +132,26 @@ export function paramTraces(cards: ResolvedCard[], p: ParamInfo): Data[] {
         hovertemplate: `${c.label.replace(/%/g, '%%')}<br>ISO single number (125 Hz–1 kHz): ${iso.toFixed(p.digits)} ${p.unit}<extra></extra>`,
       } as Data);
     }
+  }
+  if (mean) {
+    const vals = mean.bands[key] ?? BANDS_HZ.map(() => null);
+    const used = (i: number) => mean.n - (mean.missing[key]?.[i] ?? 0);
+    const v63 = with63 && k63 ? (mean.band63?.[k63] ?? null) : null;
+    out.push({
+      type: 'scatter',
+      mode: 'lines+markers',
+      x: with63 ? [X63, ...BAND_X] : BAND_X,
+      y: [...(with63 ? [v63] : []), ...vals],
+      name: mean.label,
+      line: { color: meanColor, width: 2, dash: 'dash' },
+      marker: { color: meanColor, size: 6, symbol: 'diamond' },
+      connectgaps: false,
+      customdata: [
+        ...(with63 ? [`63 Hz (wave band only), ${mean.n - (k63 ? (mean.missing63[k63] ?? 0) : mean.n)} of ${mean.n} values`] : []),
+        ...BAND_TEXT.map((t, i) => `${t} Hz, ${used(i)} of ${mean.n} values`),
+      ],
+      hovertemplate: `${mean.label}<br>%{customdata}: %{y:.${p.digits}f} ${p.unit}<extra></extra>`,
+    } as Data);
   }
   return out;
 }
@@ -179,21 +223,27 @@ export function paramLayout(cards: ResolvedCard[], p: ParamInfo, opts: { height:
   };
 }
 
-export function paramTable(cards: ResolvedCard[], p: ParamInfo): DataTable {
+/** The mean over receivers as a table row (Comparison, Simulation, Source, Receiver). */
+function meanHead(mean: ReceiverMean): (string | number | null)[] {
+  return [mean.label, '', '', 'arithmetic mean per band, missing values left out'];
+}
+
+export function paramTable(cards: ResolvedCard[], p: ParamInfo, mean: ReceiverMean | null = null): DataTable {
   const list = drawable(cards);
   const head = ['Comparison', 'Simulation', 'Source', 'Receiver'];
   if (p.scalar) {
+    const stiRow = (v: { scalars: ReceiverMean['scalars']; bands: ReceiverMean['bands'] }) => [
+      v.scalars.STI ?? null,
+      stiBand(v.scalars.STI)?.label ?? '',
+      stiRating(v.scalars.STI)?.label ?? '',
+      ...(v.bands.MTI ?? BANDS_HZ.map(() => null)),
+    ];
     return {
-      columns: [...head, 'STI', 'Rating', ...BANDS_HZ.map((f) => `MTI ${f} Hz`)],
-      rows: list.map((c) => [
-        c.label,
-        c.sim?.name ?? c.card.simId,
-        c.srcName,
-        c.rcvLabel,
-        c.values!.scalars.STI ?? null,
-        stiRating(c.values!.scalars.STI)?.label ?? '',
-        ...(c.values!.bands.MTI ?? BANDS_HZ.map(() => null)),
-      ]),
+      columns: [...head, 'STI', 'STI band (IEC 60268-16)', 'Rating', ...BANDS_HZ.map((f) => `MTI ${f} Hz`)],
+      rows: [
+        ...list.map((c) => [c.label, c.sim?.name ?? c.card.simId, c.srcName, c.rcvLabel, ...stiRow(c.values!)]),
+        ...(mean ? [[...meanHead(mean), ...stiRow(mean)]] : []),
+      ],
     };
   }
   const key = p.key as Exclude<typeof p.key, 'STI'>;
@@ -202,38 +252,48 @@ export function paramTable(cards: ResolvedCard[], p: ParamInfo): DataTable {
   const k63 = hasBand63(key) ? key : null;
   return {
     columns: [...head, ...(with63 ? [`${p.label} 63 Hz, wave band only${unit}`] : []), ...BANDS_HZ.map((f) => `${p.label} ${f} Hz${unit}`), ...(p.isoLowMean ? [`${p.label} ISO 125-1k${unit}`] : [])],
-    rows: list.map((c) => [
-      c.label,
-      c.sim?.name ?? c.card.simId,
-      c.srcName,
-      c.rcvLabel,
-      ...(with63 ? [k63 ? (c.values!.band63?.[k63] ?? null) : null] : []),
-      ...(c.values!.bands[key] ?? BANDS_HZ.map(() => null)),
-      ...(p.isoLowMean ? [isoLowMean(c.values!.bands[key])] : []),
-    ]),
-  };
-}
-
-export function singleNumberTable(cards: ResolvedCard[]): DataTable {
-  const list = drawable(cards);
-  return {
-    columns: ['Comparison', 'Simulation', 'Source', 'Receiver', 'STI', 'STI rating', 'JLF ISO (125-1k)', 'LJ ISO (125-1k) dB', 'SPL dB(Z)', 'SPL dB(A)', 'SPL dB(C)'],
-    rows: list.map((c) => {
-      const v = c.values!;
-      return [
+    rows: [
+      ...list.map((c) => [
         c.label,
         c.sim?.name ?? c.card.simId,
         c.srcName,
         c.rcvLabel,
-        v.scalars.STI ?? null,
-        stiRating(v.scalars.STI)?.label ?? '',
-        isoLowMean(v.bands.JLF),
-        isoLowMean(v.bands.LJ_db),
-        v.scalars.SPL_dbz ?? null,
-        v.scalars.SPL_dba ?? null,
-        v.scalars.SPL_dbc ?? null,
-      ];
-    }),
+        ...(with63 ? [k63 ? (c.values!.band63?.[k63] ?? null) : null] : []),
+        ...(c.values!.bands[key] ?? BANDS_HZ.map(() => null)),
+        ...(p.isoLowMean ? [isoLowMean(c.values!.bands[key])] : []),
+      ]),
+      ...(mean
+        ? [
+            [
+              ...meanHead(mean),
+              ...(with63 ? [k63 ? (mean.band63?.[k63] ?? null) : null] : []),
+              ...(mean.bands[key] ?? BANDS_HZ.map(() => null)),
+              ...(p.isoLowMean ? [isoLowMean(mean.bands[key])] : []),
+            ],
+          ]
+        : []),
+    ],
+  };
+}
+
+export function singleNumberTable(cards: ResolvedCard[], mean: ReceiverMean | null = null): DataTable {
+  const list = drawable(cards);
+  const values = (v: { scalars: ReceiverMean['scalars']; bands: ReceiverMean['bands'] }) => [
+    v.scalars.STI ?? null,
+    stiBand(v.scalars.STI)?.label ?? '',
+    stiRating(v.scalars.STI)?.label ?? '',
+    isoLowMean(v.bands.JLF),
+    isoLowMean(v.bands.LJ_db),
+    v.scalars.SPL_dbz ?? null,
+    v.scalars.SPL_dba ?? null,
+    v.scalars.SPL_dbc ?? null,
+  ];
+  return {
+    columns: ['Comparison', 'Simulation', 'Source', 'Receiver', 'STI', 'STI band (IEC 60268-16)', 'STI rating', 'JLF ISO (125-1k)', 'LJ ISO (125-1k) dB', 'SPL dB(Z)', 'SPL dB(A)', 'SPL dB(C)'],
+    rows: [
+      ...list.map((c) => [c.label, c.sim?.name ?? c.card.simId, c.srcName, c.rcvLabel, ...values(c.values!)]),
+      ...(mean ? [[...meanHead(mean), ...values(mean)]] : []),
+    ],
   };
 }
 

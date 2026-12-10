@@ -8,6 +8,8 @@ import { bandLabel, fmtNum } from '../../lib/format';
 import { hasBand63, isoLowMean, PARAMS, stiRating, type ParamInfo, type ParamKey } from '../../lib/metrics';
 import { PART_LABELS, SOLVER_KEYS, type ResolvedCard } from './cards';
 import { shortDecayBands } from './RunNotices';
+import type { ReceiverMean } from './means';
+import { StiBandChip, StiBandScale } from './StiBand';
 import { drawable, paramLayout, paramTable, paramTraces, responseLayout, responseTraces, show63, singleNumberTable, waveBandOk, type Channel, type PlotType, type ResponseOpts } from './charts';
 
 /** Note under a table or chart when some comparison shows the geometrical or wave result alone. */
@@ -51,6 +53,7 @@ export function ParamChart({
   height = 300,
   filename,
   showTable = true,
+  mean = null,
 }: {
   cards: ResolvedCard[];
   param: ParamInfo;
@@ -59,16 +62,18 @@ export function ParamChart({
   height?: number;
   filename: string;
   showTable?: boolean;
+  /** Mean over the receivers shown: a dashed line on the chart and a row in the table. */
+  mean?: ReceiverMean | null;
 }) {
-  const data = useMemo(() => paramTraces(cards, param), [cards, param]);
+  const data = useMemo(() => paramTraces(cards, param, mean, theme === 'light'), [cards, param, mean, theme]);
   const layout = useMemo(() => paramLayout(cards, param, { height, showTransition, light: theme === 'light' }), [cards, param, height, showTransition, theme]);
-  const table = useMemo(() => paramTable(cards, param), [cards, param]);
+  const table = useMemo(() => paramTable(cards, param, mean), [cards, param, mean]);
   if (!drawable(cards).length) return <EmptyState title="Nothing to show yet" >Pick a simulation with results, a source and a receiver in a comparison.</EmptyState>;
   const note = partNote(cards, param.key);
   return (
     <>
       <Plot data={data} layout={layout} theme={theme} tools filename={filename} table={table} />
-      {showTable && <ParamTable cards={cards} param={param} />}
+      {showTable && <ParamTable cards={cards} param={param} mean={mean} />}
       {note && <div className="small muted part-note">{note}</div>}
     </>
   );
@@ -77,13 +82,23 @@ export function ParamChart({
 function Missing({ n, total }: { n: number; total: number }) {
   if (!n) return null;
   return (
-    <sup className="text-warn" title={`Mean of ${total - n} of ${total} receivers: undefined at the others`}>
+    <sup className="text-warn" title={`Mean of ${total - n} of ${total} values: undefined at the others`}>
       *
     </sup>
   );
 }
 
-export function ParamTable({ cards, param }: { cards: ResolvedCard[]; param: ParamInfo }) {
+/** Label cell of the mean row: what is averaged and how. */
+function MeanLabel({ mean }: { mean: ReceiverMean }) {
+  return (
+    <td className="ellipsis" title={`${mean.label}: arithmetic mean over the distinct source–receiver pairs of the comparisons, per band; a pair without a value in a band is left out there (marked *).`}>
+      <span className="swatch swatch-mean" />
+      {mean.label}
+    </td>
+  );
+}
+
+export function ParamTable({ cards, param, mean = null }: { cards: ResolvedCard[]; param: ParamInfo; mean?: ReceiverMean | null }) {
   const list = drawable(cards);
   if (!list.length) return null;
   if (param.scalar) {
@@ -93,6 +108,9 @@ export function ParamTable({ cards, param }: { cards: ResolvedCard[]; param: Par
           <tr>
             <th />
             <th className="num">STI</th>
+            <th className="col-band" title="Qualification band of IEC 60268-16 (A+ best, U worst)">
+              Band
+            </th>
             <th className="col-rating">Rating</th>
             {BANDS_HZ.map((f) => (
               <th key={f} className="num" title={`Modulation transfer index, ${bandLabel(f)} Hz band`}>
@@ -112,6 +130,9 @@ export function ParamTable({ cards, param }: { cards: ResolvedCard[]; param: Par
                   {c.label}
                 </td>
                 <td className="num">{fmtNum(sti, 2)}</td>
+                <td>
+                  <StiBandChip sti={sti} />
+                </td>
                 <td>{r ? <span className={`sti-chip ${r.cls}`}>{r.label}</span> : <span className="muted">–</span>}</td>
                 {(c.values!.bands.MTI ?? BANDS_HZ.map(() => null)).map((v, i) => (
                   <td key={i} className="num">
@@ -122,8 +143,30 @@ export function ParamTable({ cards, param }: { cards: ResolvedCard[]; param: Par
               </tr>
             );
           })}
+          {mean && (
+            <tr className="mean-row">
+              <MeanLabel mean={mean} />
+              <td className="num">
+                {fmtNum(mean.scalars.STI, 2)}
+                <Missing n={mean.missingScalars.STI ?? 0} total={mean.n} />
+              </td>
+              <td>
+                <StiBandChip sti={mean.scalars.STI} />
+              </td>
+              <td>{stiRating(mean.scalars.STI) ? <span className={`sti-chip ${stiRating(mean.scalars.STI)!.cls}`}>{stiRating(mean.scalars.STI)!.label}</span> : <span className="muted">–</span>}</td>
+              {(mean.bands.MTI ?? BANDS_HZ.map(() => null)).map((v, i) => (
+                <td key={i} className="num">
+                  {fmtNum(v, 2)}
+                  <Missing n={mean.missing.MTI?.[i] ?? 0} total={mean.n} />
+                </td>
+              ))}
+            </tr>
+          )}
         </tbody>
-        <caption className="muted small">Right: modulation transfer index (MTI) per octave band, from which the STI is weighted.</caption>
+        <caption className="muted small">
+          Band: IEC 60268-16 qualification band (A+ from 0.76, then 0.04 wide down to J, U below 0.36). Right: modulation transfer index (MTI) per octave band, from which the STI is weighted.
+          <StiBandScale values={[...list.map((c) => c.values!.scalars.STI), mean?.scalars.STI]} />
+        </caption>
       </table>
     );
   }
@@ -184,6 +227,24 @@ export function ParamTable({ cards, param }: { cards: ResolvedCard[]; param: Par
             </tr>
           );
         })}
+        {mean && (
+          <tr className="mean-row">
+            <MeanLabel mean={mean} />
+            {with63 && (
+              <td className="num band63">
+                {fmtNum(k63 ? mean.band63?.[k63] : null, param.digits)}
+                {k63 && <Missing n={mean.missing63[k63] ?? 0} total={mean.n} />}
+              </td>
+            )}
+            {(mean.bands[key] ?? BANDS_HZ.map(() => null)).map((v, i) => (
+              <td key={i} className="num">
+                {fmtNum(v, param.digits)}
+                <Missing n={mean.missing[key]?.[i] ?? 0} total={mean.n} />
+              </td>
+            ))}
+            {param.isoLowMean && <td className="num strong">{fmtNum(isoLowMean(mean.bands[key]), param.digits)}</td>}
+          </tr>
+        )}
       </tbody>
       {with63 && (
         <caption className="muted small">
@@ -220,9 +281,9 @@ function TableTools({ table, filename }: { table: DataTable; filename: string })
 }
 
 /** STI with its rating, J_LF and L_J ISO single numbers, overall SPL Z/A/C. */
-export function SingleNumbers({ cards, filename }: { cards: ResolvedCard[]; filename: string }) {
+export function SingleNumbers({ cards, filename, mean = null }: { cards: ResolvedCard[]; filename: string; mean?: ReceiverMean | null }) {
   const list = drawable(cards);
-  const table = useMemo(() => singleNumberTable(cards), [cards]);
+  const table = useMemo(() => singleNumberTable(cards, mean), [cards, mean]);
   if (!list.length) return null;
   return (
     <div className="single-numbers">
@@ -237,6 +298,9 @@ export function SingleNumbers({ cards, filename }: { cards: ResolvedCard[]; file
             <th />
             <th className="num" title="Speech transmission index (IEC 60268-16)">
               STI
+            </th>
+            <th className="col-band" title="Qualification band of IEC 60268-16 (A+ best, U worst)">
+              Band
             </th>
             <th className="col-rating">Rating</th>
             <th className="num" title="Early lateral energy fraction, ISO single number (mean 125 Hz–1 kHz)">
@@ -267,6 +331,9 @@ export function SingleNumbers({ cards, filename }: { cards: ResolvedCard[]; file
                   {c.label}
                 </td>
                 <td className="num strong">{fmtNum(v.scalars.STI, 2)}</td>
+                <td>
+                  <StiBandChip sti={v.scalars.STI} />
+                </td>
                 <td>{r ? <span className={`sti-chip ${r.cls}`}>{r.label}</span> : <span className="muted">–</span>}</td>
                 <td className="num">{fmtNum(isoLowMean(v.bands.JLF), 3)}</td>
                 <td className="num">{fmtNum(isoLowMean(v.bands.LJ_db), 1)}</td>
@@ -276,11 +343,33 @@ export function SingleNumbers({ cards, filename }: { cards: ResolvedCard[]; file
               </tr>
             );
           })}
+          {mean && (
+            <tr className="mean-row">
+              <MeanLabel mean={mean} />
+              <td className="num strong">
+                {fmtNum(mean.scalars.STI, 2)}
+                <Missing n={mean.missingScalars.STI ?? 0} total={mean.n} />
+              </td>
+              <td>
+                <StiBandChip sti={mean.scalars.STI} />
+              </td>
+              <td>{stiRating(mean.scalars.STI) ? <span className={`sti-chip ${stiRating(mean.scalars.STI)!.cls}`}>{stiRating(mean.scalars.STI)!.label}</span> : <span className="muted">–</span>}</td>
+              <td className="num">{fmtNum(isoLowMean(mean.bands.JLF), 3)}</td>
+              <td className="num">{fmtNum(isoLowMean(mean.bands.LJ_db), 1)}</td>
+              {(['SPL_dbz', 'SPL_dba', 'SPL_dbc'] as const).map((k) => (
+                <td key={k} className="num">
+                  {fmtNum(mean.scalars[k], 1)}
+                  <Missing n={mean.missingScalars[k] ?? 0} total={mean.n} />
+                </td>
+              ))}
+            </tr>
+          )}
         </tbody>
       </table>
       {drawable(cards).some((c) => c.part !== 'hybrid') && <div className="small muted">Single numbers exist for the hybrid result only: – for the geometrical and wave result types.</div>}
       <div className="muted small">
-        STI rating (IEC 60268-16): &lt; 0.30 bad · 0.30–0.45 poor · 0.45–0.60 fair · 0.60–0.75 good · &gt; 0.75 excellent. Overall SPL in dB(Z/A/C) for the source&apos;s level (94 dB at 1 m + gain).
+        STI band (IEC 60268-16): A+ from 0.76, then 0.04 wide down to J (0.36–0.40), U below; hover a band for its typical uses. STI rating: &lt; 0.30 bad · 0.30–0.45 poor · 0.45–0.60 fair · 0.60–0.75 good · &gt; 0.75 excellent. Overall SPL in dB(Z/A/C) for the source&apos;s level (94 dB at 1 m + gain).
+        {mean ? ` ${mean.label}: arithmetic means over the pairs, dB levels included, each pair counted once; * where some pairs have no value.` : ''}
       </div>
     </div>
   );

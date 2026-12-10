@@ -320,6 +320,7 @@ export function LayerMeshes({
   onHover,
   onClick,
   onMove,
+  onContextMenu,
   pickable = true,
 }: {
   mesh: MeshData;
@@ -328,6 +329,8 @@ export function LayerMeshes({
   onHover?: (name: string | null) => void;
   onClick?: LayerClick;
   onMove?: (name: string, e: ThreeEvent<PointerEvent>) => void;
+  /** Right click on a layer (the native event: call preventDefault to keep the browser menu away). */
+  onContextMenu?: (name: string, e: ThreeEvent<MouseEvent>) => void;
   pickable?: boolean;
 }) {
   const layers = useMemo(() => buildLayerGeometries(mesh), [mesh]);
@@ -354,6 +357,7 @@ export function LayerMeshes({
             onHover={pick ? onHover : undefined}
             onClick={pick ? onClick : undefined}
             onMove={pick ? onMove : undefined}
+            onContextMenu={pick ? onContextMenu : undefined}
           />
         );
       })}
@@ -368,6 +372,7 @@ function LayerMesh({
   onHover,
   onClick,
   onMove,
+  onContextMenu,
 }: {
   layer: LayerGeometry;
   st: LayerStyle;
@@ -375,6 +380,7 @@ function LayerMesh({
   onHover?: (name: string | null) => void;
   onClick?: LayerClick;
   onMove?: (name: string, e: ThreeEvent<PointerEvent>) => void;
+  onContextMenu?: (name: string, e: ThreeEvent<MouseEvent>) => void;
 }) {
   const display = st.display ?? 'normal';
   const overlay = display === 'overlay';
@@ -403,7 +409,7 @@ function LayerMesh({
           ? 0.3
           : 0.1
       : 1;
-  const interactive = !!(onHover || onClick || onMove);
+  const interactive = !!(onHover || onClick || onMove || onContextMenu);
   return (
     <group>
       <mesh
@@ -425,6 +431,15 @@ function LayerMesh({
         }
         onPointerOut={onHover ? () => onHover(null) : undefined}
         onPointerMove={onMove ? (e) => onMove(layer.name, e) : undefined}
+        onContextMenu={
+          onContextMenu
+            ? (e) => {
+                if (hitsMarker(e)) return;
+                e.stopPropagation();
+                onContextMenu(layer.name, e);
+              }
+            : undefined
+        }
         onClick={
           onClick
             ? (e) => {
@@ -506,11 +521,14 @@ export function PointMarkers({
   gizmo,
   onMove,
   onGizmoDrag,
+  onPointContextMenu,
   showLabels = true,
 }: {
   points: PointMarker[];
   radius: number;
   onPointClick?: (p: PointMarker, e: ThreeEvent<MouseEvent>) => void;
+  /** Right click on a marker. */
+  onPointContextMenu?: (p: PointMarker, e: ThreeEvent<MouseEvent>) => void;
   gizmo?: { kind: 'source' | 'receiver'; id: string } | null;
   onMove?: (kind: 'source' | 'receiver', id: string, pos: Vec3, final: boolean) => void;
   onGizmoDrag?: (dragging: boolean) => void;
@@ -537,6 +555,7 @@ export function PointMarkers({
           p={p}
           radius={radius}
           onClick={onPointClick}
+          onContextMenu={onPointContextMenu}
           showLabel={showLabels}
           groupRef={(g) => {
             const k = `${p.kind}:${p.id}`;
@@ -566,12 +585,14 @@ function Marker({
   p,
   radius,
   onClick,
+  onContextMenu,
   showLabel,
   groupRef,
 }: {
   p: PointMarker;
   radius: number;
   onClick?: (p: PointMarker, e: ThreeEvent<MouseEvent>) => void;
+  onContextMenu?: (p: PointMarker, e: ThreeEvent<MouseEvent>) => void;
   showLabel: boolean;
   groupRef: (g: THREE.Group | null) => void;
 }) {
@@ -605,6 +626,14 @@ function Marker({
             : undefined
         }
         onPointerOut={onClick ? () => (document.body.style.cursor = '') : undefined}
+        onContextMenu={
+          onContextMenu
+            ? (e) => {
+                e.stopPropagation();
+                onContextMenu(p, e);
+              }
+            : undefined
+        }
       >
         <sphereGeometry args={[radius, 24, 16]} />
         <meshStandardMaterial

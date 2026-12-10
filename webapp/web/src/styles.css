@@ -1960,6 +1960,23 @@ dl.kv dd {
   flex-direction: column;
   gap: 6px;
 }
+/* physical-model builder: one block per layer of a stack */
+.spec-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.spec-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 6px;
+}
+.alpha-editor circle:focus {
+  outline: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+}
 .stack-diagram {
   display: flex;
   height: 30px;
@@ -4836,4 +4853,372 @@ input.eq-slider {
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 6px;
+}
+
+/* ---------- sources and receivers: reorder by drag, right-click menus, directivity balloon ---------- */
+.drag-handle {
+  cursor: grab;
+  color: var(--text-dim);
+  user-select: none;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.point-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.point-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.context-menu {
+  z-index: 1000;
+  min-width: 190px;
+  max-width: 300px;
+}
+.context-title {
+  padding: 4px 10px 2px;
+}
+.context-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.context-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px 6px;
+}
+.context-colors input[type='color'] {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.dir-balloon-view {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.dir-balloon input[type='range'] {
+  flex: 1;
+  min-width: 160px;
+}
+/* ---------- realistic view outside the editor, surface looks, auralizer drag and drop ---------- */
+.look-pop .look-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.look-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  font-size: 10px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  cursor: pointer;
+  min-width: 0;
+}
+.look-tile:hover {
+  border-color: var(--border-strong);
+}
+.look-tile.on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.look-swatch {
+  display: block;
+  height: 30px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.badge-look {
+  background: rgba(200, 160, 110, 0.18);
+  color: #e3c9a3;
+  text-transform: none;
+}
+.room-view {
+  position: absolute;
+  inset: 0;
+}
+.results-3d > .room-view {
+  position: relative;
+  flex: 1;
+  inset: auto;
+  min-height: 0;
+}
+.room-view-msg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  height: 100%;
+  padding: 10px;
+}
+.room-look-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 16px);
+}
+.room-look-bar .btn,
+.room-look-bar select,
+.room-look-bar .segmented {
+  background: rgba(21, 24, 27, 0.9);
+  backdrop-filter: blur(4px);
+}
+.room-look-bar .look-menu-panel {
+  left: auto;
+  right: 0;
+}
+.room-view .cut-slider {
+  left: 8px;
+}
+.results-3d .room-view .cut-slider {
+  padding: 6px 4px;
+}
+.results-3d .room-view .cut-slider input.vertical {
+  height: 120px;
+}
+.refl-3d .room-look-bar {
+  top: auto;
+  bottom: 8px;
+}
+.refl-3d .room-look-bar .look-menu-panel {
+  top: auto;
+  bottom: 32px;
+}
+.aur-map .map-notice {
+  top: 48px;
+  z-index: 3;
+}
+.mixer-sounds {
+  width: 230px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sound-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.sound-filter {
+  width: 100%;
+}
+.sound-items {
+/* Results: STI qualification bands, mean over receivers, screenshot mode, source EQ read-out */
+.param-table th.col-band,
+.single-numbers .table th.col-band {
+  width: 48px;
+}
+.sti-band-chip {
+  display: inline-block;
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  color: #0d0f11;
+}
+.sti-band-scale {
+  display: flex;
+  gap: 1px;
+  margin-top: 4px;
+  max-width: 420px;
+}
+.sti-band-cell {
+  flex: 1;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  color: #0d0f11;
+  opacity: 0.45;
+}
+.sti-band-cell.hit {
+  opacity: 1;
+  outline: 2px solid var(--text);
+  outline-offset: -1px;
+}
+tr.mean-row td {
+  border-top: 1px dashed var(--border-strong);
+  font-style: italic;
+}
+.swatch-mean {
+  background: transparent;
+  border: 2px dashed var(--text);
+}
+.screenshot-stage {
+  position: fixed !important;
+  inset: 0;
+  z-index: 950;
+  height: auto !important;
+  margin: 0;
+  border-radius: 0;
+  background: var(--bg);
+}
+.screenshot-stage > :not(.scene):not(.room-view):not(.capture-frame-layer):not(.screenshot-panel) {
+  display: none !important;
+}
+/* A flex item keeps its content's height: without this the view stays at its full-window size after the screenshot mode. */
+.results-3d > .scene,
+.results-3d > .room-view {
+  min-height: 0;
+  min-width: 0;
+}
+.screenshot-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.results-3d-head {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+}
+.source-eq-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.source-eq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sound-group-title {
+  margin: 4px 0 2px;
+}
+.sound-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: grab;
+  min-width: 0;
+}
+.sound-item:hover {
+  background: var(--surface-3);
+}
+.sound-item .mono {
+  white-space: nowrap;
+  flex: none;
+}
+.sound-item:active {
+  cursor: grabbing;
+}
+.sound-grip,
+.abc-grip {
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: -2px;
+  flex: none;
+  cursor: grab;
+  user-select: none;
+}
+.sound-item .sound-all {
+  visibility: hidden;
+}
+.sound-item:hover .sound-all,
+.sound-item:focus-within .sound-all {
+  visibility: visible;
+}
+.strip.drop-over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-bg);
+}
+.strip-drop-all {
+  border-style: dashed;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  min-height: 90px;
+  align-self: stretch;
+}
+.aur-map.drop-ready {
+  outline: 2px dashed var(--accent);
+  outline-offset: -3px;
+}
+.map-drop-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(21, 24, 27, 0.92);
+  border: 1px solid var(--accent);
+  pointer-events: none;
+}
+.remix-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.remix-box audio {
+  width: 100%;
+}
+.abc-row.dragging {
+  opacity: 0.45;
+}
+.abc-row.drop-over {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+/* ---------- end of the realistic view / auralizer block ---------- */
+.plot-image-pop {
+  position: absolute;
+  top: 20px;
+  right: 0;
+  z-index: 5;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* The look bar of the room view is UI chrome: hidden in the screenshot mode. */
+.screenshot-stage .room-look-bar {
+  display: none;
 }

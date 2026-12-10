@@ -8,6 +8,7 @@ import {
   type Geometry,
   type IfcInventory,
   type MeshData,
+  type RoomgenBody,
   type Unit,
   type UpAxis,
   type Vec3,
@@ -22,10 +23,13 @@ import { href, navigate } from '../lib/router';
 import { locateGeometry } from '../lib/tree';
 import { TriangleHighlights } from '../three/FindingHighlights';
 import { LayerMeshes, SceneCanvas, SegmentHighlights, type FrameRequest, type Shading } from '../three/Scene';
+import { RoomGeneratorForm } from './RoomGenerator';
 
 export interface ImportPreset {
   projectId?: string;
   spaceId?: string;
+  /** Open on the room generator instead of the file upload. */
+  mode?: 'file' | 'generate';
 }
 
 const NEW = '__new__';
@@ -87,9 +91,13 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [mesh, setMesh] = useState<MeshData | null>(null);
   const [ifc, setIfc] = useState<IfcInventory | null>(null);
-  const [ifcSpace, setIfcSpace] = useState('');
+  const [ifcSpaces, setIfcSpaces] = useState<string[]>([]);
+  const [ifcBySpace, setIfcBySpace] = useState(false);
   const [ifcExclude, setIfcExclude] = useState<Set<string>>(new Set());
   const isIfc = !!file && /\.ifc$/i.test(file.name);
+  const [source, setSource] = useState<'file' | 'generate'>(preset.mode ?? 'file');
+  const [genBody, setGenBody] = useState<RoomgenBody | null>(null);
+  const generating = source === 'generate';
 
   const project = tree.find((p) => p.id === projectId) ?? null;
   const spaces = project?.spaces ?? [];
@@ -112,7 +120,8 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
     }
     setFile(f);
     setIfc(null);
-    setIfcSpace('');
+    setIfcSpaces([]);
+    setIfcBySpace(false);
     if (/\.ifc$/i.test(f.name)) {
       setBusy(true);
       api
@@ -130,14 +139,22 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
   };
 
   const canUpload =
-    !!file &&
+    (generating ? !!genBody : !!file && !(isIfc && ifcBySpace && ifcSpaces.length === 0)) &&
     !!geomName.trim() &&
     (projectId !== NEW || !!newProjectName.trim()) &&
     (spaceId !== NEW || !!newSpaceName.trim()) &&
     !busy;
 
+  const onGenerated = (body: RoomgenBody | null, label: string) => {
+    setGenBody(body);
+    if (body && label) {
+      setGeomName((n) => n || label);
+      setNewSpaceName((n) => n || label);
+    }
+  };
+
   const upload = async () => {
-    if (!file) return;
+    if (!generating && !file) return;
     setBusy(true);
     setError(null);
     setProgress(0);
@@ -155,17 +172,20 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
         setSpaceId(sid);
       }
       await app.refreshTree();
-      const g = await api.importGeometry(
-        sid,
-        {
-          file,
-          name: geomName.trim(),
-          up_axis: upAxis,
-          unit,
-          ...(isIfc ? { ifc_space: ifcSpace, ifc_exclude: [...ifcExclude] } : {}),
-        },
-        (f) => setProgress(f),
-      );
+      const g =
+        generating && genBody
+          ? await api.generateGeometry(sid, { ...genBody, name: geomName.trim() })
+          : await api.importGeometry(
+              sid,
+              {
+                file: file as File,
+                name: geomName.trim(),
+                up_axis: upAxis,
+                unit,
+                ...(isIfc ? { ifc_space: ifcBySpace ? ifcSpaces.join(',') : '', ifc_exclude: [...ifcExclude] } : {}),
+              },
+              (f) => setProgress(f),
+            );
       setProgress(null);
       const m = await api.getMesh(g.id);
       setGeometry(g);
@@ -236,40 +256,69 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
         </span>
       }
       onClose={onClose}
-      width={step === 1 ? 640 : '94vw'}
+      width={step === 1 ? (generating ? 1000 : 640) : '94vw'}
       className={step === 2 ? 'modal-tall' : ''}
       closeOnBackdrop={false}
     >
       {step === 1 && (
         <>
           <div className="modal-body">
-            <Dropzone file={file} onFile={chooseFile} disabled={busy} />
-            {isIfc && ifc && <IfcOptions inv={ifc} space={ifcSpace} setSpace={setIfcSpace} exclude={ifcExclude} setExclude={setIfcExclude} />}
+            <div className="row gap" style={{ marginBottom: 10 }}>
+              <Segmented<'file' | 'generate'>
+                value={source}
+                onChange={setSource}
+                disabled={busy}
+                options={[
+                  { value: 'file', label: 'From a file' },
+                  { value: 'generate', label: 'Generate a room', title: 'A box, a box with inclined walls, an L, T or U plan, or any extruded polygon' },
+                ]}
+              />
+            </div>
+            {generating && <RoomGeneratorForm onChange={onGenerated} />}
+            {!generating && <Dropzone file={file} onFile={chooseFile} disabled={busy} />}
+            {!generating && isIfc && ifc && (
+              <IfcOptions
+                inv={ifc}
+                bySpace={ifcBySpace}
+                setBySpace={(on) => {
+                  setIfcBySpace(on);
+                  setIfcSpaces(on && ifc.spaces.length ? [ifc.spaces[0].id] : []);
+                }}
+                spaces={ifcSpaces}
+                setSpaces={setIfcSpaces}
+                exclude={ifcExclude}
+                setExclude={setIfcExclude}
+              />
+            )}
             <div className="form-grid">
-              <label>Unit of the file</label>
-              <div>
-                <Segmented<Unit>
-                  value={unit}
-                  onChange={setUnit}
-                  options={[
-                    { value: 'm', label: 'm' },
-                    { value: 'cm', label: 'cm' },
-                    { value: 'mm', label: 'mm' },
-                  ]}
-                />
-              </div>
-              <label>Up axis</label>
-              <div className="row gap">
-                <Segmented<UpAxis>
-                  value={upAxis}
-                  onChange={setUpAxis}
-                  options={[
-                    { value: 'z', label: 'Z up' },
-                    { value: 'y', label: 'Y up' },
-                  ]}
-                />
-                <span className="muted small">Many OBJ exporters write Y up; the engine works in Z up.</span>
-              </div>
+              {!generating && (
+                <>
+                  <label>Unit of the file</label>
+                  <div>
+                    <Segmented<Unit>
+                      value={unit}
+                      onChange={setUnit}
+                      options={[
+                        { value: 'm', label: 'm' },
+                        { value: 'cm', label: 'cm' },
+                        { value: 'mm', label: 'mm' },
+                      ]}
+                    />
+                  </div>
+                  <label>Up axis</label>
+                  <div className="row gap">
+                    <Segmented<UpAxis>
+                      value={upAxis}
+                      onChange={setUpAxis}
+                      options={[
+                        { value: 'z', label: 'Z up' },
+                        { value: 'y', label: 'Y up' },
+                      ]}
+                    />
+                    <span className="muted small">Many OBJ exporters write Y up; the engine works in Z up.</span>
+                  </div>
+                </>
+              )}
               <label>Project</label>
               <div className="row gap">
                 <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -312,7 +361,7 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
               Cancel
             </button>
             <button className="btn btn-primary" disabled={!canUpload} onClick={upload}>
-              {busy ? <Spinner /> : null} Upload and check
+              {busy ? <Spinner /> : null} {generating ? 'Generate and check' : 'Upload and check'}
             </button>
           </div>
         </>
@@ -345,14 +394,18 @@ export function ImportWizard({ preset, onClose }: { preset: ImportPreset; onClos
 
 function IfcOptions({
   inv,
-  space,
-  setSpace,
+  bySpace,
+  setBySpace,
+  spaces,
+  setSpaces,
   exclude,
   setExclude,
 }: {
   inv: IfcInventory;
-  space: string;
-  setSpace: (s: string) => void;
+  bySpace: boolean;
+  setBySpace: (on: boolean) => void;
+  spaces: string[];
+  setSpaces: (ids: string[]) => void;
   exclude: Set<string>;
   setExclude: (s: Set<string>) => void;
 }) {
@@ -362,18 +415,36 @@ function IfcOptions({
       <div className="form-grid">
         <label>Acoustic volume</label>
         <div>
-          <select value={space} onChange={(e) => setSpace(e.target.value)}>
-            <option value="">Building elements (one layer per class and material)</option>
-            {inv.spaces.map((s) => (
-              <option key={s.id} value={s.id}>
-                Space: {s.name}
-              </option>
-            ))}
-          </select>
+          <Segmented<'elements' | 'spaces'>
+            value={bySpace ? 'spaces' : 'elements'}
+            onChange={(v) => setBySpace(v === 'spaces')}
+            options={[
+              { value: 'elements', label: 'Building elements' },
+              { value: 'spaces', label: `Spaces (${inv.spaces.length})`, disabled: inv.spaces.length === 0 },
+            ]}
+          />
+          {bySpace && (
+            <div className="ifc-classes" style={{ marginTop: 6 }}>
+              {inv.spaces.map((s) => (
+                <label key={s.id} className="check" title={s.id}>
+                  <input
+                    type="checkbox"
+                    checked={spaces.includes(s.id)}
+                    onChange={(e) => setSpaces(e.target.checked ? [...spaces, s.id] : spaces.filter((x) => x !== s.id))}
+                  />{' '}
+                  {s.name}
+                </label>
+              ))}
+            </div>
+          )}
           <div className="muted small">
-            {space
-              ? 'The closed shell of this IfcSpace becomes the room; each face takes the layer of the nearest building element below.'
-              : `${inv.schema} model with ${inv.spaces.length} space(s). Choosing a space gives a closed model by construction.`}
+            {!bySpace
+              ? `${inv.schema} model with ${inv.spaces.length} space(s), one layer per class and material. Choosing spaces gives a closed model by construction.`
+              : spaces.length === 0
+                ? 'Tick at least one space.'
+                : spaces.length === 1
+                  ? 'The closed shell of this IfcSpace becomes the room; each face takes the layer of the nearest building element below.'
+                  : 'The spaces are joined into one closed room (coupled rooms): open where they touch, and through the openings between them (doors, empty openings). Openings filled by a window stay closed. Each face takes the layer of the nearest building element below.'}
           </div>
         </div>
         <label>Elements used</label>

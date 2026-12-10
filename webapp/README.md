@@ -42,9 +42,10 @@ Details: `docs/user-guide/examples.md`.
 ## What it does
 
 - **Import**: `.obj`, Odeon `.Par`, `.dxf`, Rhino `.3dm`, `.ifc` (building
-  elements, or one IfcSpace as a closed room), SketchUp `.skp`. You give the
-  unit and the up axis. The app never guesses them. It checks that the model
-  is closed, by topology or by voxels.
+  elements, or one or more IfcSpaces joined as a closed room), SketchUp `.skp`.
+  You give the unit and the up axis. The app never guesses them. It checks that
+  the model is closed, by topology or by voxels. Or **generate a room**: box,
+  inclined walls, L, T or U plan, extruded polygon.
 - **Model**: materials (presets, pyroomacoustics, BRAS, local Odeon library,
   or your own α, porous builder, complex Z or R tables, scattering per
   octave). Furniture, a `.glb` visual overlay, sources with directivities

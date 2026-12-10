@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
-import { api, errorMessage, type Geometry, type Material, type MeshData, type Simulation, type Vec3 } from '../../api';
+import { api, errorMessage, type Directivity, type Geometry, type Material, type MeshData, type Simulation, type Vec3 } from '../../api';
+import { useApp } from '../../AppContext';
+import { dirFromAzEl } from '../../lib/geom';
 import { NumField, Segmented, Spinner, Toggle } from '../../components/ui';
 import { cacheGeometry } from '../../lib/cache';
 import { safeFilename } from '../../lib/export';
@@ -10,14 +12,13 @@ import {
   ABS_DB_MIN,
   layerAlphas,
   ORDER_MAX,
-  rampCss,
   rampGradientCss,
   TOOL_BANDS,
   toolBandLabel,
   type LayerAlphas,
 } from '../../lib/toolRamps';
 import {
-  DENSITY_ORDER_T,
+  densityOrderColor,
   ParticleAnimation,
   ReflectionDensity,
   traceDensity,
@@ -48,6 +49,27 @@ export interface DensityOptions {
   onlySelected: boolean;
   hideRays: boolean;
   xray: boolean;
+  /** Coverage: only where the direct sound lands, coloured by its level (directivity and distance). */
+  coverage?: boolean;
+}
+
+/** Coverage colour scale: 0 dB (loudest landing point) down to -COVERAGE_RANGE_DB. */
+export const COVERAGE_RANGE_DB = 24;
+
+/** Level (dB re the axis) of a directivity at an angle off its axis, one octave (index 0..6). */
+function directivityDb(d: Directivity | undefined, band: number, thetaDeg: number): number {
+  const p = d?.polar;
+  if (!p || !p.theta_deg.length) return 0;
+  const row = p.db[Math.max(0, Math.min(p.db.length - 1, band))];
+  const T = p.theta_deg;
+  if (thetaDeg <= T[0]) return row[0];
+  for (let i = 1; i < T.length; i++) {
+    if (thetaDeg <= T[i]) {
+      const f = (thetaDeg - T[i - 1]) / Math.max(1e-9, T[i] - T[i - 1]);
+      return row[i - 1] + f * (row[i] - row[i - 1]);
+    }
+  }
+  return row[row.length - 1];
 }
 
 const DEFAULT_PARTICLES: ParticleOptions = {
@@ -164,6 +186,27 @@ export function useViewTools({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tool, trace, sourcePos?.[0], sourcePos?.[1], sourcePos?.[2], density.rays, bboxRadius],
   );
+  // Coverage: level of the direct sound at each first hit, relative to the loudest one kept.
+  const directivities = useApp().directivities;
+  const srcDirectivity = source ? directivities.find((d) => d.id === source.directivity) : undefined;
+  const coverageLevels = useMemo(() => {
+    const r = densityResult;
+    if (!density.coverage || !r || !source) return null;
+    const fwd = dirFromAzEl(source.azimuth_deg, source.elevation_deg);
+    const G = r.legs[0];
+    const n = r.layers[0].length;
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const dx = G[6 * i + 3] - G[6 * i];
+      const dy = G[6 * i + 4] - G[6 * i + 1];
+      const dz = G[6 * i + 5] - G[6 * i + 2];
+      const dist = Math.max(1e-3, Math.hypot(dx, dy, dz));
+      const c = Math.max(-1, Math.min(1, (dx * fwd[0] + dy * fwd[1] + dz * fwd[2]) / dist));
+      out[i] = directivityDb(srcDirectivity, Math.max(0, band), (Math.acos(c) * 180) / Math.PI) - 20 * Math.log10(dist);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [density.coverage, densityResult, source?.azimuth_deg, source?.elevation_deg, srcDirectivity, band]);
   const densityFilter = useMemo(() => {
     if (!density.onlySelected || !trace) return null;
     const s = new Set<number>();
@@ -374,6 +417,8 @@ export function useViewTools({
     setDensity,
     densityResult,
     densityFilter,
+    coverageLevels,
+    srcDirectivity,
     trace,
     alphas,
     bboxRadius,
@@ -431,7 +476,19 @@ function placementMatrix(t: VisualTransform): THREE.Matrix4 {
 }
 
 /** Inside the Canvas: what the tools draw, plus the capture bridge. */
-export function ViewToolsScene({ vt, onGizmoDrag }: { vt: ViewTools; onGizmoDrag?: (dragging: boolean) => void }) {
+export function ViewToolsScene({
+  vt,
+  onGizmoDrag,
+  solidRoom = false,
+  markerRadius = 0.1,
+}: {
+  vt: ViewTools;
+  onGizmoDrag?: (dragging: boolean) => void;
+  /** The room is drawn opaque (realistic or shaded): "Through walls" shows what it hides. */
+  solidRoom?: boolean;
+  /** Size of the point markers (m): the reflection dots are lifted by half of it. */
+  markerRadius?: number;
+}) {
   const runKey = `${vt.particles.pattern}|${vt.particles.count}|${vt.band}|${vt.particles.maxBounces}|${vt.particles.trails}|${vt.source?.id ?? ''}`;
   const v = vt.visual;
   return (
@@ -450,7 +507,17 @@ export function ViewToolsScene({ vt, onGizmoDrag }: { vt: ViewTools; onGizmoDrag
         />
       )}
       {vt.tool === 'density' && vt.densityResult && (
-        <ReflectionDensity result={vt.densityResult} orders={vt.density.orders} layerFilter={vt.densityFilter} hideRays={vt.density.hideRays} xray={vt.density.xray} />
+        <ReflectionDensity
+          result={vt.densityResult}
+          orders={vt.density.orders}
+          layerFilter={vt.densityFilter}
+          hideRays={vt.density.hideRays}
+          xray={vt.density.xray}
+          solidRoom={solidRoom}
+          lift={markerRadius * 0.5}
+          levels={vt.coverageLevels}
+          levelRangeDb={COVERAGE_RANGE_DB}
+        />
       )}
       {v.url && v.shown && !v.loadError && (
         <VisualModel
@@ -651,22 +718,52 @@ export function DensityPanel({ vt, sim, selCount }: { vt: ViewTools; sim: Simula
   return (
     <Panel title="Reflection density" onClose={() => vt.setTool(null)}>
       <SourceSelect vt={vt} sim={sim} />
-      <div className="tool-label">Orders (cumulative)</div>
-      <div className="tool-pills">
-        {[0, 1, 2, 3].map((k) => (
-          <button
-            key={k}
-            className={`chip-btn ${d.orders[k] ? 'active' : ''}`}
-            aria-pressed={d.orders[k]}
-            title={k === 0 ? 'Order 0: where the direct sound lands' : `Points reached after ${k} specular reflection${k === 1 ? '' : 's'}`}
-            onClick={() => set({ orders: d.orders.map((x, i) => (i === k ? !x : x)) })}
-          >
-            <span className="swatch" style={{ background: rampCss(DENSITY_ORDER_T[k]) }} />
-            {k}
-            {counts && <span className="muted"> · {counts[k]}</span>}
-          </button>
-        ))}
-      </div>
+      <label className="tool-row">
+        <span>Show</span>
+        <Segmented<'orders' | 'coverage'>
+          value={d.coverage ? 'coverage' : 'orders'}
+          onChange={(v) => set({ coverage: v === 'coverage' })}
+          options={[
+            { value: 'orders', label: 'Reflection orders', title: 'Where the direct sound and the reflections of order 1 to 3 land' },
+            { value: 'coverage', label: 'Coverage', title: 'Where the direct sound lands, coloured by its level: the source’s directivity and aim, and the distance' },
+          ]}
+        />
+      </label>
+      {d.coverage && (
+        <>
+          <div className="tool-label">Octave (directivity)</div>
+          <BandPills value={Math.max(0, vt.band)} onChange={vt.setBand} with63={false} />
+          <RampLegend
+            title={`Direct sound at ${toolBandLabel(Math.max(0, vt.band))} Hz, re the loudest point${vt.srcDirectivity ? ` (${vt.srcDirectivity.name})` : ''}`}
+            left="0 dB"
+            mid={`−${COVERAGE_RANGE_DB / 2}`}
+            right={`−${COVERAGE_RANGE_DB} dB`}
+          />
+          {vt.source && !vt.srcDirectivity && <div className="small text-warn">Directivity “{vt.source.directivity}” not found: drawn as omnidirectional.</div>}
+        </>
+      )}
+      {d.coverage ? (
+        counts && <div className="small muted">{counts[0].toLocaleString('en-US')} landing points of the direct sound</div>
+      ) : (
+        <>
+          <div className="tool-label">Orders (cumulative)</div>
+          <div className="tool-pills">
+            {[0, 1, 2, 3].map((k) => (
+              <button
+                key={k}
+                className={`chip-btn ${d.orders[k] ? 'active' : ''}`}
+                aria-pressed={d.orders[k]}
+                title={k === 0 ? 'Order 0: where the direct sound lands' : `Points reached after ${k} specular reflection${k === 1 ? '' : 's'}`}
+                onClick={() => set({ orders: d.orders.map((x, i) => (i === k ? !x : x)) })}
+              >
+                <span className="swatch" style={{ background: densityOrderColor(k), boxShadow: `0 0 5px ${densityOrderColor(k)}` }} />
+                {k}
+                {counts && <span className="muted"> · {counts[k]}</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <label className="tool-row">
         <span>Rays</span>
         <select value={d.rays} onChange={(e) => set({ rays: Number(e.target.value) })} aria-label="Number of rays">
@@ -691,11 +788,18 @@ export function DensityPanel({ vt, sim, selCount }: { vt: ViewTools; sim: Simula
       {d.onlySelected && selCount === 0 && <div className="small muted">Select layers in the view or in the Materials tab (Ctrl-click adds).</div>}
       <div className="tool-toggles">
         <Toggle checked={d.hideRays} onChange={(v) => set({ hideRays: v })} label="Hide rays" title="Only the hit points" />
-        <Toggle checked={d.xray} onChange={(v) => set({ xray: v })} label="Through walls" />
+        <Toggle
+          checked={d.xray}
+          onChange={(v) => set({ xray: v })}
+          label="Through walls"
+          title="Rays and hits behind the surfaces stay visible, dashed and faint (in the realistic and shaded looks; the ghosted room hides nothing)"
+        />
       </div>
       <div className="small muted tool-note">
         Specular rays from the source, evenly spread over the sphere. Each dot is where a ray lands: order 0 is the direct sound, 1 to 3 the reflections that follow
         (geometry only, absorption ignored). Dense spots show where a reflector would catch energy.
+        {d.coverage &&
+          ' Coverage: the level of the direct sound where it lands (directivity at the octave, spreading 1/r²); select the audience layers and “Selected layers” to see how a loudspeaker covers them.'}
       </div>
     </Panel>
   );

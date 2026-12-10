@@ -7,6 +7,8 @@ import { boundsOfPositions } from '../../lib/geom';
 import { subsurfacePositions, type SubsurfaceFocus } from '../../three/SubsurfaceHighlight';
 import { isLocalOnly } from './MaterialLibrary';
 import { BulkScatteringPopover, ScatteringCell, type Scattering } from './ScatteringCell';
+import { SurfaceLookPopover } from './SurfaceLookPicker';
+import { SURFACE_LABELS, type SurfaceKind } from '../../lib/surfaces';
 
 /** Rows shown per expanded layer before "show all" (largest surfaces first). */
 const SUB_ROWS = 40;
@@ -36,6 +38,10 @@ export function MaterialsTab({
   onScatteringMany,
   onSubsurfaceFocus,
   onFrame,
+  onOpenSurfaceLibrary,
+  onClearSurface,
+  lookOf,
+  onSetLook,
 }: {
   geometry: Geometry;
   sim: Simulation;
@@ -65,6 +71,14 @@ export function MaterialsTab({
   /** The sub-surface to highlight in 3D (hovered, else pinned), or null. */
   onSubsurfaceFocus?: (f: SubsurfaceFocus | null) => void;
   onFrame?: (center: Vec3, radius: number) => void;
+  /** Open the library to give one surface its own material. */
+  onOpenSurfaceLibrary?: (layer: string, sub: Subsurface) => void;
+  /** The surface takes its layer's material again. */
+  onClearSurface?: (layer: string, key: string) => void;
+  /** Look of a layer in the realistic view, and whether it was chosen by hand. */
+  lookOf?: (name: string) => { kind: SurfaceKind; manual: boolean };
+  /** Choose the look of layers by hand (null = automatic again). */
+  onSetLook?: (names: string[], kind: SurfaceKind | null) => void;
 }) {
   const layers = geometry.layers;
   const subs = useSubsurfaces(geometry.id, mesh);
@@ -73,6 +87,8 @@ export function MaterialsTab({
   const [showAll, setShowAll] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const bulkBtn = useRef<HTMLButtonElement>(null);
+  const [lookOpen, setLookOpen] = useState(false);
+  const lookBtn = useRef<HTMLButtonElement>(null);
   const focusKey = hoverSub ?? pinSub;
   const focusSub = focusKey ? subs.find(focusKey) : null;
   useEffect(() => {
@@ -126,7 +142,11 @@ export function MaterialsTab({
             className={`icon-btn sub-caret ${subs.expanded.has(l.name) ? 'open' : ''}`}
             aria-expanded={subs.expanded.has(l.name)}
             aria-label={`Surfaces of ${labelOf(l.name)}`}
-            title={kindOf(l.name) === 'object' ? 'Show the placed instances of this layer' : 'Show the surfaces of this layer (display only: materials are assigned per layer)'}
+            title={
+              kindOf(l.name) === 'object'
+                ? 'Show the placed instances of this layer: each can take its own material'
+                : 'Show the surfaces of this layer: each can take its own material'
+            }
             onClick={(e) => {
               e.stopPropagation();
               toggleExpand(l.name);
@@ -138,6 +158,19 @@ export function MaterialsTab({
           <span className="swatch" style={{ background: colorOf(l.name) }} />
           <span className="ellipsis">{labelOf(l.name)}</span>
           {kindOf(l.name) === 'object' && instancesOf(l.name) > 1 && <span className="badge" title="Shared layer">×{instancesOf(l.name)}</span>}
+          {(a.surfaces?.length ?? 0) > 0 && (
+            <span className="badge" title={`${a.surfaces!.length} surface(s) of this layer have their own material (expand the layer to see them)`}>
+              {a.surfaces!.length} own
+            </span>
+          )}
+          {(() => {
+            const lk = lookOf?.(l.name);
+            return lk?.manual ? (
+              <span className="badge badge-look" title={`Look chosen by hand in the realistic view: ${SURFACE_LABELS[lk.kind]} (Look… to change)`}>
+                {SURFACE_LABELS[lk.kind]}
+              </span>
+            ) : null;
+          })()}
         </td>
         <td className="col-mat">
           <button
@@ -207,9 +240,13 @@ export function MaterialsTab({
     const all = showAll.has(l.name) || list.length <= SUB_ROWS + 5;
     const shown = all ? list : list.slice(0, SUB_ROWS);
     const rest = list.slice(shown.length);
+    const assigned = new Map((sim.layers[l.name]?.surfaces ?? []).map((s) => [s.key, s]));
     const rows = shown.map((sub, i) => {
       const key = `${l.name}#${i}`;
       const extra = [sub.orientation, sub.group && sub.group !== l.name ? sub.group : null].filter(Boolean).join(' · ');
+      const own = assigned.get(sub.key);
+      const om = own ? materialsById.get(own.material_id) : undefined;
+      const area = sub.degenerate ? `${sub.n_triangles} tri` : `${fmtNum(sub.area_m2, sub.area_m2 < 10 ? 2 : 1)} m²`;
       return (
         <tr
           key={key}
@@ -218,14 +255,60 @@ export function MaterialsTab({
           onMouseLeave={() => setHoverSub(null)}
           onClick={() => setPinSub((k) => (k === key ? null : key))}
           onDoubleClick={() => frameSub(l.name, sub)}
-          title={`${sub.label}${extra ? ` (${extra})` : ''}\n${sub.n_triangles} triangle${sub.n_triangles === 1 ? '' : 's'} · ${fmtNum(sub.area_m2, 2)} m²\nClick: keep it highlighted · double-click: frame it in 3D\nThe material is the layer's: it applies to all its surfaces.`}
+          title={`${sub.label}${extra ? ` (${extra})` : ''}\n${sub.n_triangles} triangle${sub.n_triangles === 1 ? '' : 's'} · ${fmtNum(sub.area_m2, 2)} m²\nClick: keep it highlighted · double-click: frame it in 3D\n${
+            own ? 'Its own material, instead of the layer’s.' : 'It takes the layer’s material: click the material cell to give it its own.'
+          }`}
         >
           <td />
-          <td colSpan={2} className="sub-label">
+          <td className="sub-label">
             <span className="ellipsis">{sub.label}</span>
             {extra && <span className="muted small ellipsis"> · {extra}</span>}
+            <span className="muted small"> · {area}</span>
           </td>
-          <td className="num small muted">{sub.degenerate ? `${sub.n_triangles} tri` : `${fmtNum(sub.area_m2, sub.area_m2 < 10 ? 2 : 1)} m²`}</td>
+          <td className="col-mat">
+            {sub.degenerate ? (
+              <span className="muted small">–</span>
+            ) : (
+              <button
+                type="button"
+                className={`mat-cell ${own ? '' : 'inherited'}`}
+                disabled={locked || !onOpenSurfaceLibrary}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenSurfaceLibrary?.(l.name, sub);
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                title={own ? (om ? `${om.name}: this surface’s own material` : `Unknown material id ${own.material_id}`) : 'The layer’s material. Click to give this surface its own.'}
+              >
+                {own ? (
+                  om ? (
+                    <span className="ellipsis">{om.name}</span>
+                  ) : (
+                    <span className="text-err ellipsis">missing: {own.material_id}</span>
+                  )
+                ) : (
+                  <span className="ellipsis muted">layer’s</span>
+                )}
+              </button>
+            )}
+          </td>
+          <td className="col-scat">
+            {own && onClearSurface && (
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={locked}
+                aria-label={`Give ${sub.label} the layer’s material again`}
+                title="Use the layer’s material again"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearSurface(l.name, sub.key);
+                }}
+              >
+                ×
+              </button>
+            )}
+          </td>
         </tr>
       );
     });
@@ -277,10 +360,31 @@ export function MaterialsTab({
               Scattering…
             </button>
           )}
+          {onSetLook && lookOf && (
+            <button
+              ref={lookBtn}
+              className="btn btn-xs"
+              disabled={selNames.length === 0}
+              onClick={() => setLookOpen((o) => !o)}
+              aria-expanded={lookOpen}
+              title="Choose the look of the selected layers in the realistic view (display only)"
+            >
+              Look…
+            </button>
+          )}
           <button className="btn btn-xs btn-primary" disabled={locked || selected.size === 0} onClick={() => onOpenLibrary()}>
             Assign…
           </button>
         </span>
+        {lookOpen && onSetLook && lookOf && selNames.length > 0 && (
+          <SurfaceLookPopover
+            anchor={lookBtn.current}
+            names={selNames}
+            current={selNames.map((n) => lookOf(n))}
+            onApply={(k) => onSetLook(selNames, k)}
+            onClose={() => setLookOpen(false)}
+          />
+        )}
         {bulkOpen && onScatteringMany && selNames.length > 0 && !locked && (
           <BulkScatteringPopover
             anchor={bulkBtn.current}

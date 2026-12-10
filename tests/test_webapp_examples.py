@@ -76,14 +76,14 @@ def test_fresh_store_gets_meeting_room_halls_bras_rooms_and_paris_only():
 def test_bras_rooms_are_the_bench_scenes():
     """Each BRAS room carries the manifest's materials (absorption and per-octave scattering,
     63 Hz from its three third octaves), the measured positions exactly, the session's air and
-    the dodecahedron, imported once for all rooms."""
+    the dodecahedron, the built-in BRAS entry for all rooms."""
     store = Store(tempfile.mkdtemp())
     lib = Library(os.path.join(store.root, "materials_custom.json"))
     sid = store.create_space(store.create_project("t")["id"], "BRAS")["id"]
     out = [examples._bras_room(store, lib, sid, *spec) for spec in examples.BRAS_ROOMS]
     dodeca = {m["sources"][0]["directivity"] for m in
               (store.get_simulation(o["simulation"]) for o in out)}
-    assert len(dodeca) == 1 and next(iter(dodeca)).startswith("custom-")
+    assert dodeca == {"bras-ita-dodecahedron"}
     for spec, o in zip(examples.BRAS_ROOMS, out):
         assert o["ok"], (spec[0], o["blocking"])
         with open(os.path.join(examples.BRAS_DIR, spec[2])) as fh:

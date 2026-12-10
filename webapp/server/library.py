@@ -12,6 +12,8 @@ from auralis.engine.bands import CENTERS
 from auralis.materials.builders import (PANEL_KINDS, Z0, gamma_from_input,  # noqa: F401
                                         perforated_alpha, perforated_spec, porous_alpha,
                                         porous_spec, table_alpha)
+from auralis.materials.builders import (clean_spec, octaves_from_thirds,  # noqa: F401
+                                        parse_alpha_text, spec_alpha, spec_curve, spec_family)
 from auralis.materials.library import (ALPHA_MAX, LIBRARIES, ODEON_FILE,  # noqa: F401
                                        PRA_FILE, builtin_materials)
 from auralis.materials.library import material_dict as _material
@@ -85,8 +87,31 @@ class Library:
         return None
 
     def add_custom(self, name, category, description, absorption, scattering, physical=None,
-                   a63=None):
-        """a63: optional 63 Hz alpha, used by the wave band only."""
+                   a63=None, thirds=None):
+        """a63: optional 63 Hz alpha, used by the wave band only. thirds: optional
+        {"f", "alpha"} third-octave table; the octaves are then the means of its thirds (as
+        the BRAS bench), and the wave band follows the table. Names are unique among your
+        materials (case and extra spaces ignored)."""
+        if thirds is not None:
+            if physical:
+                raise ValueError("a physical material defines its own curve: no third-octave "
+                                 "table")
+            if a63 is not None:
+                raise ValueError("the third-octave table gives the low end: no separate 63 Hz "
+                                 "value")
+            f = np.asarray(thirds.get("f"), dtype=float)
+            ta = np.asarray(thirds.get("alpha"), dtype=float)
+            octaves, a63 = octaves_from_thirds(f, ta)
+            if absorption is not None and not np.allclose(absorption, octaves, atol=5e-4):
+                raise ValueError("the octave values do not match the third-octave table "
+                                 "(each octave is the mean of its three thirds): send the table "
+                                 "alone")
+            absorption = octaves
+            thirds = {"f": [round(float(x), 3) for x in f],
+                      "alpha": np.clip(ta, 0.0, ALPHA_MAX).round(4).tolist()}
+        name = self._check_name(name) if name is not None and str(name).strip() else None
+        if absorption is None:
+            raise ValueError("absorption needs %d octave values (125 Hz - 8 kHz)" % mat_lib.N_BANDS)
         a = np.asarray(absorption, dtype=float)
         if a.shape != (mat_lib.N_BANDS,):
             raise ValueError("absorption needs %d octave values (125 Hz - 8 kHz)" % mat_lib.N_BANDS)
@@ -102,9 +127,16 @@ class Library:
         if not 0.0 <= float(scattering) <= 1.0:
             raise ValueError("scattering must be within [0, 1]")
         n = self._next_number()
-        m = _material("custom:%d" % n, "custom", name or "Material %d" % n,
+        if name is None:
+            taken = {_name_key(m["name"]) for m in self.custom}
+            name, k = "Material %d" % n, 2
+            while _name_key(name) in taken:
+                name, k = "Material %d (%d)" % (n, k), k + 1
+        m = _material("custom:%d" % n, "custom", name,
                       category or "Custom", a, scattering, "User", description or "",
                       a63=a63, physical=physical)
+        if thirds is not None:
+            m["absorption_thirds"] = thirds
         self.custom.append(m)
         self._save()
         return m

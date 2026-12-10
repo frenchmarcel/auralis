@@ -25,6 +25,7 @@ from auralis.engine import speech, write_wav                     # noqa: E402
 from webapp.server import directivities as dirlib                # noqa: E402
 from webapp.server import sourceeq  # noqa: E402
 from webapp.server import heads  # noqa: E402
+from webapp.server import motion_remix  # noqa: E402
 from webapp.server import sim as simlib                          # noqa: E402
 from webapp.server import sounds as soundlib                     # noqa: E402
 from webapp.server import trajectory as trajlib                  # noqa: E402
@@ -138,16 +139,21 @@ def render(req, geometry, mesh, library, closure, rdir):
         return True
 
     t0 = time.time()
-    mix, info = render_scene_moving(scene, pairs, mr, mc, progress=progress)
+    mix, info = render_scene_moving(scene, pairs, mr, mc, progress=progress, keep_tracks=True)
+    bed = None
     if noise is not None and noise.get("recording"):
         # a recorded ambience as the diffuse bed (settings.background_recording)
         rec, rfs = soundlib.load_sound(noise["recording"])
-        mix += soundlib.diffuse_recording(soundlib._resample(rec, rfs, fs), len(mix), fs,
-                                          noise["dba"], config_speed_of_sound(cfg))
+        bed = soundlib.diffuse_recording(soundlib._resample(rec, rfs, fs), len(mix), fs,
+                                         noise["dba"], config_speed_of_sound(cfg))
     elif noise is not None:
-        mix += soundlib.diffuse_noise(noise["levels_db"], len(mix), fs,
-                                      np.random.default_rng(cfg.seed ^ 0xB0B),
-                                      config_speed_of_sound(cfg))
+        bed = soundlib.diffuse_noise(noise["levels_db"], len(mix), fs,
+                                     np.random.default_rng(cfg.seed ^ 0xB0B),
+                                     config_speed_of_sound(cfg))
+    if bed is not None:
+        mix += bed
+    remixable = motion_remix.save_tracks(rdir, strips, info.pop("tracks"), bed, len(mix), fs,
+                                         float(req.get("master_db", 0.0)))
     mix *= 10 ** (float(req.get("master_db", 0.0)) / 20.0)
     peak = float(np.abs(mix).max()) or 1.0
     norm = 0.891 / peak                                   # -1 dBFS, as the static renders
@@ -186,7 +192,7 @@ def render(req, geometry, mesh, library, closure, rdir):
             "doppler": mc.doppler, "reverb_dt": mc.reverb_dt, "hop": mc.hop,
             "n_keys": [i["n_keys"] for i in info["sources"]],
             "timings": [i["timings"] for i in info["sources"]], "warnings": check["warnings"],
-            "wave": info.get("wave"),
+            "wave": info.get("wave"), "remixable": remixable,
             "background_noise": None if noise is None else {
                 k: noise[k] for k in ("curve", "dba", "speech_dba_1m", "effort")},
             "turns": None if turns is None else [

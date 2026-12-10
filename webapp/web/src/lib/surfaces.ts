@@ -135,3 +135,49 @@ export function surfaceKindOf(material: Material | undefined, layerName: string)
   }
   return classify(layerName.replace(/^obj:/, '').replace(/[_\-.]+/g, ' ')) ?? 'plaster';
 }
+
+/** Every look, in the order of the picker, with its label. */
+export const SURFACE_LABELS: Record<SurfaceKind, string> = {
+  plaster: 'Plaster',
+  render: 'Render',
+  concrete: 'Concrete',
+  brick: 'Brick',
+  stone: 'Stone',
+  marble: 'Marble',
+  tiles: 'Tiles',
+  parquet: 'Parquet',
+  wood_floor: 'Wood floor',
+  wood_panel: 'Wood panel',
+  linoleum: 'Linoleum',
+  carpet: 'Carpet',
+  curtain: 'Curtain',
+  seating: 'Seating',
+  acoustic: 'Acoustic fabric',
+  ceiling_tiles: 'Ceiling tiles',
+  metal: 'Metal',
+  metal_sheet: 'Metal sheet',
+  glass: 'Glass',
+  opening: 'Opening',
+  water: 'Water',
+  asphalt: 'Asphalt',
+  paving: 'Paving',
+  grass: 'Grass',
+  gravel: 'Gravel',
+};
+
+export const SURFACE_KINDS = Object.keys(SURFACE_LABELS) as SurfaceKind[];
+
+export function isSurfaceKind(v: unknown): v is SurfaceKind {
+  return typeof v === 'string' && v in SURFACE_LABELS;
+}
+
+/** The look chosen by hand for a layer (geometry.surface_looks), else the one guessed from its material. */
+export function surfaceKindFor(
+  looks: Record<string, string> | undefined,
+  material: Material | undefined,
+  layerName: string,
+): { kind: SurfaceKind; manual: boolean } {
+  const hand = looks?.[layerName];
+  if (isSurfaceKind(hand)) return { kind: hand, manual: true };
+  return { kind: surfaceKindOf(material, layerName), manual: false };
+}

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Source directivities: engine presets, imports (engine JSON, CSV, AES69 SOFA, Odeon .SO8)
-and the local Odeon patterns (read in place, never copied). The engine's model is
+"""Source directivities: engine presets, the measured BRAS sources (built in, CC BY-SA 4.0),
+imports (engine JSON, CSV, AES69 SOFA, Odeon .SO8) and the local Odeon patterns (read in
+place, never copied). The engine's model is
 axisymmetric: imports are averaged in rings around the axis and the lost asymmetry is reported.
 CLF .CF2 has no public specification, so it is not read."""
 from __future__ import annotations
@@ -22,6 +23,29 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ODEON_ARCHIVES = os.path.join(REPO, "data_odeon", "anechoic", "raw")
 ODEON_PREFIX = "odeon-"
 ODEON_LICENSE = "Odeon A/S - research licence, local only, never redistributed"
+BRAS_DIR = os.path.join(REPO, "BRAS")
+BRAS_PREFIX = "bras-"
+BRAS_LICENSE = ("CC BY-SA 4.0. Derived from BRAS, a Benchmark for Room Acoustical Simulation, "
+                "TU Berlin (Brinkmann, Aspoeck, Ackermann, Lepa, Vorlaender and Weinzierl), "
+                "published on DepositOnce. See BRAS/LICENSE.md.")
+# The measured sources of the BRAS bench, shipped with the repository (BRAS/LICENSE.md):
+# id -> (table under BRAS/, name, maker, category, method)
+BRAS_BUILTINS = {
+    "bras-genelec-8020": (
+        "RS5/genelec8020_directivity.json", "Genelec 8020 (BRAS)", "Genelec", "loudspeaker",
+        "BRAS measurement (MPS), mean over the azimuth, energy per octave, on-axis = 1"),
+    "bras-ita-dodecahedron": (
+        "CR2/ita_dodeca_directivity.json", "ITA dodecahedron (BRAS)", "ITA, RWTH Aachen",
+        "dodecahedron",
+        "BRAS measurement (MPS), sum of the three drivers, mean over the azimuth; the table "
+        "carries the radiated spectrum (spherical mean at 1 kHz = 1)"),
+    "bras-qsc-k8": (
+        "CR2/qsc_k8_directivity.json", "QSC K8 (BRAS)", "QSC", "loudspeaker",
+        "BRAS measurement (MPS), mean over the azimuth, energy per octave, on-axis = 1"),
+}
+CATEGORIES = ("loudspeaker", "voice", "instrument", "dodecahedron", "generic", "other")
+PRESET_CATEGORIES = {"speaker_2way": "loudspeaker", "horn": "loudspeaker", "voice": "voice"}
+FULL_RANGE_HZ = [float(CENTERS[0]), float(CENTERS[-1])]
 # instrument of an ensemble track (lower-case name) -> Odeon pattern; strict: an
 # instrument without its own pattern (double bass, tuba, harp, percussion) stays omni
 ODEON_INSTRUMENTS = [
@@ -54,11 +78,82 @@ def _path(root, did):
 
 
 def known(root, name):
-    return name in DIRECTIVITY_NAMES or name in odeon_patterns() or (
+    return name in DIRECTIVITY_NAMES or name in odeon_patterns() or name in bras_builtins() or (
         str(name).startswith("custom-") and os.path.exists(_path(root, name)))
 
 
+def guess_category(name):
+    """Category of a directivity from its name, for the library's filter (other when unsure)."""
+    n = str(name).lower()
+    if "dodeca" in n:
+        return "dodecahedron"
+    if re.search(r"voice|talker|speech|singer|mouth|male|female", n):
+        return "voice"
+    if re.search(r"speaker|genelec|qsc|monitor|woofer|tweeter|line ?array", n):
+        return "loudspeaker"
+    if re.search(r"violin|viola|cello|bass|flute|oboe|clarinet|bassoon|horn|trumpet|trombone|"
+                 r"tuba|guitar|sax|piano|harp|drum|percussion|instrument", n):
+        return "instrument"
+    return "other"
+
+
+def _json_table(d):
+    """(NB, N_THETA) table of an engine JSON record: [S] or [NB][S] energy vs theta 0-180 deg,
+    resampled to 1 degree."""
+    t = np.asarray(d["table"], float)
+    if t.ndim == 1:
+        t = np.broadcast_to(t, (N_BANDS, len(t)))
+    if t.shape[0] != N_BANDS:
+        raise ValueError("table: %d bands expected (125 Hz - 8 kHz)" % N_BANDS)
+    theta = np.linspace(0.0, 180.0, t.shape[1])
+    return np.stack([np.interp(np.arange(N_THETA), theta, t[b]) for b in range(N_BANDS)])
+
+
+def _valid_range(octaves):
+    """[lowest, highest] valid octave (Hz) from a list of octave centres, else the full range."""
+    try:
+        v = sorted(float(x) for x in octaves)
+    except (TypeError, ValueError):
+        return list(FULL_RANGE_HZ)
+    return [v[0], v[-1]] if v else list(FULL_RANGE_HZ)
+
+
+_bras_cache = {}
+
+
+def bras_builtins():
+    """{id: record} of the BRAS bench sources, read from the repository's BRAS folder. They
+    are distributable (CC BY-SA 4.0, with the credit). A missing file is skipped with a
+    warning."""
+    if "all" in _bras_cache:
+        return _bras_cache["all"]
+    out = {}
+    for did, (rel, name, maker, cat, method) in BRAS_BUILTINS.items():
+        p = os.path.join(BRAS_DIR, rel)
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+            table = _json_table(d)
+        except (OSError, ValueError, KeyError) as exc:
+            print("[Auralis] WARNING: built-in directivity %s not available (%s): %s"
+                  % (did, rel, exc), flush=True)
+            continue
+        notes = [str(d["note"])] if isinstance(d.get("note"), str) else []
+        out[did] = {"id": did, "name": name, "maker": maker, "category": cat,
+                    "source": "BRAS/" + rel, "method": method, "notes": notes,
+                    "asymmetry_db": None, "license": BRAS_LICENSE,
+                    "on_axis_spl_1m_db": None, "freq_range_hz": list(FULL_RANGE_HZ),
+                    "table": np.round(np.maximum(table, 0.0), 6).tolist()}
+    _bras_cache["all"] = out
+    return out
+
+
 def load(root, did):
+    if str(did).startswith(BRAS_PREFIX):
+        rec = bras_builtins().get(did)
+        if rec is None:
+            raise KeyError(did)
+        return rec
     if str(did).startswith(ODEON_PREFIX):
         rec = odeon_patterns().get(did)
         if rec is None:
@@ -163,7 +258,7 @@ def engine_directivity(root, name):
 
 def on_axis_spl(root, name, default=94.0):
     """Source level per band at 1 m on axis, when the imported data carries it."""
-    if name and str(name).startswith(("custom-", ODEON_PREFIX)):
+    if name and str(name).startswith(("custom-", ODEON_PREFIX, BRAS_PREFIX)):
         v = load(root, name).get("on_axis_spl_1m_db")
         if v:
             return np.asarray(v, float)
@@ -181,21 +276,36 @@ def summary(table):
 
 
 def listing(root):
+    """Every directivity with its summary and the library's search fields: category
+    (loudspeaker, voice, instrument, dodecahedron, generic, other), maker and the valid
+    frequency range (octave centres, Hz)."""
     out = []
     for n in DIRECTIVITY_NAMES:
         out.append(dict({"id": n, "name": PRESET_LABELS.get(n, n.replace("_", " ").capitalize()),
-                         "kind": "preset", "on_axis_spl_1m_db": None},
+                         "kind": "preset", "on_axis_spl_1m_db": None,
+                         "category": PRESET_CATEGORIES.get(n, "generic"), "maker": None,
+                         "freq_range_hz": list(FULL_RANGE_HZ)},
                         **summary(get_directivity(n).table)))
+    for d in bras_builtins().values():
+        out.append(dict({k: d.get(k) for k in ("id", "name", "source", "method", "notes",
+                                                "on_axis_spl_1m_db", "asymmetry_db", "license",
+                                                "maker", "category", "freq_range_hz")},
+                        kind="builtin", **summary(d["table"])))
     for f in sorted(os.listdir(_dir(root))):
         if f.endswith(".json"):
             d = load(root, f[:-5])
             out.append(dict({k: d.get(k) for k in ("id", "name", "source", "method", "notes",
                                                     "on_axis_spl_1m_db", "asymmetry_db")},
-                            kind="imported", **summary(d["table"])))
+                            kind="imported", maker=d.get("maker"),
+                            category=d.get("category") or guess_category(d.get("name")),
+                            freq_range_hz=d.get("freq_range_hz") or list(FULL_RANGE_HZ),
+                            **summary(d["table"])))
     for d in odeon_patterns().values():
         out.append(dict({k: d.get(k) for k in ("id", "name", "source", "method", "notes",
                                                 "on_axis_spl_1m_db", "asymmetry_db", "license")},
-                        kind="odeon_local", **summary(d["table"])))
+                        kind="odeon_local", maker="Odeon",
+                        category="voice" if guess_category(d["name"]) == "voice" else "instrument",
+                        freq_range_hz=list(FULL_RANGE_HZ), **summary(d["table"])))
     return out
 
 
@@ -221,22 +331,24 @@ def _ring_table(theta_deg, energy):
     return table, (max(spread) if spread else 0.0)
 
 
-def import_file(root, path, name, original_name):
+def import_file(root, path, name, original_name, category=None, maker=None):
+    """Import a directivity file into the store. `category` and `maker` (optional) feed the
+    library's search; without a category it is guessed from the name."""
     ext = os.path.splitext(original_name)[1].lower()
     notes = []
     spl = None
     asym = 0.0
+    freq_range = list(FULL_RANGE_HZ)
+    if category not in (None, "") and category not in CATEGORIES:
+        raise ValueError("category must be one of %s" % ", ".join(CATEGORIES))
     if ext == ".json":
         with open(path, encoding="utf-8") as fh:
             d = json.load(fh)
-        t = np.asarray(d["table"], float)
-        if t.ndim == 1:
-            t = np.broadcast_to(t, (N_BANDS, len(t)))
-        if t.shape[0] != N_BANDS:
-            raise ValueError("table: %d bands expected (125 Hz - 8 kHz)" % N_BANDS)
-        theta = np.linspace(0.0, 180.0, t.shape[1])
-        table = np.stack([np.interp(np.arange(N_THETA), theta, t[b]) for b in range(N_BANDS)])
+        table = _json_table(d)
         spl = d.get("on_axis_spl_1m_db")
+        # a table computed from geometry says which octaves it is valid in
+        if d.get("valid_octaves_hz"):
+            freq_range = _valid_range(d["valid_octaves_hz"])
         method = "engine table (energy vs angle)"
         # a table computed from geometry carries its own method, notes and lost asymmetry
         if isinstance(d.get("method"), str):
@@ -267,7 +379,10 @@ def import_file(root, path, name, original_name):
         notes.append("not axisymmetric: up to %.1f dB between directions at the same angle "
                      "from the axis; the engine uses their mean" % asym)
     did = "custom-" + os.urandom(4).hex()
-    rec = {"id": did, "name": name or os.path.splitext(original_name)[0],
+    name = name or os.path.splitext(original_name)[0]
+    rec = {"id": did, "name": name,
+           "category": category or guess_category(name), "maker": (maker or "").strip() or None,
+           "freq_range_hz": freq_range,
            "source": original_name, "method": method, "notes": notes,
            "asymmetry_db": round(asym, 2),
            "on_axis_spl_1m_db": [round(float(x), 2) for x in spl] if spl is not None else None,

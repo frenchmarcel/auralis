@@ -186,6 +186,8 @@ export interface SavedView {
   channel?: string;
   showTransition?: boolean;
   view?: string;
+  /** Mean over the receivers shown (row and dashed line); default on. */
+  showMean?: boolean;
 }
 
 /** A saved view as read back (server or browser copy): null unless it has a list of cards. */

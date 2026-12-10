@@ -41,8 +41,12 @@ def combine(results_dir, meta, sources, receiver_id, settings):
         clean.append({"source_id": sid, "gain_db": float(s.get("gain_db", 0.0)),
                       "delay_ms": d, "polarity": pol})
     fs = int(meta["fs"])
-    key = hashlib.sha1(json.dumps([receiver_id, clean, settings.get("speech_effort"),
-                                   settings.get("background_noise")]).encode()).hexdigest()[:12]
+    sti_mode = settings.get("sti_mode") or "talker"
+    key_items = [receiver_id, clean, settings.get("speech_effort"),
+                 settings.get("background_noise")]
+    if sti_mode != "talker":                # talker sums keep the keys of their cached files
+        key_items.append(sti_mode)
+    key = hashlib.sha1(json.dumps(key_items).encode()).hexdigest()[:12]
     out_dir = os.path.join(results_dir, "combined", key)
     info_p = os.path.join(out_dir, "info.json")
     if os.path.exists(info_p):
@@ -75,10 +79,12 @@ def combine(results_dir, meta, sources, receiver_id, settings):
     spl_ref = np.asarray([np.nan if v is None else v for v in ref["metrics"]["SPL_db"]], float)
     G, spl = g_ref + delta, spl_ref + delta
     met["G_db"], met["SPL_db"] = _clean_list(G), _clean_list(spl)
-    signal = speech.speech_levels_1m(settings.get("speech_effort", "normal")) + G - 20.0
+    signal = speech.signal_levels(sti_mode, g_db=G, spl_db=spl,
+                                  effort=settings.get("speech_effort", "normal"))
     st = speech.sti(speech.mtf_from_ir(omni_sum, fs), signal,
                     speech.noise_levels(settings.get("background_noise", "none")))
-    met.update({"STI": round(st["sti"], 6), "MTI": _clean_list(st["mti"]),
+    met.update({"STI": round(st["sti"], 6), "STI_band": speech.qualification_band(st["sti"]),
+                "MTI": _clean_list(st["mti"]),
                 "SPL_dbz": round(db_total(spl), 3), "SPL_dba": round(dba_total(spl), 3),
                 "SPL_dbc": round(dbc_total(spl), 3)})
     if ref["metrics"].get("wave_only"):

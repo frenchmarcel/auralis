@@ -9,16 +9,12 @@ import { bandLabel, fmtNum } from '../../lib/format';
 import { azElTowards, dirFromAzEl, type Bounds } from '../../lib/geom';
 import { weightedTotal, WEIGHTING_DB } from '../../lib/metrics';
 import { href } from '../../lib/router';
-import { PlacedObjects } from '../../three/Objects';
+import { RoomView } from '../../components/RoomView';
 import { ReflectionPaths, type ArrivalPath, type PathAnimation } from '../../three/ReflectionPaths';
-import { LayerMeshes, PointMarkers, SceneCanvas, markerRadius, type FrameRequest, type PointMarker } from '../../three/Scene';
+import { PointMarkers, markerRadius, type FrameRequest, type LayerStyle, type PointMarker } from '../../three/Scene';
+import { ORDER_COLORS } from '../../lib/orderColors';
+import { getSlice, setSlice } from '../../lib/savedViews';
 
-/**
- * Colour per reflection order (0 = direct sound, 4 = 4 and more): luminous hues that
- * glow on the dark 3D view and stay apart for colour-blind readers (validated
- * adjacent-pair CVD ΔE ≥ 11), away from the green source and blue receiver markers.
- */
-export const ORDER_COLORS = ['#f4f6f8', '#ffc24a', '#2ee6d0', '#ff5fa2', '#9b8cff'];
 const ORDER_NAMES = ['Direct', '1st order', '2nd order', '3rd order', '4th order'];
 /** Neutral room under the coloured paths. */
 const ROOM_COLOR = '#7f8a94';
@@ -87,6 +83,41 @@ interface Row {
 
 const orderColor = (o: number) => ORDER_COLORS[Math.min(o, ORDER_COLORS.length - 1)];
 
+/** Settings of the view kept in the page's saved view (slice `reflections`), so named configurations hold them. */
+interface ReflSaved {
+  maxOrder?: number;
+  band?: Band;
+  weighting?: Weighting;
+  kinds?: ArrivalKind[];
+  orders?: number[];
+  minRel?: number | null;
+  tFrom?: number | null;
+  tTo?: number | null;
+  sort?: { key: SortKey; dir: 1 | -1 };
+  showAll?: boolean;
+  maxPaths?: number | null;
+  throughWalls?: boolean;
+  animOn?: boolean;
+  rate?: number;
+  big?: boolean;
+  look?: LookMode;
+  customLook?: { az: number; el: number };
+  timeScale?: ScaleKind;
+  refSpread?: boolean;
+  refSlope?: boolean;
+  slope?: number;
+  discRadius?: DiscRadius;
+}
+
+/** A saved field when it is one of the allowed values, else the default. */
+function pick<T>(v: unknown, ok: (x: unknown) => boolean, dflt: T): T {
+  return v !== undefined && ok(v) ? (v as T) : dflt;
+}
+const isNum = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
+const isNumOrNull = (x: unknown) => x === null || isNum(x);
+const isBool = (x: unknown) => typeof x === 'boolean';
+const oneOf = (list: readonly unknown[]) => (x: unknown) => list.includes(x);
+
 /** Signed angle in (-180, 180]. */
 function signedDeg(a: number): number {
   const x = (((a + 180) % 360) + 360) % 360 - 180;
@@ -143,7 +174,6 @@ export function ReflectionsView({
   sim,
   mesh,
   bounds,
-  placed,
   catalog,
   initialSource,
   initialReceiver,
@@ -159,40 +189,49 @@ export function ReflectionsView({
 }) {
   const [sourceId, setSourceId] = useState<string | null>(initialSource ?? sim.sources[0]?.id ?? null);
   const [receiverId, setReceiverId] = useState<string | null>(initialReceiver ?? sim.receivers[0]?.id ?? null);
-  const [maxOrder, setMaxOrder] = useState(() => Math.max(0, Math.min(4, Math.round(sim.settings.ism_order ?? 2))));
+  // The saved settings of this view (the source and receiver follow the active comparison).
+  const sv = useMemo(() => getSlice<ReflSaved>(simId, 'results', 'reflections') ?? {}, [simId]);
+  const [maxOrder, setMaxOrder] = useState(() => pick(sv.maxOrder, (x) => isNum(x) && (x as number) >= 0 && (x as number) <= 4, Math.max(0, Math.min(4, Math.round(sim.settings.ism_order ?? 2)))));
   const [data, setData] = useState<Reflections | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ msg: string; status: number } | null>(null);
-  const [band, setBand] = useState<Band>('total');
-  const [weighting, setWeighting] = useState<Weighting>('Z');
-  const [kinds, setKinds] = useState<Set<ArrivalKind>>(new Set(['direct', 'specular', 'diffracted']));
-  const [orders, setOrders] = useState<Set<number>>(new Set(ORDERS));
-  const [minRel, setMinRel] = useState<number | null>(null);
-  const [tFrom, setTFrom] = useState<number | null>(null);
-  const [tTo, setTTo] = useState<number | null>(null);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'time', dir: 1 });
+  const [band, setBand] = useState<Band>(() => pick<Band>(sv.band, (x) => x === 'total' || (isNum(x) && (x as number) >= 0 && (x as number) < BANDS_HZ.length), 'total'));
+  const [weighting, setWeighting] = useState<Weighting>(() => pick<Weighting>(sv.weighting, oneOf(['Z', 'A', 'C']), 'Z'));
+  const [kinds, setKinds] = useState<Set<ArrivalKind>>(() => new Set(Array.isArray(sv.kinds) ? sv.kinds.filter((k) => KINDS.some((x) => x.value === k)) : ['direct', 'specular', 'diffracted']));
+  const [orders, setOrders] = useState<Set<number>>(() => new Set(Array.isArray(sv.orders) ? sv.orders.filter((o) => ORDERS.includes(o)) : ORDERS));
+  const [minRel, setMinRel] = useState<number | null>(() => pick(sv.minRel, isNumOrNull, null));
+  const [tFrom, setTFrom] = useState<number | null>(() => pick(sv.tFrom, isNumOrNull, null));
+  const [tTo, setTTo] = useState<number | null>(() => pick(sv.tTo, isNumOrNull, null));
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(() => (sv.sort && sv.sort.key in SORTS && (sv.sort.dir === 1 || sv.sort.dir === -1) ? sv.sort : { key: 'time', dir: 1 }));
   const [selected, setSelected] = useState<number[]>([]);
   const [hovered, setHovered] = useState<number | null>(null);
-  const [showAll, setShowAll] = useState(true);
-  const [maxPaths, setMaxPaths] = useState<number | null>(DEFAULT_MAX_PATHS);
-  const [throughWalls, setThroughWalls] = useState(true);
-  const [animOn, setAnimOn] = useState(false);
+  const [showAll, setShowAll] = useState(() => pick(sv.showAll, isBool, true));
+  const [maxPaths, setMaxPaths] = useState<number | null>(() => pick(sv.maxPaths, isNumOrNull, DEFAULT_MAX_PATHS));
+  const [throughWalls, setThroughWalls] = useState(() => pick(sv.throughWalls, isBool, true));
+  const [animOn, setAnimOn] = useState(() => pick(sv.animOn, isBool, false));
   const [playing, setPlaying] = useState(true);
-  const [rate, setRate] = useState(5);
-  const [big, setBig] = useState(false);
+  const [rate, setRate] = useState(() => pick(sv.rate, oneOf(RATES), 5));
+  const [big, setBig] = useState(() => pick(sv.big, isBool, false));
   const [frameReq, setFrameReq] = useState<FrameRequest | null>(null);
   const clock = useRef(0);
   const [seekKey, setSeekKey] = useState(0);
   // The clock display subscribes to the animation itself: the view does not re-render per frame.
   const timeSubs = useRef(new Set<(ms: number) => void>());
   const onTime = useCallback((ms: number) => timeSubs.current.forEach((f) => f(ms)), []);
-  const [look, setLook] = useState<LookMode>('own');
-  const [customLook, setCustomLook] = useState({ az: 0, el: 0 });
-  const [timeScale, setTimeScale] = useState<ScaleKind>('none');
-  const [refSpread, setRefSpread] = useState(false);
-  const [refSlope, setRefSlope] = useState(false);
-  const [slope, setSlope] = useState(0.1);
-  const [discRadius, setDiscRadius] = useState<DiscRadius>('elevation');
+  const [look, setLook] = useState<LookMode>(() => pick<LookMode>(sv.look, oneOf(['own', 'x', 'y', 'source', 'custom']), 'own'));
+  const [customLook, setCustomLook] = useState(() => (sv.customLook && isNum(sv.customLook.az) && isNum(sv.customLook.el) ? sv.customLook : { az: 0, el: 0 }));
+  const [timeScale, setTimeScale] = useState<ScaleKind>(() => pick<ScaleKind>(sv.timeScale, oneOf(['none', 'speech', 'music']), 'none'));
+  const [refSpread, setRefSpread] = useState(() => pick(sv.refSpread, isBool, false));
+  const [refSlope, setRefSlope] = useState(() => pick(sv.refSlope, isBool, false));
+  const [slope, setSlope] = useState(() => pick(sv.slope, isNum, 0.1));
+  const [discRadius, setDiscRadius] = useState<DiscRadius>(() => pick<DiscRadius>(sv.discRadius, oneOf(['elevation', 'level']), 'elevation'));
+  useEffect(() => {
+    const v: ReflSaved = {
+      maxOrder, band, weighting, kinds: Array.from(kinds), orders: Array.from(orders), minRel, tFrom, tTo, sort, showAll, maxPaths, throughWalls,
+      animOn, rate, big, look, customLook, timeScale, refSpread, refSlope, slope, discRadius,
+    };
+    setSlice(simId, 'results', 'reflections', v);
+  }, [simId, maxOrder, band, weighting, kinds, orders, minRel, tFrom, tTo, sort, showAll, maxPaths, throughWalls, animOn, rate, big, look, customLook, timeScale, refSpread, refSlope, slope, discRadius]);
   const cache = useRef(new Map<string, Reflections>());
 
   const rcv = sim.receivers.find((r) => r.id === receiverId) ?? null;
@@ -554,10 +593,11 @@ export function ReflectionsView({
     const r = id !== null ? rowById.get(id) : undefined;
     return new Map((r?.e.surfaces ?? []).map((sname) => [sname, orderColor(r!.e.order)]));
   }, [hovered, selected, rowById]);
+  // The surfaces a selected or hovered path touches light up; the rest keep the room view's look.
   const layerStyle = useCallback(
-    (name: string) => {
+    (name: string, base: LayerStyle): LayerStyle => {
       const c = hitLayers.get(name);
-      return c ? { color: mixColor(ROOM_COLOR, c, 0.6), hovered: true } : { color: ROOM_COLOR };
+      return c ? { ...base, color: mixColor(ROOM_COLOR, c, 0.6), hovered: true } : { ...base, color: ROOM_COLOR };
     },
     [hitLayers],
   );
@@ -970,34 +1010,59 @@ export function ReflectionsView({
       <aside className={`results-side wide ${big ? 'refl-big' : ''}`}>
         <section className="card results-3d tall refl-3d">
           {mesh && bounds ? (
-            <SceneCanvas bounds={bounds} showGizmo={false} frame={frameReq}>
-              <LayerMeshes mesh={mesh} shading="ghosted" pickable={false} styleOf={layerStyle} />
-              <PlacedObjects objects={placed} catalog={catalog} showVisual={false} pickable={false} />
-              <ReflectionPaths
-                paths={paths}
-                focus={focusPaths}
-                dim={focusPaths.length > 0}
-                throughWalls={throughWalls}
-                anim={anim}
-                timeRef={clock}
-                seekKey={seekKey}
-                onTime={onTime}
-                source={src?.position ?? null}
-                receiver={rcv?.position ?? null}
-                radius={markerRadius(bounds)}
-                onHover={setHovered}
-                onPick={(id, additive) => (id === null ? !additive && setSelected([]) : select(id, additive))}
-                tip={pathTip}
-              />
-              <PointMarkers
-                points={points}
-                radius={markerRadius(bounds)}
-                onPointClick={(p) => {
-                  if (p.kind === 'source') setSourceId(p.id);
-                  else setReceiverId(p.id);
-                }}
-              />
-            </SceneCanvas>
+            <RoomView
+              scope="reflections"
+              geometryId={sim.geometry_id}
+              sim={sim}
+              frame={frameReq}
+              showVisualObjects={false}
+              styleOf={layerStyle}
+              toolbarExtra={
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setBig((b) => !b);
+                    // Re-frame the model once the canvas has its new size.
+                    if (bounds) window.setTimeout(() => setFrameReq({ center: bounds.center, radius: bounds.radius, key: Date.now() }), 150);
+                  }}
+                  title={big ? 'Back to the normal layout' : 'Enlarge the 3D view'}
+                  aria-pressed={big}
+                >
+                  {big ? 'Shrink' : 'Enlarge'}
+                </button>
+              }
+            >
+              {(room) => (
+                <>
+                  <ReflectionPaths
+                    paths={paths}
+                    focus={focusPaths}
+                    dim={focusPaths.length > 0}
+                    throughWalls={throughWalls}
+                    solidRoom={room.solid}
+                    anim={anim}
+                    timeRef={clock}
+                    seekKey={seekKey}
+                    onTime={onTime}
+                    source={src?.position ?? null}
+                    receiver={rcv?.position ?? null}
+                    radius={markerRadius(bounds)}
+                    onHover={setHovered}
+                    onPick={(id, additive) => (id === null ? !additive && setSelected([]) : select(id, additive))}
+                    tip={pathTip}
+                  />
+                  <PointMarkers
+                    points={points}
+                    radius={markerRadius(bounds)}
+                    onPointClick={(p) => {
+                      if (p.kind === 'source') setSourceId(p.id);
+                      else setReceiverId(p.id);
+                    }}
+                  />
+                </>
+              )}
+            </RoomView>
           ) : (
             <Spinner />
           )}
@@ -1012,19 +1077,6 @@ export function ReflectionsView({
               <span className="muted">fainter = weaker</span>
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn-sm path-expand"
-            onClick={() => {
-              setBig((b) => !b);
-              // Re-frame the model once the canvas has its new size.
-              if (bounds) window.setTimeout(() => setFrameReq({ center: bounds.center, radius: bounds.radius, key: Date.now() }), 150);
-            }}
-            title={big ? 'Back to the normal layout' : 'Enlarge the 3D view'}
-            aria-pressed={big}
-          >
-            {big ? 'Shrink' : 'Enlarge'}
-          </button>
           <div className="refl-3d-bar">
             <Toggle checked={showAll} onChange={setShowAll} label="Paths" title="Draw the filtered paths (otherwise only the selected ones)" />
             <label className="inline-field" title="Draw only the strongest paths of the filtered list (empty = all of them)">

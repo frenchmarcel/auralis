@@ -9,6 +9,7 @@ import re
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 import threading
+from typing import Optional
 
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -168,6 +169,40 @@ async def import_geometry(sid: str, file: UploadFile = File(...), name: str = Fo
                                  closure=closure or None)
 
 
+# -- generated rooms (parametric room generator) -------------------------------------
+@app.get("/api/roomgen/shapes")
+def roomgen_shapes():
+    """Shapes of the room generator, their parameters and defaults."""
+    from . import roomgen as genlib
+    return genlib.shapes()
+
+
+@app.post("/api/roomgen/preview")
+def roomgen_preview(body: dict):
+    """Mesh and volume of a generated room, without storing anything."""
+    from . import roomgen as genlib
+    return genlib.preview(body)
+
+
+@app.post("/api/spaces/{sid}/geometries/generate")
+def generate_geometry(sid: str, body: dict):
+    """A generated room stored as a new geometry, checked like an imported model."""
+    from . import roomgen as genlib
+    store.get_space(sid)
+    m = genlib.build(body)
+    closure = {}
+    summary, closed = meshcheck.analyse(m.vertices, m.faces, m.face_layer, m.layer_names,
+                                        closure_out=closure)
+    for layer in summary["layers"]:
+        layer["kind"] = "room"
+    name = str(body.get("name") or "").strip() or "Generated room"
+    meta = dict(summary, name=name, unit_in="m", up_axis_in="z", objects=[],
+                import_notes=list(m.notes), generated=m.report)
+    return store.create_geometry(sid, meta, m.vertices, m.faces, m.face_layer, m.layer_names,
+                                 closed, genlib.obj_bytes(m), exportlib._safe(name) + ".obj",
+                                 closure=closure or None)
+
+
 @app.get("/api/geometries/{gid}")
 def get_geometry(gid: str):
     g = store.get_geometry(gid)
@@ -204,7 +239,7 @@ def get_mesh(gid: str):
 
 @app.get("/api/geometries/{gid}/subsurfaces")
 def get_subsurfaces(gid: str):
-    """Sub-surfaces of each layer, for display: materials stay assigned per layer."""
+    """Sub-surfaces of each layer: a simulation may give any of them its own material."""
     return sublib.for_geometry(store, gid)
 
 
@@ -481,6 +516,7 @@ def put_objects(gid: str, body: dict):
                     layers[n] = objlib.default_layer_settings(catalog, n)
                 else:
                     layers[n] = {"material_id": None, "scattering": None}
+            sublib.resync_object_surfaces(layers, fl, names, owners)
             m["layers"] = layers
             if os.path.isdir(store.results_dir(m["id"])):
                 m["results_stale"] = True
@@ -545,6 +581,13 @@ def texture_file(path: str):
     return FileResponse(f, headers={"Cache-Control": "public, max-age=86400"})
 
 
+@app.put("/api/geometries/{gid}/surface-looks")
+def put_surface_looks(gid: str, body: dict):
+    """Looks of the realistic view chosen by hand per layer (display only)."""
+    from webapp.server import looks
+    return looks.set_surface_looks(store, gid, body)
+
+
 # -- materials --------------------------------------------------------------------
 @app.get("/api/materials")
 def materials():
@@ -553,9 +596,59 @@ def materials():
 
 @app.post("/api/materials")
 def create_material(body: dict):
+    """Material from octave alphas, or from a third-octave table `absorption_thirds`
+    {"f", "alpha"} (its octaves are the means of their thirds)."""
     return library.add_custom(body.get("name"), body.get("category"), body.get("description"),
                               body.get("absorption"), body.get("scattering", 0.15),
-                              a63=body.get("absorption_63"))
+                              a63=body.get("absorption_63"),
+                              thirds=body.get("absorption_thirds"))
+
+
+# -- materials from a file, and from the engine's physical models ------------------------------
+@app.post("/api/materials/parse-alpha")
+def parse_alpha(body: dict):
+    """Alpha against frequency read from a CSV or text file (octaves or third octaves)."""
+    from .library import parse_alpha_text
+    if len(str(body.get("text") or "")) > 200_000:
+        raise ValueError("the file is too long for an alpha table (200 kB at most)")
+    return parse_alpha_text(body.get("text"))
+
+
+def _physical_spec(body: dict) -> dict:
+    from .library import clean_spec
+    if "spec" not in body:
+        raise ValueError("give the physical model as 'spec'")
+    return clean_spec(body["spec"])
+
+
+@app.post("/api/materials/physical-preview")
+def physical_preview(body: dict):
+    """Random-incidence alpha of an engine physical model (porous layer with Miki,
+    Delany-Bazley or JCA, resonant panel, or layered stack), per octave and as a curve."""
+    from auralis.engine import poromat
+    from .library import spec_alpha, spec_curve
+    spec = _physical_spec(body)
+    f, a = spec_curve(spec)
+    norm = poromat.normalize_spec(spec)
+    return {"spec": spec, "absorption": [round(float(x), 4) for x in spec_alpha(spec)],
+            "curve": {"f": np.round(f, 2).tolist(), "alpha": np.round(a, 4).tolist()},
+            "layers": norm.get("layers", []),
+            "f0_hz": round(float(norm["f0_hz"]), 1) if "f0_hz" in norm else None}
+
+
+@app.post("/api/materials/physical")
+def create_physical(body: dict):
+    """Custom material from an engine physical model: the spec is stored and sent unchanged
+    to the engine (wave band, complex reflections); the rays use its random-incidence alpha."""
+    from .library import spec_alpha, spec_family
+    spec = _physical_spec(body)
+    family = spec_family(spec)
+    default_cat = {"porous": "Porous absorbers", "panel": "Resonant panels",
+                   "stack": "Layered constructions"}[family]
+    return library.add_custom(body.get("name"), body.get("category") or default_cat,
+                              body.get("description"), spec_alpha(spec),
+                              body.get("scattering", 0.15),
+                              physical={"type": "spec", "family": family, "spec": spec})
 
 
 def _porous_sigma(body: dict):
@@ -784,6 +877,14 @@ def material_details(mid: str):
                           poromat.boss_parameters(phys["bosses"])["f_valid"])
                       if phys.get("bosses") else "",
                       "; parameters from %s" % phys["source"] if phys.get("source") else ""))
+    elif phys.get("type") == "spec":
+        spec = poromat.normalize_spec(phys["spec"])
+        gi, A, l = fit_admittance_random(np.asarray(m["absorption"], float), CENTERS,
+                                         gamma_target=lambda ff: poromat.gamma_normal(spec, ff))
+        source = ("%s model (engine description, stored as entered): phase known from the "
+                  "model (not measured), absorption from the model"
+                  % {"porous": "porous layer", "panel": "resonant panel",
+                     "stack": "layered stack"}.get(phys.get("family"), "physical"))
     elif phys.get("type") == "table":
         spec = {"gamma_table": phys["gamma_table"]}
         gi, A, l = fit_admittance_complex(fg, poromat._gamma_table(spec, fg))
@@ -831,8 +932,32 @@ def material_details(mid: str):
             "wave_model": wave_model}
 
 
+def _material_users(mid: str) -> list:
+    """'<simulation> (<layer or surface>)' for every simulation that uses material `mid`."""
+    out = []
+    for m in store._list("simulations"):
+        where = []
+        for ln, v in (m.get("layers") or {}).items():
+            if (v or {}).get("material_id") == mid:
+                where.append(ln)
+            where += ["%s / %s" % (ln, s.get("label") or s.get("key"))
+                      for s in (v or {}).get("surfaces") or [] if s.get("material_id") == mid]
+        if where:
+            out.append("%s (%s%s)" % (m.get("name") or m["id"], ", ".join(where[:3]),
+                                      ", ..." if len(where) > 3 else ""))
+    return out
+
+
 @app.delete("/api/materials/{mid:path}")
 def delete_material(mid: str):
+    """Delete one of your materials, unless a simulation uses it (409, naming them)."""
+    if library.get(mid) is not None and mid.startswith("custom:"):
+        users = _material_users(mid)
+        if users:
+            raise HTTPException(409, "'%s' is used by %d simulation(s): %s. Assign another "
+                                "material there first." % (library.get(mid)["name"], len(users),
+                                                           "; ".join(users[:5])
+                                                           + ("; ..." if len(users) > 5 else "")))
     library.delete_custom(mid)
     return {"ok": True}
 
@@ -856,7 +981,8 @@ def directivities():
 
 
 @app.post("/api/directivities")
-async def import_directivity(file: UploadFile = File(...), name: str = Form("")):
+async def import_directivity(file: UploadFile = File(...), name: str = Form(""),
+                             category: str = Form(""), maker: str = Form("")):
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in (".json", ".csv", ".sofa"):
         raise ValueError("supported: .json (engine table), .csv, .sofa (AES69); the CLF .CF2 "
@@ -866,7 +992,8 @@ async def import_directivity(file: UploadFile = File(...), name: str = Form(""))
         fh.write(data)
         tmp = fh.name
     try:
-        rec = dirlib.import_file(store.root, tmp, name, file.filename)
+        rec = dirlib.import_file(store.root, tmp, name, file.filename, category or None,
+                                 maker or None)
     finally:
         os.remove(tmp)
     return dict({k: v for k, v in rec.items() if k != "table"}, kind="imported",
@@ -941,6 +1068,12 @@ def put_simulation(mid: str, body: dict):
                         raise ValueError("layer '%s': scattering must be within [0, 1]"
                                          % l["name"])
                 layers[l["name"]] = {"material_id": v.get("material_id"), "scattering": sc}
+                # own materials of single surfaces: kept as stored when the body leaves them out
+                surfs = v["surfaces"] if "surfaces" in v else (
+                    m["layers"].get(l["name"]) or {}).get("surfaces")
+                surfs = sublib.clean_surfaces(l["name"], surfs, int(l["n_triangles"]))
+                if surfs:
+                    layers[l["name"]]["surfaces"] = surfs
             changed |= layers != m["layers"]
             m["layers"] = layers
         for key in ("sources", "receivers"):
@@ -995,6 +1128,8 @@ def put_simulation(mid: str, body: dict):
                 raise ValueError("speech_effort must be one of %s"
                                  % ", ".join(speechlib.VOCAL_EFFORT_DBA_1M))
             speechlib.noise_levels(st["background_noise"])   # raises on a bad curve
+            if st["sti_mode"] not in speechlib.STI_MODES:
+                raise ValueError("sti_mode must be one of %s" % ", ".join(speechlib.STI_MODES))
             st["background_recording"] = _clean_background_recording(st["background_recording"])
             if st["stop_decay_db"] is not None:
                 st["stop_decay_db"] = float(st["stop_decay_db"])
@@ -1039,28 +1174,45 @@ def validation(mid: str):
 
 
 @app.get("/api/simulations/{mid}/estimate")
-def estimate(mid: str):
-    """Rough run time before Run, from the unit costs measured on this machine."""
+def estimate(mid: str, gpus: str = "auto"):
+    """Rough run time before Run, from the unit costs measured on this machine, with the
+    memory of the wave run on `gpus` ('auto', 1, 2 or 4) and the launch refusal, if any."""
     m = store.get_simulation(mid)
     g = store.get_geometry(m["geometry_id"])
     check = simlib.validate(m, g, store.load_mesh(m["geometry_id"]), library,
                             store.load_closure(m["geometry_id"]))
     if check["unassigned_layers"]:
         raise HTTPException(409, "assign a material to every layer first")
-    return simlib.estimate_runtime(m, g, store.load_mesh(m["geometry_id"]), library,
-                                   gpu=bool(jobs.gpu), closure=store.load_closure(m["geometry_id"]),
-                                   root=store.root)
+    est = simlib.estimate_runtime(m, g, store.load_mesh(m["geometry_id"]), library,
+                                  gpu=bool(jobs.gpu), closure=store.load_closure(m["geometry_id"]),
+                                  root=store.root, gpus=gpus)
+    est["launch_refusal"] = simlib.launch_refusal(est, m["settings"])
+    return est
 
 
 @app.post("/api/simulations/{mid}/run")
-def run(mid: str):
+def run(mid: str, body: Optional[dict] = None):
+    """Queue a run. body (optional): {"gpus": "auto" | 1 | 2 | 4, "force": false}. A wave run
+    that does not fit in memory is refused (409) unless `force`: the estimate counts the air
+    of an open scene as its whole box, and the engine checks again on the real grid."""
+    from auralis.engine.gpuplan import parse_request
+    body = body or {}
+    gpus = parse_request(body.get("gpus"))
     m = store.get_simulation(mid)
     g = store.get_geometry(m["geometry_id"])
     check = simlib.validate(m, g, store.load_mesh(m["geometry_id"]), library,
                             store.load_closure(m["geometry_id"]))
     if not check["ok_to_run"]:
         raise HTTPException(409, "not ready to run: " + "; ".join(check["blocking"]))
-    return jobs.submit(m)
+    if simlib.uses_wave(m["settings"]) and not body.get("force"):
+        est = simlib.estimate_runtime(m, g, store.load_mesh(m["geometry_id"]), library,
+                                      gpu=bool(jobs.gpu),
+                                      closure=store.load_closure(m["geometry_id"]),
+                                      root=store.root, gpus=gpus)
+        why = simlib.launch_refusal(est, m["settings"])
+        if why:
+            raise HTTPException(409, why)
+    return jobs.submit(m, gpus=gpus)
 
 
 @app.get("/api/jobs")
@@ -1500,6 +1652,16 @@ def combine_sources(mid: str, body: dict):
     return dict(info, curves_url=base + "curves", wav_url=base + "ir.wav")
 
 
+@app.post("/api/simulations/{mid}/level_target")
+def level_target(mid: str, body: dict):
+    """Gains that bring sources to a target level (dB(A) by default) at one receiver,
+    computed from the last run. Nothing is saved: the editor sets the gains."""
+    from . import leveltarget
+    return leveltarget.level_target(store, mid, body.get("source_ids") or [],
+                                    body.get("receiver_id"), body.get("target_db"),
+                                    body.get("weighting", "A"))
+
+
 def _combined(mid, key):
     if "/" in key or key.startswith("."):
         raise KeyError(key)
@@ -1866,9 +2028,20 @@ def motion_delete(mid: str, rid: str):
     return {"ok": True}
 
 
+@app.post("/api/simulations/{mid}/motion/{rid}/remix")
+def motion_remix(mid: str, rid: str, body: dict):
+    """New gains, mutes and master gain for a finished animated render, from its kept tracks."""
+    from webapp.server import motion_remix as remixlib
+    info = store.get_motion(mid, rid)
+    if info["status"] != "done":
+        raise HTTPException(409, "the render is not finished")
+    remixlib.remix(store.motion_dir(mid, rid), body.get("strips"), float(body.get("master_db", 0.0)))
+    return _motion_public(mid, store.get_motion(mid, rid))
+
+
 @app.get("/api/simulations/{mid}/motion/{rid}/{name}")
 def motion_file(mid: str, rid: str, name: str):
-    if name not in ("render.wav", "credits.txt"):
+    if name not in ("render.wav", "credits.txt", "remix.wav"):
         raise KeyError(name)
     p = os.path.join(store.motion_dir(mid, rid), name)
     if not os.path.exists(p):
@@ -1880,6 +2053,12 @@ def _motion_public(mid, info):
     base = "/api/simulations/%s/motion/%s/" % (mid, info["id"])
     if info["status"] == "done":
         info = dict(info, url=base + "render.wav", credits_url=base + "credits.txt")
+        # kept per-source tracks: gains and mutes can change without rendering again
+        from webapp.server import motion_remix as remixlib
+        tr = remixlib.public(store.motion_dir(mid, info["id"]))
+        info["tracks"] = tr
+        if tr.get("remix"):
+            info["remix_url"] = base + "remix.wav?v=%d" % tr["remix"]["mtime"]
     return info
 
 
@@ -1905,6 +2084,46 @@ async def upload_sound(file: UploadFile = File(...), name: str = Form(""), credi
     with open(os.path.join(_sounds_dir(), sid + ".json"), "w") as fh:
         json.dump(meta, fh)
     return meta
+
+
+# -- parametric studies -----------------------------------------------------------------
+from . import studies as studylib  # noqa: E402
+
+
+@app.post("/api/simulations/{mid}/studies")
+def create_study(mid: str, body: dict):
+    """Variants of simulation `mid` (one or two varied parameters), queued unless run=false."""
+    with store.lock:
+        return studylib.create(store, library, jobs, mid, body)
+
+
+@app.get("/api/simulations/{mid}/studies")
+def list_studies(mid: str):
+    store.get_simulation(mid)
+    return studylib.list_for(store, mid)
+
+
+@app.get("/api/studies/{yid}")
+def get_study(yid: str):
+    return studylib.with_status(store, studylib.get(store, yid))
+
+
+@app.get("/api/studies/{yid}/table")
+def study_table(yid: str):
+    return studylib.table(store, studylib.get(store, yid))
+
+
+@app.post("/api/studies/{yid}/run")
+def run_study(yid: str, body: dict = None):
+    doc = studylib.get(store, yid)
+    only = (body or {}).get("only_missing", True)
+    return {"jobs": studylib.run(store, library, jobs, doc, only_missing=bool(only)),
+            "study": studylib.with_status(store, doc)}
+
+
+@app.delete("/api/studies/{yid}")
+def delete_study(yid: str, simulations: bool = False):
+    return studylib.delete(store, studylib.get(store, yid), simulations=simulations)
 
 
 # -- built UI (served last so /api wins) -----------------------------------------------

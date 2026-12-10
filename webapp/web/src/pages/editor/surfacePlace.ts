@@ -1,6 +1,7 @@
 import type { ThreeEvent } from '@react-three/fiber';
 import type { MeshData, Vec3 } from '../../api';
 import { roundVec } from '../../lib/geom';
+import type { OffsetPlane } from '../../lib/placement';
 import { MIN_SURFACE_OFFSET } from './PointsTab';
 
 /** Fixed, non axis-aligned directions for the parity votes. */
@@ -59,9 +60,16 @@ export function insideClosedMesh(mesh: MeshData, p: Vec3): boolean {
  * "Offset from a surface": the clicked point moved `distance` metres along the face normal
  * (min MIN_SURFACE_OFFSET). In a closed model the side inside the room wins (a wall clicked
  * from outside still gets its point indoors); otherwise the side the camera looks from.
+ * With `dir`, the point moves along that free direction instead of the normal.
  */
-export function pointFromSurfaceClick(e: ThreeEvent<MouseEvent>, distance: number, closedMesh: MeshData | null): Vec3 | null {
+export function pointFromSurfaceClick(e: ThreeEvent<MouseEvent>, distance: number, closedMesh: MeshData | null, dir?: Vec3 | null): Vec3 | null {
   if (!e.face) return null;
+  if (dir) {
+    const n = Math.hypot(dir[0], dir[1], dir[2]);
+    if (n < 1e-9) return null;
+    const d = Math.max(MIN_SURFACE_OFFSET, distance) / n;
+    return roundVec([e.point.x + dir[0] * d, e.point.y + dir[1] * d, e.point.z + dir[2] * d], 3);
+  }
   const n = e.face.normal.clone().transformDirection(e.object.matrixWorld).normalize();
   if (n.dot(e.ray.direction) > 0) n.negate();
   const d = Math.max(MIN_SURFACE_OFFSET, distance);
@@ -73,4 +81,21 @@ export function pointFromSurfaceClick(e: ThreeEvent<MouseEvent>, distance: numbe
     if (insideClosedMesh(closedMesh, b)) return roundVec(b, 3);
   }
   return roundVec(a, 3);
+}
+
+/**
+ * A clicked surface as an offset plane for the corner placement: the click point and the face
+ * normal, turned to the inside of a closed room, else towards the camera.
+ */
+export function planeFromSurfaceClick(e: ThreeEvent<MouseEvent>, distance: number, closedMesh: MeshData | null, label?: string): OffsetPlane | null {
+  if (!e.face) return null;
+  const n = e.face.normal.clone().transformDirection(e.object.matrixWorld).normalize();
+  if (n.dot(e.ray.direction) > 0) n.negate();
+  if (closedMesh) {
+    const probe = 0.05;
+    const front: Vec3 = [e.point.x + n.x * probe, e.point.y + n.y * probe, e.point.z + n.z * probe];
+    const back: Vec3 = [e.point.x - n.x * probe, e.point.y - n.y * probe, e.point.z - n.z * probe];
+    if (!insideClosedMesh(closedMesh, front) && insideClosedMesh(closedMesh, back)) n.negate();
+  }
+  return { point: [e.point.x, e.point.y, e.point.z], normal: [n.x, n.y, n.z], distance: Math.max(MIN_SURFACE_OFFSET, distance), label };
 }

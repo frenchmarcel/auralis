@@ -24,7 +24,7 @@ import { TopBar } from '../../components/TopBar';
 import { anyModalOpen, EmptyState, ErrorBox, isTypingTarget, Menu, Segmented, Spinner, StatusBadge } from '../../components/ui';
 import { cacheGeometry, loadCatalog, loadGeometry, loadMesh } from '../../lib/cache';
 import { GeometryCheckDialog } from './GeometryCheckDialog';
-import { ABS_MAX, absorptionColor, absorptionGradientCss, COLORS, layerColor } from '../../lib/colors';
+import { ABS_MAX, absorptionColor, absorptionGradientCss, COLORS, layerColor, SERIES } from '../../lib/colors';
 import { fmtNum } from '../../lib/format';
 import { boundsOf, boundsOfPositions, dirFromAzEl, roundVec, type Bounds } from '../../lib/geom';
 import { href, navigate } from '../../lib/router';
@@ -38,7 +38,7 @@ import { PlaceGhost, PlacedObjects, type GizmoMode, type ObjectPlacement, type O
 import { PathLines, TimedPointMarkers, type PathDraw, type WaypointRef } from '../../three/Paths';
 import { LayerMeshes, SceneCanvas, markerRadius, type FrameRequest, type LayerStyle, type PointMarker } from '../../three/Scene';
 import { ViewLookProvider } from '../../three/Realistic';
-import { surfaceKindOf } from '../../lib/surfaces';
+import { surfaceKindFor } from '../../lib/surfaces';
 import { CutSlider, useViewLookState, ViewLookScene, ViewLookToolbar } from './ViewLook';
 import { SubsurfaceHighlight, type SubsurfaceFocus } from '../../three/SubsurfaceHighlight';
 import { isLocalOnly, MaterialLibrary } from './MaterialLibrary';
@@ -51,9 +51,12 @@ import { EnsembleStagePreview } from '../../three/EnsemblePreview';
 import { ObjectsTab } from './ObjectsTab';
 import { duplicateObjects, objectsBounds, useObjectKeys, useObjectSelection, type SelectMods } from './objectEditing';
 import { useLiveProxy } from './useLiveProxy';
-import { appendPoint, limitMessage, PointsTab, type PointKind } from './PointsTab';
-import { pointFromSurfaceClick } from './surfacePlace';
+import { appendPoint, copiesOf, limitMessage, PointsTab, translated, type PointKind } from './PointsTab';
+import { planeFromSurfaceClick, pointFromSurfaceClick } from './surfacePlace';
+import { ContextMenu, useRightClick, type ContextEntry, type ContextMenuState } from '../../components/ContextMenu';
+import { offsetFromPlanes, type OffsetPlane } from '../../lib/placement';
 import { isActiveJob, RunConfirmDialog, RunDialog, useSimulationJob } from './RunDialog';
+import { StudyDialog } from './StudyDialog';
 import { SettingsTab } from './SettingsTab';
 import { useObjectsSync } from './useObjectsSync';
 import { useSimulationStore, type SaveState } from './useSimulationStore';
@@ -62,6 +65,8 @@ import { gridCenterFromClick } from './gridPick';
 import { useGridPreviews } from './useGridPreviews';
 import { GridPointsPreview, type GridPointHover, type GridPointsDraw } from '../../three/GridPoints';
 import type { ReceiverGrid } from '../../api';
+import type { RunOptions } from '../../api';
+import type { Subsurface, SurfaceAssignment } from '../../api';
 import type { EditMode } from './useObjectsSync';
 import { useModifyPrompt } from './ModifyPrompt';
 import { AbsorptionMarks, AbsorptionTicks, CaptureFrame, CapturePanel, DensityPanel, ParticlesPanel, useCaptureShortcut, useViewTools, ViewToolsScene, VisualPanel } from './ViewTools';
@@ -142,13 +147,43 @@ export function Editor({ simId }: { simId: string }) {
   }, [gid]);
 
   const [tab, setTab] = useState<Tab>('materials');
+  useEffect(() => {
+    if (!gid) return;
+    try {
+      const raw = window.localStorage.getItem(`auralis.layerColors.${gid}`);
+      setLayerColors(new Map(raw ? (Object.entries(JSON.parse(raw)) as [string, string][]) : []));
+    } catch {
+      setLayerColors(new Map());
+    }
+  }, [gid]);
+  const setLayerColor = (names: string[], color: string | null) =>
+    setLayerColors((cur) => {
+      const n = new Map(cur);
+      for (const x of names) {
+        if (color) n.set(x, color);
+        else n.delete(x);
+      }
+      try {
+        if (gid) window.localStorage.setItem(`auralis.layerColors.${gid}`, JSON.stringify(Object.fromEntries(n)));
+      } catch {
+        // private mode or a full storage: the colours stay for this session only
+      }
+      return n;
+    });
   const [selLayers, setSelLayers] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const [selPoint, setSelPoint] = useState<{ kind: PointKind; id: string } | null>(null);
   const [selWp, setSelWp] = useState<WaypointRef | null>(null);
   const [drawPath, setDrawPath] = useState<{ kind: PointKind; id: string } | null>(null);
   /** Sources/Receivers "from surface": each click on a room surface adds a point offset along its normal. */
-  const [surfacePick, setSurfacePick] = useState<{ kind: PointKind; distance: number } | null>(null);
+  const [surfacePick, setSurfacePick] = useState<{ kind: PointKind; distance: number; dir?: Vec3 | null } | null>(null);
+  /** Sources/Receivers "Corner…": clicks collect up to three surfaces; the panel sets the offsets. */
+  const [cornerPick, setCornerPick] = useState<{ kind: PointKind; distance: number } | null>(null);
+  const [cornerPlanes, setCornerPlanes] = useState<OffsetPlane[]>([]);
+  /** Right-click menu (3D view and layer list). */
+  const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
+  /** Display colours chosen per layer (right-click menu), kept in the browser per geometry. */
+  const [layerColors, setLayerColors] = useState<Map<string, string>>(new Map());
   /** Points selected together in the list (Ctrl/Shift-click), highlighted in 3D. */
   const [multiSel, setMultiSel] = useState<{ kind: PointKind; ids: string[] } | null>(null);
   const timeStore = useTimeStore();
@@ -162,6 +197,7 @@ export function Editor({ simId }: { simId: string }) {
   const [newMatOpen, setNewMatOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
   const [checkOpen, setCheckOpen] = useState(false);
+  const [studyOpen, setStudyOpen] = useState(false);
   /** Run button: the validation at the time, shown with the estimate before launching. */
   const [confirmRun, setConfirmRun] = useState<Validation | null>(null);
   const [frame, setFrame] = useState<FrameRequest | null>(null);
@@ -289,10 +325,22 @@ export function Editor({ simId }: { simId: string }) {
   // Display look: realistic (textures from the materials) by default; α colouring shows flat colours.
   const look = useViewLookState({ geometry, sim: sim ?? null, bounds, toast: app.toast });
   const shading = absOn && look.shading === 'realistic' ? 'shaded' : look.shading;
+  const surfaceLooks = geometry?.surface_looks;
   const surfaceByLayer = useMemo(
-    () => new Map(layerOrder.map((n) => [n, surfaceKindOf(materialsById.get(sim?.layers[n]?.material_id ?? ''), n)])),
-    [layerOrder, sim?.layers, materialsById],
+    () => new Map(layerOrder.map((n) => [n, surfaceKindFor(surfaceLooks, materialsById.get(sim?.layers[n]?.material_id ?? ''), n).kind])),
+    [layerOrder, sim?.layers, materialsById, surfaceLooks],
   );
+  /** Looks of the realistic view chosen by hand (display only: the geometry keeps them). */
+  const setSurfaceLook = (names: string[], kind: string | null) => {
+    if (!geometry) return;
+    api
+      .setSurfaceLooks(geometry.id, Object.fromEntries(names.map((n) => [n, kind])))
+      .then((g) => {
+        cacheGeometry(g);
+        setGeometry(g);
+      })
+      .catch((e) => app.toast('error', `Could not save the look: ${errorMessage(e)}`));
+  };
   const layerBounds = useMemo(() => {
     const out = new Map<string, Bounds>();
     if (!mesh) return out;
@@ -364,8 +412,32 @@ export function Editor({ simId }: { simId: string }) {
     [selectObjectIn],
   );
 
+  /** The library assigns to this one surface instead of the selected layers. */
+  const [libSurface, setLibSurface] = useState<{ layer: string; sub: Subsurface } | null>(null);
+  useEffect(() => setLibSurface(null), [selLayers]);
+  const openSurfaceLibrary = (layer: string, sub: Subsurface) => {
+    if (locked || !sim) return;
+    const own = sim.layers[layer]?.surfaces?.find((s) => s.key === sub.key);
+    const mid = own?.material_id ?? sim.layers[layer]?.material_id;
+    if (mid) setPreviewId(mid);
+    setLibSurface({ layer, sub });
+    setLibraryOpen(true);
+  };
+  /** Give one surface its own material, or (null) the layer's again. */
+  const setSurfaceMaterial = (layer: string, sub: Pick<Subsurface, 'key' | 'label' | 'triangles'>, materialId: string | null) =>
+    store.update((s) => {
+      const entry = s.layers[layer] ?? { material_id: null, scattering: null };
+      const rest = (entry.surfaces ?? []).filter((x) => x.key !== sub.key);
+      const prev = entry.surfaces?.find((x) => x.key === sub.key);
+      const next: SurfaceAssignment[] = materialId
+        ? [...rest, { key: sub.key, label: sub.label, triangles: [...sub.triangles], material_id: materialId, scattering: prev?.scattering ?? null }]
+        : rest;
+      return { ...s, layers: { ...s.layers, [layer]: { ...entry, surfaces: next } } };
+    });
+
   const openLibrary = (name?: string) => {
     if (locked || !sim) return;
+    setLibSurface(null);
     if (name && !selLayers.has(name)) {
       setSelLayers(new Set([name]));
       anchor.current = name;
@@ -377,6 +449,10 @@ export function Editor({ simId }: { simId: string }) {
   };
 
   const assign = (materialId: string) => {
+    if (libSurface) {
+      setSurfaceMaterial(libSurface.layer, libSurface.sub, materialId);
+      return;
+    }
     const names = [...selLayers];
     if (!names.length) return;
     store.update((s) => {
@@ -408,12 +484,27 @@ export function Editor({ simId }: { simId: string }) {
     );
 
   /** Dragging a moving point's marker translates its whole trajectory (shape and times kept). */
-  const movePoint = (kind: PointKind, id: string, pos: Vec3) =>
+  const movePoint = (kind: PointKind, id: string, pos: Vec3) => {
+    // several points selected in the list: the gizmo of one moves them all by the same step
+    const group = multiSel && multiSel.kind === kind && multiSel.ids.includes(id) ? new Set(multiSel.ids) : null;
+    if (group) {
+      store.update((s) => {
+        const list: (Source | Receiver)[] = kind === 'source' ? s.sources : s.receivers;
+        const me = list.find((x) => x.id === id);
+        if (!me) return s;
+        const at = positionAt(me, timeStore.get());
+        const d: Vec3 = [pos[0] - at[0], pos[1] - at[1], pos[2] - at[2]];
+        const next = list.map((x) => (group.has(x.id) ? translated(x, d) : x));
+        return kind === 'source' ? { ...s, sources: next as Source[] } : { ...s, receivers: next as Receiver[] };
+      });
+      return;
+    }
     updatePoint(kind, id, (x) => {
       if (!x.path) return { ...x, position: roundVec(pos, 3) };
       const at = positionAt(x, timeStore.get());
       return withPath(x, translatePath(x.path, [pos[0] - at[0], pos[1] - at[1], pos[2] - at[2]]));
     });
+  };
 
   const moveWaypoint = (w: WaypointRef, pos: Vec3) =>
     updatePoint(w.kind, w.id, (x) => (x.path && w.index < x.path.waypoints.length ? withPath(x, setWaypointPosition(x.path, w.index, pos)) : x));
@@ -474,7 +565,7 @@ export function Editor({ simId }: { simId: string }) {
     setSelWp({ kind: drawPath.kind, id: drawPath.id, index: path.waypoints.length - 1 });
   };
 
-  const startSurfacePick = (kind: PointKind, distance: number | null) => {
+  const startSurfacePick = (kind: PointKind, distance: number | null, dir?: Vec3 | null) => {
     if (distance === null || locked) {
       setSurfacePick((cur) => (cur && cur.kind === kind ? null : cur));
       return;
@@ -483,15 +574,42 @@ export function Editor({ simId }: { simId: string }) {
     setStagePick(false);
     setDrawPath(null);
     setGridPick(null);
+    setCornerPick(null);
     ghostBus.current(null);
-    setSurfacePick({ kind, distance });
+    setSurfacePick({ kind, distance, dir: dir ?? null });
+  };
+
+  const startCornerPick = (kind: PointKind, distance: number | null) => {
+    if (distance === null || locked) {
+      setCornerPick((cur) => (cur && cur.kind === kind ? null : cur));
+      return;
+    }
+    setPlaceId(null);
+    setStagePick(false);
+    setDrawPath(null);
+    setGridPick(null);
+    setSurfacePick(null);
+    ghostBus.current(null);
+    setCornerPlanes([]);
+    setCornerPick({ kind, distance });
+  };
+
+  const addCornerPlane = (name: string, e: ThreeEvent<MouseEvent>) => {
+    if (!cornerPick || locked) return;
+    if (cornerPlanes.length >= 3) {
+      app.toast('warning', 'Three surfaces fix the point: remove one in the panel to pick another.');
+      return;
+    }
+    const closed = !!geometry?.check.watertight && !validation?.open_scene && mesh ? mesh : null;
+    const pl = planeFromSurfaceClick(e, cornerPick.distance, closed, labelOf(name));
+    if (pl) setCornerPlanes((list) => [...list, pl]);
   };
 
   const addPointFromSurface = (e: ThreeEvent<MouseEvent>) => {
     if (!surfacePick || !sim || locked) return;
     // closed room (not a declared open scene): keep the new point on the inner side
     const closed = !!geometry?.check.watertight && !validation?.open_scene && mesh ? mesh : null;
-    const pos = pointFromSurfaceClick(e, surfacePick.distance, closed);
+    const pos = pointFromSurfaceClick(e, surfacePick.distance, closed, surfacePick.dir);
     if (!pos) return;
     const kind = surfacePick.kind;
     const r = appendPoint(kind, kind === 'source' ? sim.sources : sim.receivers, pos);
@@ -690,6 +808,7 @@ export function Editor({ simId }: { simId: string }) {
       if (e.defaultPrevented || anyModalOpen() || isTypingTarget(e.target)) return;
       if (e.key === 'Escape') {
         if (surfacePick) setSurfacePick(null);
+        else if (cornerPick) setCornerPick(null);
         else if (gridPick) setGridPick(null);
         else if (drawPath) setDrawPath(null);
         else if (stagePick) {
@@ -722,7 +841,7 @@ export function Editor({ simId }: { simId: string }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [libraryOpen, clearSelection, selPoint, deleteSelectedPoint, tab, layerOrder, frameSelection, placeId, selObject, selObjects, deleteObjects, stagePick, drawPath, wpSel, deleteSelectedWaypoint, gridPick, surfacePick]);
+  }, [libraryOpen, clearSelection, selPoint, deleteSelectedPoint, tab, layerOrder, frameSelection, placeId, selObject, selObjects, deleteObjects, stagePick, drawPath, wpSel, deleteSelectedWaypoint, gridPick, surfacePick, cornerPick]);
 
   const siblings = useMemo(() => {
     const loc = locateSimulation(app.tree, simId);
@@ -828,11 +947,11 @@ export function Editor({ simId }: { simId: string }) {
     setConfirmRun(v);
   };
 
-  const launchRun = async () => {
+  const launchRun = async (opts?: RunOptions) => {
     if (!sim) return;
     setConfirmRun(null);
     try {
-      const j = await api.runSimulation(sim.id);
+      const j = await api.runSimulation(sim.id, opts);
       jobState.setJob(j);
       setRunOpen(true);
       void store.reload();
@@ -845,7 +964,7 @@ export function Editor({ simId }: { simId: string }) {
   const vtRoomDisplay = vt.visual.active && vt.visual.roomDisplay !== 'normal' ? vt.visual.roomDisplay : null;
   const styleOf = useCallback(
     (name: string) => {
-      let color = colorByName.get(name) ?? COLORS.neutralLayer;
+      let color = layerColors.get(name) ?? colorByName.get(name) ?? COLORS.neutralLayer;
       if (absOn && sim) {
         const mid = sim.layers[name]?.material_id;
         const m = mid ? materialsById.get(mid) : undefined;
@@ -868,11 +987,11 @@ export function Editor({ simId }: { simId: string }) {
         const visualShown = !!cat?.visual && !!cat.visual_url && !(cid && visualErrors[cid]);
         if (visualShown) st.display = viewMode === 'visual' ? 'invisible' : viewMode === 'both' ? 'overlay' : 'normal';
         // In placement mode only the room is a target.
-        if (placeId || stagePick || drawPath || gridPick?.mode === 'center' || surfacePick) st.pickable = false;
+        if (placeId || stagePick || drawPath || gridPick?.mode === 'center' || surfacePick || cornerPick) st.pickable = false;
       }
       return st;
     },
-    [colorByName, absOn, sim, materialsById, absBand, selLayers, hover, hidden, layerKind, catalogById, visualErrors, viewMode, placeId, stagePick, drawPath, gridPick, surfacePick, vtRoomDisplay, surfaceByLayer],
+    [colorByName, absOn, sim, materialsById, absBand, selLayers, hover, hidden, layerKind, catalogById, visualErrors, viewMode, placeId, stagePick, drawPath, gridPick, surfacePick, cornerPick, vtRoomDisplay, surfaceByLayer, layerColors],
   );
   // Section caps: the visible room surfaces that are solid (no openings), unless a visual model covers them.
   const capsInclude = useCallback(
@@ -904,6 +1023,11 @@ export function Editor({ simId }: { simId: string }) {
     if (surfacePick) {
       if (isObj) return false;
       addPointFromSurface(e);
+      return;
+    }
+    if (cornerPick) {
+      if (isObj) return false;
+      addCornerPlane(name, e);
       return;
     }
     if (gridPick) {
@@ -950,7 +1074,7 @@ export function Editor({ simId }: { simId: string }) {
   });
 
   const onObjectClick = useLatest((id: string, e: ThreeEvent<MouseEvent>): boolean | void => {
-    if (placeId || stagePick || drawPath || gridPick || surfacePick) return false;
+    if (placeId || stagePick || drawPath || gridPick || surfacePick || cornerPick) return false;
     if (Date.now() - gizmoAt.current < 400) return;
     if (tab === 'materials') {
       const ne = e.nativeEvent;
@@ -978,7 +1102,7 @@ export function Editor({ simId }: { simId: string }) {
 
   const onLayerHover = useLatest((n: string | null) => {
     setHover(n);
-    document.body.style.cursor = n ? (placeId || stagePick || drawPath || gridPick || surfacePick ? 'crosshair' : 'pointer') : '';
+    document.body.style.cursor = n ? (placeId || stagePick || drawPath || gridPick || surfacePick || cornerPick ? 'crosshair' : 'pointer') : '';
     if (!n && (placeId || stagePick)) ghostBus.current(null);
   });
   const onLayerMove = useLatest((name: string, e: ThreeEvent<PointerEvent>) => {
@@ -1113,6 +1237,125 @@ export function Editor({ simId }: { simId: string }) {
   const onGizmoDrag = useLatest(() => {
     gizmoAt.current = Date.now();
   });
+
+  // ---- right-click menus: layers (3D view and Materials list) and points (3D view) ----
+  const picking = !!(placeId || stagePick || drawPath || gridPick || surfacePick || cornerPick);
+  const layerEntries = (name: string): ContextEntry[] => {
+    // the action covers the selection when the clicked layer is part of it
+    const names = selLayers.has(name) && selLayers.size > 1 ? [...selLayers] : [name];
+    const many = names.length > 1 ? ` (${names.length} layers)` : '';
+    const frameLayer = () => {
+      const b = layerBounds.get(name);
+      if (b) setFrame({ center: b.center, radius: b.radius, key: ++frameKey.current });
+    };
+    return [
+      { title: names.length > 1 ? `${names.length} selected layers` : labelOf(name) },
+      {
+        label: 'Assign material…',
+        onClick: () => {
+          if (!selLayers.has(name)) setSelLayers(new Set([name]));
+          setTab('materials');
+          openLibrary(name);
+        },
+        disabled: locked,
+      },
+      {
+        label: 'Select',
+        onClick: () => {
+          setTab('materials');
+          selectLayer(name, { ctrl: false, shift: false });
+        },
+      },
+      { label: `Hide${many}`, onClick: () => setHidden((h) => new Set([...h, ...names])) },
+      { label: `Isolate${many}`, onClick: () => setHidden(new Set(layerOrder.filter((n) => !names.includes(n)))) },
+      { label: 'Show all layers', onClick: () => setHidden(new Set()), disabled: hidden.size === 0 },
+      { label: 'Frame', onClick: frameLayer },
+      { separator: true },
+      {
+        label: `Surface colour${many}`,
+        colors: [...SERIES.slice(0, 8), '#d8d2c4', '#8a8f96'],
+        current: names.length === 1 ? (layerColors.get(name) ?? null) : null,
+        onPick: (c) => setLayerColor(names, c),
+      },
+    ];
+  };
+  const pointEntries = (p: PointMarker): ContextEntry[] => {
+    if (!sim) return [];
+    const list: (Source | Receiver)[] = p.kind === 'source' ? sim.sources : sim.receivers;
+    const it = list.find((x) => x.id === p.id);
+    if (!it) return [];
+    const select = () => {
+      setSelLayers(new Set());
+      setSelObject(null);
+      setSelPoint({ kind: p.kind, id: p.id });
+      setSelWp(null);
+      setTab(p.kind === 'source' ? 'sources' : 'receivers');
+    };
+    return [
+      { title: `${p.kind === 'source' ? 'Source' : 'Receiver'} ${it.name}` },
+      { label: 'Edit', onClick: select, title: 'Select it and open its row in the list' },
+      {
+        label: 'Duplicate',
+        disabled: locked || list.length >= 100,
+        onClick: () => {
+          const r = copiesOf(p.kind, list, [p.id], 1, [0.5, 0, 0]);
+          if (!r.added.length) return app.toast('warning', limitMessage(p.kind, 1, 0));
+          if (p.kind === 'source') setSources(r.items);
+          else setReceivers(r.items);
+          setSelPoint({ kind: p.kind, id: r.added[0].id });
+          setTab(p.kind === 'source' ? 'sources' : 'receivers');
+        },
+      },
+      {
+        label: 'Frame',
+        onClick: () => {
+          select();
+          if (bounds) setFrame({ center: positionAt(it, timeStore.get()), radius: Math.max(1, bounds.radius * 0.2), key: ++frameKey.current });
+        },
+      },
+      { separator: true },
+      {
+        label: 'Delete',
+        danger: true,
+        disabled: locked,
+        onClick: () => {
+          store.update((s) =>
+            p.kind === 'source' ? { ...s, sources: s.sources.filter((x) => x.id !== p.id) } : { ...s, receivers: s.receivers.filter((x) => x.id !== p.id) },
+          );
+          if (selPoint?.kind === p.kind && selPoint.id === p.id) setSelPoint(null);
+        },
+      },
+    ];
+  };
+  type CtxTarget = { type: 'layer'; name: string } | { type: 'point'; p: PointMarker };
+  const openCtx = useRightClick<CtxTarget>((t, x, y) => {
+    const entries = t.type === 'layer' ? layerEntries(t.name) : pointEntries(t.p);
+    if (entries.length) setCtxMenu({ x, y, entries });
+  });
+  const onLayerContext = useLatest((name: string, e: ThreeEvent<MouseEvent>) => {
+    if (picking) return;
+    openCtx({ type: 'layer', name }, e.nativeEvent);
+  });
+  const onPointContext = useLatest((p: PointMarker, e: ThreeEvent<MouseEvent>) => {
+    if (picking) return;
+    openCtx({ type: 'point', p }, e.nativeEvent);
+  });
+  /** Right click on a layer row of the Materials tab: the row under the pointer is the hovered layer. */
+  const onPanelContext = (e: React.MouseEvent) => {
+    if (tab !== 'materials' || !hover) return;
+    const row = (e.target as HTMLElement).closest('tr');
+    if (!row || row.classList.contains('sub-row') || (e.target as HTMLElement).closest('input, select, textarea')) return;
+    e.preventDefault();
+    setCtxMenu({ x: e.clientX, y: e.clientY, entries: layerEntries(hover) });
+  };
+  // the preview of the corner placement: the point nearest to the clicks
+  const cornerPreview = useMemo(() => {
+    if (!cornerPick || !cornerPlanes.length) return null;
+    const c: Vec3 = [0, 0, 0];
+    for (const p of cornerPlanes) for (let k = 0; k < 3; k++) c[k] += p.point[k] / cornerPlanes.length;
+    const r = offsetFromPlanes(cornerPlanes, c);
+    return 'position' in r ? r.position : null;
+  }, [cornerPick, cornerPlanes]);
 
   const points = useMemo<PointMarker[]>(() => {
     if (!sim) return [];
@@ -1256,7 +1499,7 @@ export function Editor({ simId }: { simId: string }) {
               postFx={look.postFx}
               shadows={look.realistic && look.options.shadows}
               onPointerMissed={() => {
-                if (Date.now() - gizmoAt.current < 400 || drawPath || surfacePick) return;
+                if (Date.now() - gizmoAt.current < 400 || drawPath || surfacePick || cornerPick) return;
                 clearSelection();
               }}
             >
@@ -1269,6 +1512,7 @@ export function Editor({ simId }: { simId: string }) {
                   onHover={onLayerHover}
                   onClick={onLayerClick}
                   onMove={placeId || stagePick ? onLayerMove : undefined}
+                  onContextMenu={onLayerContext}
                 />
                 {liveProxy.preview && <LayerMeshes mesh={liveProxy.preview} shading={shading} styleOf={styleOf} pickable={false} />}
                 {catalog && (
@@ -1283,7 +1527,7 @@ export function Editor({ simId }: { simId: string }) {
                     onGizmoDrag={onGizmoDrag}
                     onVisualError={onVisualError}
                     failed={visualErrors}
-                    pickable={!placeId && !stagePick && !drawPath && !gridPick && !surfacePick}
+                    pickable={!placeId && !stagePick && !drawPath && !gridPick && !surfacePick && !cornerPick}
                   />
                 )}
                 <PlaceGhost dims={placeCat?.dims ?? (stagePick ? CONDUCTOR_DIMS : null)} bus={ghostBus} />
@@ -1306,11 +1550,18 @@ export function Editor({ simId }: { simId: string }) {
                   radius={markerRadius(bounds)}
                   gizmo={gizmoFree && selPoint && !wpSel ? selPoint : null}
                   onPointClick={onPointClick}
+                  onPointContextMenu={onPointContext}
                   onMove={onPointMove}
                   onGizmoDrag={onGizmoDrag}
                 />
+                {cornerPreview && (
+                  <mesh position={cornerPreview} renderOrder={11}>
+                    <sphereGeometry args={[markerRadius(bounds) * 0.8, 20, 14]} />
+                    <meshBasicMaterial color={cornerPick?.kind === 'source' ? COLORS.source : COLORS.receiver} transparent opacity={0.45} depthTest={false} />
+                  </mesh>
+                )}
                 <GridPointsPreview grids={gridDraws} radius={markerRadius(bounds) * 0.45} onHover={setGridHover} />
-                <ViewToolsScene vt={vt} onGizmoDrag={onGizmoDrag} />
+                <ViewToolsScene vt={vt} onGizmoDrag={onGizmoDrag} solidRoom={shading === 'realistic' || shading === 'shaded' || !!vtRoomDisplay} markerRadius={markerRadius(bounds)} />
                 {tab === 'materials' && subFocus && <SubsurfaceHighlight mesh={mesh} focus={subFocus} />}
               </ViewLookProvider>
             </SceneCanvas>
@@ -1482,17 +1733,29 @@ export function Editor({ simId }: { simId: string }) {
                 </span>
               ) : selItem?.path ? (
                 <span>Drag the gizmo to move the whole trajectory · click a waypoint to edit it · Esc deselects</span>
+              ) : multiSel && multiSel.kind === selPoint.kind && multiSel.ids.includes(selPoint.id) ? (
+                <span>Drag the gizmo to move the {multiSel.ids.length} selected {selPoint.kind}s together · right-click for more · Esc deselects</span>
               ) : (
-                <span>Drag the gizmo to move · Delete removes · Esc deselects</span>
+                <span>Drag the gizmo to move · right-click for more · Delete removes · Esc deselects</span>
               )}
             </div>
           )}
           {surfacePick && (
             <div className="selection-bar place-bar">
               <span>
-                Click a room surface: a {surfacePick.kind} is placed {surfacePick.distance.toFixed(2)} m along its normal (inside the room when it is closed) · Esc ends
+                Click a room surface: a {surfacePick.kind} is placed {surfacePick.distance.toFixed(2)} m {surfacePick.dir ? 'along the chosen direction' : 'along its normal (inside the room when it is closed)'} · Esc ends
               </span>
               <button className="btn btn-xs" onClick={() => setSurfacePick(null)}>
+                Done
+              </button>
+            </div>
+          )}
+          {cornerPick && (
+            <div className="selection-bar place-bar">
+              <span>
+                Click up to three room surfaces ({cornerPlanes.length} picked): the {cornerPick.kind} goes at the offsets set in the panel; the faint marker shows where · Esc ends
+              </span>
+              <button className="btn btn-xs" onClick={() => setCornerPick(null)}>
                 Done
               </button>
             </div>
@@ -1565,8 +1828,13 @@ export function Editor({ simId }: { simId: string }) {
           {libraryOpen && materials && (
             <MaterialLibrary
               materials={materials}
-              selectedCount={selLayers.size}
-              currentIds={[...selLayers].map((n) => sim.layers[n]?.material_id).filter((x): x is string => !!x)}
+              selectedCount={libSurface ? 1 : selLayers.size}
+              currentIds={
+                libSurface
+                  ? [sim.layers[libSurface.layer]?.surfaces?.find((s) => s.key === libSurface.sub.key)?.material_id].filter((x): x is string => !!x)
+                  : [...selLayers].map((n) => sim.layers[n]?.material_id).filter((x): x is string => !!x)
+              }
+              targetLabel={libSurface ? `${labelOf(libSurface.layer)} / ${libSurface.sub.label}` : undefined}
               onAssign={assign}
               onClose={() => setLibraryOpen(false)}
               onNew={() => setNewMatOpen(true)}
@@ -1575,7 +1843,7 @@ export function Editor({ simId }: { simId: string }) {
                   title: 'Delete material',
                   message: (
                     <>
-                      Delete the custom material <b>{m.name}</b>? Layers that use it will show it as missing.
+                      Delete the custom material <b>{m.name}</b>? A material that a simulation still uses cannot be deleted: assign another one there first.
                     </>
                   ),
                   confirmLabel: 'Delete',
@@ -1629,6 +1897,11 @@ export function Editor({ simId }: { simId: string }) {
                   title: 'Open edges, overlapping faces, small gaps and short edges against λ/4 at this simulation’s transition; mark findings as known',
                 },
                 {
+                  label: 'Parametric study…',
+                  onClick: () => setStudyOpen(true),
+                  title: 'Vary a material, a thickness, a position or the transition over a list of values: one simulation per value, run in the queue, compared on one chart',
+                },
+                {
                   label: 'Duplicate geometry…',
                   onClick: () => void duplicateGeometry(),
                   title: 'Copy the room and its objects into a new geometry (with a copy of this simulation), e.g. to compare empty and furnished',
@@ -1675,7 +1948,7 @@ export function Editor({ simId }: { simId: string }) {
             <TabButton id="grids" tab={tab} setTab={setTab} label={`Grids ${(sim.receiver_grids ?? []).length}`} alert={gridAlert} />
           </div>
 
-          <div className="panel-scroll">
+          <div className="panel-scroll" onContextMenu={onPanelContext}>
             {store.validationError && <div className="warn-box small">Validation unavailable: {store.validationError}</div>}
             {tab === 'materials' &&
               (geometry ? (
@@ -1715,6 +1988,10 @@ export function Editor({ simId }: { simId: string }) {
                   onScatteringMany={setScatteringMany}
                   onSubsurfaceFocus={setSubFocus}
                   onFrame={(center, radius) => setFrame({ center, radius, key: ++frameKey.current })}
+                  onOpenSurfaceLibrary={openSurfaceLibrary}
+                  onClearSurface={(layer, key) => setSurfaceMaterial(layer, { key, label: '', triangles: [] }, null)}
+                  lookOf={(n) => surfaceKindFor(surfaceLooks, materialsById.get(sim.layers[n]?.material_id ?? ''), n)}
+                  onSetLook={setSurfaceLook}
                 />
               ) : (
                 <Spinner />
@@ -1772,7 +2049,12 @@ export function Editor({ simId }: { simId: string }) {
                 onDraw={(id) => startDrawing('source', id)}
                 onMultiSelect={(ids) => setMultiSel(ids.length > 1 ? { kind: 'source', ids } : null)}
                 surfacePick={surfacePick?.kind === 'source' ? surfacePick.distance : null}
-                onSurfacePick={(d) => startSurfacePick('source', d)}
+                onSurfacePick={(d, dir) => startSurfacePick('source', d, dir)}
+                cornerPlanes={cornerPick?.kind === 'source' ? cornerPlanes : null}
+                onCornerPick={(d) => startCornerPick('source', d)}
+                onCornerPlanes={setCornerPlanes}
+                simId={sim.id}
+                hasResults={!!sim.last_run}
                 saveError={store.saveError}
               />
             )}
@@ -1802,7 +2084,10 @@ export function Editor({ simId }: { simId: string }) {
                 onDraw={(id) => startDrawing('receiver', id)}
                 onMultiSelect={(ids) => setMultiSel(ids.length > 1 ? { kind: 'receiver', ids } : null)}
                 surfacePick={surfacePick?.kind === 'receiver' ? surfacePick.distance : null}
-                onSurfacePick={(d) => startSurfacePick('receiver', d)}
+                onSurfacePick={(d, dir) => startSurfacePick('receiver', d, dir)}
+                cornerPlanes={cornerPick?.kind === 'receiver' ? cornerPlanes : null}
+                onCornerPick={(d) => startCornerPick('receiver', d)}
+                onCornerPlanes={setCornerPlanes}
               />
             )}
             {tab === 'settings' && (
@@ -1950,6 +2235,7 @@ export function Editor({ simId }: { simId: string }) {
         />
       )}
       {modify.dialog}
+      <ContextMenu menu={ctxMenu} onClose={() => setCtxMenu(null)} />
       {confirmRun && !locked && <RunConfirmDialog sim={sim} validation={confirmRun} onRun={launchRun} onClose={() => setConfirmRun(null)} />}
       {checkOpen && geometry && mesh && (
         <GeometryCheckDialog
@@ -1962,6 +2248,9 @@ export function Editor({ simId }: { simId: string }) {
           }}
           onClose={() => setCheckOpen(false)}
         />
+      )}
+      {studyOpen && (
+        <StudyDialog sim={sim} flush={async () => (await store.flush()) && (await objSync.flush())} onClose={() => setStudyOpen(false)} />
       )}
       {runOpen && job && <RunDialog job={job} simName={sim.name} onClose={() => setRunOpen(false)} onCancel={() => void jobState.cancel()} pollError={jobState.pollError} />}
     </div>

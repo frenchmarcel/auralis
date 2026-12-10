@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import type { Directivity, Path, PathValidity, PointGroup, PointValidity, Receiver, Source, Vec3 } from '../../api';
+import { api, errorMessage, type Directivity, type LevelTargetResult, type Path, type PathValidity, type PointGroup, type PointValidity, type Receiver, type Source, type Vec3 } from '../../api';
 import { useApp } from '../../AppContext';
-import { anyModalOpen, isTypingTarget, Menu, Modal, NumField, Segmented } from '../../components/ui';
+import { ContextMenu, type ContextMenuState } from '../../components/ContextMenu';
+import { anyModalOpen, isTypingTarget, Menu, Modal, NumField, Segmented, type MenuItem } from '../../components/ui';
 import { SERIES } from '../../lib/colors';
+import { fmtNum } from '../../lib/format';
 import { azElTowards, distance, roundVec, type Bounds } from '../../lib/geom';
+import { moveAlong, offsetFromPlanes, reorderById, unitFromAzEl, type OffsetPlane } from '../../lib/placement';
 import { translatePath, withPath } from '../../lib/trajectory';
 import { EQ_TITLE, EqCurve, eqActive, eqSummary, SourceEqEditor, withEq } from './SourceEq';
 import { parsePointsTable, UNIT_SCALE, type TablePoint, type TableUnit } from '../../lib/pointsTable';
@@ -49,6 +52,34 @@ export function appendPoint(kind: PointKind, items: Item[], position: Vec3): { i
 export function limitMessage(kind: PointKind, wanted: number, room: number): string {
   const noun = kind === 'source' ? 'sources' : 'receivers';
   return room <= 0 ? `No more ${noun}: a simulation holds at most ${MAX_POINTS} ${noun}.` : `Only ${room} of ${wanted} new ${noun} fit (at most ${MAX_POINTS} ${noun} per simulation).`;
+}
+
+/**
+ * Copies of the points `ids` (all fields kept, group and trajectory included), `count` each,
+ * stepped by `step`, within the room left in the list. The copies are appended.
+ */
+export function copiesOf(kind: PointKind, items: Item[], ids: string[], count: number, step: Vec3): { items: Item[]; added: Item[]; wanted: number } {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const srcs = ids.map((id) => byId.get(id)).filter((x): x is Item => !!x);
+  const room = MAX_POINTS - items.length;
+  const out: Item[] = [];
+  let n = nextIndex(kind, items);
+  for (const it of srcs) {
+    for (let k = 1; k <= count && out.length < room; k++) {
+      const d: Vec3 = [step[0] * k, step[1] * k, step[2] * k];
+      const pos = roundVec([it.position[0] + d[0], it.position[1] + d[1], it.position[2] + d[2]]);
+      let copy = { ...it, id: `${prefixOf(kind)}${n++}`, name: `${it.name} (${k})`, position: pos } as Item;
+      if (it.path) copy = withPath(copy, translatePath(it.path, d));
+      out.push(copy);
+    }
+  }
+  return { items: [...items, ...out], added: out, wanted: srcs.length * count };
+}
+
+/** A point moved by `d`; a moving point keeps its trajectory's shape and times. */
+export function translated(it: Item, d: Vec3): Item {
+  if (it.path) return withPath(it, translatePath(it.path, d));
+  return { ...it, position: roundVec([it.position[0] + d[0], it.position[1] + d[1], it.position[2] + d[2]]) } as Item;
 }
 
 /** Step +0.5 m in x until the point is at least 0.5 m away from every existing point. */
@@ -103,6 +134,11 @@ export function PointsTab({
   onSurfacePick,
   saveError,
   layers,
+  cornerPlanes,
+  onCornerPick,
+  onCornerPlanes,
+  simId,
+  hasResults,
 }: {
   kind: PointKind;
   items: Item[];
@@ -130,8 +166,17 @@ export function PointsTab({
   onMultiSelect?: (ids: string[]) => void;
   /** Offset (m) while "place from a surface" is active in the 3D view, else null. */
   surfacePick?: number | null;
-  /** Start (distance) or stop (null) the surface placement mode. */
-  onSurfacePick?: (distance: number | null) => void;
+  /** Start (distance, and a free direction or null for the normal) or stop (null) the surface placement mode. */
+  onSurfacePick?: (distance: number | null, dir?: Vec3 | null) => void;
+  /** Surfaces picked for "offset from several surfaces" (a corner); null when that mode is off. */
+  cornerPlanes?: OffsetPlane[] | null;
+  /** Start (default offset) or stop (null) picking surfaces for a corner. */
+  onCornerPick?: (distance: number | null) => void;
+  /** Edit or clear the picked surfaces (offsets, removal). */
+  onCornerPlanes?: (planes: OffsetPlane[]) => void;
+  /** For the target level at a listener (sources): the simulation and whether it has results. */
+  simId?: string;
+  hasResults?: boolean;
   /** Last save error of the simulation, shown next to the EQ when it is about it. */
   saveError?: string | null;
   /** Sources only: the model's layers, for a vibrating-surface source. */
@@ -152,6 +197,14 @@ export function PointsTab({
   /** Sources whose EQ editor is open. */
   const [eqOpen, setEqOpen] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  /** Free direction of "from surface" (null = along the surface normal). */
+  const [surfaceDir, setSurfaceDir] = useState<'normal' | 'up' | 'down' | 'custom'>('normal');
+  const [dirAzEl, setDirAzEl] = useState<[number, number]>([0, 0]);
+  const [moveIds, setMoveIds] = useState<string[] | null>(null);
+  const [levelIds, setLevelIds] = useState<string[] | null>(null);
+  const [ctx, setCtx] = useState<ContextMenuState | null>(null);
+  const drag = useRef<string[] | null>(null);
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
 
   const noun = kind === 'source' ? 'source' : 'receiver';
   const otherNoun = kind === 'source' ? 'receiver' : 'source';
@@ -167,8 +220,8 @@ export function PointsTab({
   const selected = useMemo(() => items.filter((it) => multi.has(it.id)), [items, multi]);
   const selKey = selected.map((x) => x.id).join(',');
   // Callbacks by ref: the editor passes inline functions, the effects must not re-run for them.
-  const cb = useRef({ onMultiSelect, onSurfacePick });
-  cb.current = { onMultiSelect, onSurfacePick };
+  const cb = useRef({ onMultiSelect, onSurfacePick, onCornerPick });
+  cb.current = { onMultiSelect, onSurfacePick, onCornerPick };
   useEffect(() => {
     cb.current.onMultiSelect?.(selKey ? selKey.split(',') : []);
   }, [selKey]);
@@ -176,6 +229,7 @@ export function PointsTab({
     () => () => {
       cb.current.onMultiSelect?.([]);
       cb.current.onSurfacePick?.(null);
+      cb.current.onCornerPick?.(null);
     },
     [],
   );
@@ -347,24 +401,31 @@ export function PointsTab({
 
   /** Copies of `src` (all fields kept, group included), stepped by `step`: k = 1..count. */
   const multiply = (ids: string[], count: number, step: Vec3) => {
-    const srcs = ids.map((id) => byId.get(id)).filter((x): x is Item => !!x);
-    const wanted = srcs.length * count;
-    const out: Item[] = [];
-    let n = nextIndex(kind, items);
-    for (const it of srcs) {
-      for (let k = 1; k <= count && out.length < room; k++) {
-        const d: Vec3 = [step[0] * k, step[1] * k, step[2] * k];
-        const pos = roundVec([it.position[0] + d[0], it.position[1] + d[1], it.position[2] + d[2]]);
-        let copy = { ...it, id: `${prefixOf(kind)}${n++}`, name: `${it.name} (${k})`, position: pos } as Item;
-        if (it.path) copy = withPath(copy, translatePath(it.path, d));
-        out.push(copy);
-      }
-    }
-    if (out.length < wanted) app.toast('warning', limitMessage(kind, wanted, room));
-    if (!out.length) return;
-    onChange([...items, ...out]);
-    selectIds(out.map((x) => x.id));
+    const r = copiesOf(kind, items, ids, count, step);
+    if (r.added.length < r.wanted) app.toast('warning', limitMessage(kind, r.wanted, room));
+    if (!r.added.length) return;
+    onChange(r.items);
+    selectIds(r.added.map((x) => x.id));
     setMultiplyIds(null);
+  };
+  /** Move points together by `d` (trajectories keep their shape). */
+  const translateIds = (ids: string[], d: Vec3) => {
+    const set = new Set(ids);
+    onChange(items.map((it) => (set.has(it.id) ? translated(it, d) : it)));
+  };
+  /** Drag and drop in the list: the dragged rows (the selection when the row is in it) before or after the target row. */
+  const dropOn = (target: string, after: boolean) => {
+    const ids = drag.current;
+    drag.current = null;
+    setDropAt(null);
+    if (!ids || locked) return;
+    const next = reorderById(items, ids, target, after);
+    if (next !== items) onChange(next);
+  };
+  const sectionOf = (id: string) => {
+    const it = byId.get(id);
+    if (!it) return null;
+    return it.group ? `g:${it.group.id}` : kind === 'source' && (it as Source).ensemble ? `e:${(it as Source).ensemble}` : 'none';
   };
 
   // ---- groups ----
@@ -479,9 +540,50 @@ export function PointsTab({
 
   // The surface placement mode ends when this tab goes away or editing locks.
   const surfaceActive = surfacePick !== null && surfacePick !== undefined;
+  const cornerActive = cornerPlanes !== null && cornerPlanes !== undefined;
   useEffect(() => {
     if (locked && surfaceActive) cb.current.onSurfacePick?.(null);
-  }, [locked, surfaceActive]);
+    if (locked && cornerActive) cb.current.onCornerPick?.(null);
+  }, [locked, surfaceActive, cornerActive]);
+  const surfaceDirVec = (): Vec3 | null =>
+    surfaceDir === 'up' ? [0, 0, 1] : surfaceDir === 'down' ? [0, 0, -1] : surfaceDir === 'custom' ? unitFromAzEl(dirAzEl[0], dirAzEl[1]) : null;
+  // a running pick follows the direction chosen in the panel
+  const dirKey = `${surfaceDir}|${dirAzEl.join(',')}`;
+  useEffect(() => {
+    if (surfaceActive) cb.current.onSurfacePick?.(surfacePick ?? offset, surfaceDirVec());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirKey]);
+
+  /** The items of the row menu, also shown by a right click on the row. */
+  const rowMenu = (it: Item): MenuItem[] => {
+    const nb = neighbours.get(it.id);
+    const inMulti = multi.has(it.id) && multi.size > 1;
+    const ids = inMulti ? selected.map((x) => x.id) : [it.id];
+    return [
+      { label: 'Move up', onClick: () => move(it.id, 'up'), disabled: !nb?.up || locked },
+      { label: 'Move down', onClick: () => move(it.id, 'down'), disabled: !nb?.down || locked },
+      { label: inMulti ? `Move ${ids.length} by…` : 'Move by…', onClick: () => setMoveIds(ids), disabled: locked, title: 'Translate along X/Y/Z, along a free direction, or towards another point' },
+      { label: 'Duplicate', onClick: () => multiply([it.id], 1, [0.5, 0, 0]), disabled: full || locked },
+      { label: 'Multiply…', onClick: () => setMultiplyIds([it.id]), disabled: full || locked },
+      it.group
+        ? { label: `Remove from “${it.group.name}”`, onClick: () => ungroup((x) => x.id === it.id), disabled: locked }
+        : { label: 'Group… (Ctrl+G)', onClick: () => startGroup(ids), disabled: locked },
+      ...(kind === 'source' && simId
+        ? [{ label: 'Level at a listener…', onClick: () => setLevelIds(ids), disabled: locked, title: 'Set the gain for a target dB(A) at a receiver, from the last run' }]
+        : []),
+      { label: inMulti ? `Delete ${ids.length}` : 'Delete', onClick: () => (inMulti ? void removeSelected() : removeIds([it.id])), danger: true, disabled: locked },
+    ];
+  };
+  const openRowMenu = (it: Item, e: ReactMouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('input, select, textarea')) return;
+    e.preventDefault();
+    if (!multi.has(it.id)) {
+      setMulti(new Set([it.id]));
+      onSelect(it.id);
+    }
+    setCtx({ x: e.clientX, y: e.clientY, entries: [{ title: it.name }, ...rowMenu(it)] });
+  };
 
   const renderRow = (it: Item, i: number) => {
     const v = validity.get(it.id);
@@ -490,16 +592,53 @@ export function PointsTab({
     const inMulti = multi.has(it.id);
     const eqOn = !!src && eqActive(src.eq_db);
     const nb = neighbours.get(it.id);
+    const drop = dropAt?.id === it.id ? (dropAt.after ? 'drop-after' : 'drop-before') : '';
     return (
       <div
         key={it.id}
         data-id={it.id}
-        className={`point-row ${selectedId === it.id ? 'selected' : inMulti ? 'multi' : ''} ${invalid ? 'invalid' : ''}`}
+        className={`point-row ${selectedId === it.id ? 'selected' : inMulti ? 'multi' : ''} ${invalid ? 'invalid' : ''} ${drop}`}
         onClick={(e) => clickRow(it.id, e)}
+        onContextMenu={(e) => openRowMenu(it, e)}
+        onDragOver={(e) => {
+          const ids = drag.current;
+          // reordering stays inside one list section (group, ensemble or ungrouped)
+          if (!ids || ids.includes(it.id) || ids.some((x) => sectionOf(x) !== sectionOf(it.id))) return;
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          const after = e.clientY > r.top + r.height / 2;
+          if (dropAt?.id !== it.id || dropAt.after !== after) setDropAt({ id: it.id, after });
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((d) => (d?.id === it.id ? null : d));
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          dropOn(it.id, e.clientY > r.top + r.height / 2);
+        }}
         style={it.group ? { borderLeftColor: it.group.color } : undefined}
       >
         <fieldset disabled={locked}>
           <div className="point-head">
+            <span
+              className="drag-handle"
+              draggable={!locked}
+              title="Drag to reorder (inside its group); the results stay valid"
+              aria-label={`Drag ${it.name} to reorder`}
+              onDragStart={(e) => {
+                const ids = inMulti && multi.size > 1 ? visibleOrder.filter((x) => multi.has(x)) : [it.id];
+                drag.current = ids;
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', ids.join(','));
+              }}
+              onDragEnd={() => {
+                drag.current = null;
+                setDropAt(null);
+              }}
+            >
+              ⠿
+            </span>
             <span className={`point-dot ${kind} ${invalid ? 'invalid' : ''}`} title={src?.sound_id ? `${it.id} · track ${src.sound_id}` : it.id}>
               {i + 1}
             </span>
@@ -523,16 +662,7 @@ export function PointsTab({
                 ▾
               </button>
             </span>
-            <Menu
-              items={[
-                { label: 'Move up', onClick: () => move(it.id, 'up'), disabled: !nb?.up },
-                { label: 'Move down', onClick: () => move(it.id, 'down'), disabled: !nb?.down },
-                { label: 'Duplicate', onClick: () => multiply([it.id], 1, [0.5, 0, 0]), disabled: full },
-                { label: 'Multiply…', onClick: () => setMultiplyIds([it.id]), disabled: full },
-                it.group ? { label: `Remove from “${it.group.name}”`, onClick: () => ungroup((x) => x.id === it.id) } : { label: 'Group… (Ctrl+G)', onClick: () => startGroup(inMulti && multi.size > 1 ? selected.map((x) => x.id) : [it.id]) },
-                { label: 'Delete', onClick: () => removeIds([it.id]), danger: true },
-              ]}
-            />
+            <Menu items={rowMenu(it)} />
           </div>
           <div className="point-fields" title={it.path ? 'Start of the trajectory: editing it moves the whole trajectory' : undefined}>
             {(['X', 'Y', 'Z'] as const).map((axis, k) => (
@@ -565,13 +695,24 @@ export function PointsTab({
                 {!directivities.some((d) => d.id === src.directivity) && <option value={src.directivity}>{src.directivity}</option>}
                 <optgroup label="Presets">
                   {directivities
-                    .filter((d) => d.kind !== 'imported' && d.kind !== 'odeon_local')
+                    .filter((d) => !d.kind || d.kind === 'preset')
                     .map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
                       </option>
                     ))}
                 </optgroup>
+                {directivities.some((d) => d.kind === 'builtin') && (
+                  <optgroup label="Measured (BRAS)">
+                    {directivities
+                      .filter((d) => d.kind === 'builtin')
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
                 {directivities.some((d) => d.kind === 'imported') && (
                   <optgroup label="Imported">
                     {directivities
@@ -695,6 +836,8 @@ export function PointsTab({
                 ? [
                     { label: 'Select members', onClick: () => selectIds(ids) },
                     { label: 'Rename / colour…', onClick: () => editGroup(g), disabled: locked },
+                    { label: 'Move members by…', onClick: () => setMoveIds(ids), disabled: locked },
+                    ...(kind === 'source' && simId ? [{ label: 'Level at a listener…', onClick: () => setLevelIds(ids), disabled: locked }] : []),
                     { label: 'Multiply members…', onClick: () => setMultiplyIds(ids), disabled: locked || full },
                     { label: 'Ungroup (Ctrl+Shift+G)', onClick: () => ungroup((it) => it.group?.id === g.id), disabled: locked },
                     { label: 'Delete group and members…', danger: true, disabled: locked, onClick: () => void deleteGroup(g) },
@@ -702,6 +845,8 @@ export function PointsTab({
                 : [
                     { label: 'Select players', onClick: () => selectIds(ids) },
                     { label: open ? 'Collapse' : 'Expand', onClick: () => toggleOpen(s) },
+                    { label: 'Move players by…', onClick: () => setMoveIds(ids), disabled: locked },
+                    ...(simId ? [{ label: 'Level at a listener…', onClick: () => setLevelIds(ids), disabled: locked }] : []),
                     { label: 'Delete ensemble…', danger: true, disabled: locked, onClick: () => onDeleteGroup?.(s.title) },
                   ]
             }
@@ -725,8 +870,16 @@ export function PointsTab({
         <button className="btn btn-xs" disabled={locked || full} onClick={() => setMultiOpen((o) => !o)} title="A row of new points from the last one or the model centre">
           Add multiple…
         </button>
-        <button className="btn btn-xs" disabled={locked || (full && !surfaceActive)} onClick={() => setSurfaceOpen((o) => !o)} title="Click surfaces in the 3D view: one point along each surface normal">
+        <button className="btn btn-xs" disabled={locked || (full && !surfaceActive)} onClick={() => setSurfaceOpen((o) => !o)} title="Click surfaces in the 3D view: one point along each surface normal, or along a direction you choose">
           From surface…
+        </button>
+        <button
+          className={`btn btn-xs ${cornerActive ? 'btn-on' : ''}`}
+          disabled={locked || !onCornerPick}
+          onClick={() => onCornerPick?.(cornerActive ? null : offset)}
+          title="Offset from several surfaces at once: e.g. 0.5 m from two walls and 1.2 m above the floor"
+        >
+          Corner…
         </button>
         <button className="btn btn-xs" disabled={locked} onClick={() => setImportOpen(true)} title="Positions from a table: paste it, or load a .txt, .csv or .tsv file">
           Import…
@@ -754,9 +907,17 @@ export function PointsTab({
               Ungroup
             </button>
           )}
+          <button className="btn btn-xs" disabled={locked} onClick={() => setMoveIds(selected.map((x) => x.id))} title="Move the selected points together (or drag the gizmo of one of them in the 3D view)">
+            Move…
+          </button>
           <button className="btn btn-xs" disabled={locked || full} onClick={() => setMultiplyIds(selected.map((x) => x.id))}>
             Multiply…
           </button>
+          {kind === 'source' && simId && (
+            <button className="btn btn-xs" disabled={locked} onClick={() => setLevelIds(selected.map((x) => x.id))} title="Set their gains for a target dB(A) at a receiver, from the last run">
+              Level…
+            </button>
+          )}
           {aimSelect(
             selected.map((x) => x.id),
             `Aim the selected ${noun}s`,
@@ -769,7 +930,52 @@ export function PointsTab({
           </button>
         </div>
       )}
-      {selected.length <= 1 && items.length > 1 && !locked && <div className="small muted points-hint">Ctrl-click or Shift-click rows to select several, then Group (Ctrl+G).</div>}
+      {selected.length <= 1 && items.length > 1 && !locked && (
+        <div className="small muted points-hint">Ctrl-click or Shift-click rows to select several, then Group (Ctrl+G) or Move. Drag ⠿ to reorder; right-click a row for more.</div>
+      )}
+      {moveIds && !locked && (
+        <MovePanel
+          kind={kind}
+          items={moveIds.map((id) => byId.get(id)).filter((x): x is Item => !!x)}
+          targets={[...items, ...others].filter((x) => !moveIds.includes(x.id))}
+          onCancel={() => setMoveIds(null)}
+          onApply={(d) => {
+            translateIds(moveIds, d);
+            setMoveIds(null);
+          }}
+        />
+      )}
+      {cornerActive && !locked && (
+        <CornerPanel
+          kind={kind}
+          planes={cornerPlanes ?? []}
+          selected={selected.length === 1 ? selected[0] : null}
+          full={full}
+          onPlanes={(p) => onCornerPlanes?.(p)}
+          onClose={() => onCornerPick?.(null)}
+          onAdd={(pos) => {
+            const r = appendPoint(kind, items, pos);
+            if (!r) return app.toast('warning', limitMessage(kind, 1, 0));
+            onChange(r.items);
+            selectIds([r.added.id]);
+          }}
+          onMoveSelected={(it, pos) => moveTo(it, roundVec(pos))}
+        />
+      )}
+      {levelIds && kind === 'source' && simId && !locked && (
+        <LevelTargetDialog
+          simId={simId}
+          sources={levelIds.map((id) => byId.get(id)).filter((x): x is Item => !!x) as Source[]}
+          receivers={others as Receiver[]}
+          hasResults={!!hasResults}
+          onClose={() => setLevelIds(null)}
+          onApply={(gains) => {
+            onChange(items.map((it) => (gains[it.id] !== undefined ? ({ ...it, gain_db: gains[it.id] } as Item) : it)));
+            setLevelIds(null);
+          }}
+        />
+      )}
+      <ContextMenu menu={ctx} onClose={() => setCtx(null)} />
       {multiOpen && !locked && (
         <AddMultiple
           kind={kind}
@@ -789,7 +995,32 @@ export function PointsTab({
       {(surfaceOpen || surfaceActive) && !locked && (
         <div className="inline-panel">
           <div className="small">
-            <b>Offset from a surface</b>: click surfaces in the 3D view; each click places a {noun} along the surface normal, inside the room when the model is closed (else on the side you look from). Room surfaces only; hide layers to reach inner ones.
+            <b>Offset from a surface</b>: click surfaces in the 3D view; each click places a {noun} along the surface normal, inside the room when the model is closed (else on the side you look from), or along the direction chosen below. Room surfaces only; hide layers to reach inner ones. To be at a distance from several surfaces at once, use <b>Corner…</b>.
+          </div>
+          <div className="point-fields">
+            <span className="small muted">Direction</span>
+            <Segmented<'normal' | 'up' | 'down' | 'custom'>
+              value={surfaceDir}
+              onChange={setSurfaceDir}
+              options={[
+                { value: 'normal', label: 'Normal', title: 'Along the normal of the clicked surface' },
+                { value: 'up', label: 'Up', title: 'Straight up (+Z): a height above the clicked point' },
+                { value: 'down', label: 'Down', title: 'Straight down (−Z)' },
+                { value: 'custom', label: 'Custom', title: 'A free direction: azimuth and elevation' },
+              ]}
+            />
+            {surfaceDir === 'custom' && (
+              <>
+                <label className="inline-field" title="Azimuth, counter-clockwise from +X (degrees)">
+                  <span>Az</span>
+                  <NumField value={dirAzEl[0]} min={-360} max={360} step={5} digits={1} onChange={(v) => setDirAzEl([v ?? 0, dirAzEl[1]])} ariaLabel="Direction azimuth (degrees)" />
+                </label>
+                <label className="inline-field" title="Elevation from the XY plane, −90 to +90 (degrees)">
+                  <span>El</span>
+                  <NumField value={dirAzEl[1]} min={-90} max={90} step={5} digits={1} onChange={(v) => setDirAzEl([dirAzEl[0], v ?? 0])} ariaLabel="Direction elevation (degrees)" />
+                </label>
+              </>
+            )}
           </div>
           <div className="point-fields">
             <label className="inline-field">
@@ -803,7 +1034,7 @@ export function PointsTab({
                 onChange={(v) => {
                   const d = Math.max(MIN_SURFACE_OFFSET, v ?? MIN_SURFACE_OFFSET);
                   setOffset(d);
-                  if (surfaceActive) onSurfacePick?.(d);
+                  if (surfaceActive) onSurfacePick?.(d, surfaceDirVec());
                 }}
                 ariaLabel="Offset from the surface (m)"
               />
@@ -820,7 +1051,7 @@ export function PointsTab({
             >
               Close
             </button>
-            <button className={`btn btn-xs ${surfaceActive ? 'btn-on' : 'btn-primary'}`} disabled={full && !surfaceActive} onClick={() => onSurfacePick?.(surfaceActive ? null : offset)}>
+            <button className={`btn btn-xs ${surfaceActive ? 'btn-on' : 'btn-primary'}`} disabled={full && !surfaceActive} onClick={() => onSurfacePick?.(surfaceActive ? null : offset, surfaceDirVec())}>
               {surfaceActive ? 'Stop picking' : 'Pick surfaces'}
             </button>
           </div>
@@ -999,6 +1230,291 @@ function MultiplyPanel({ kind, items, room, onApply, onCancel }: { kind: PointKi
         </button>
       </div>
     </div>
+  );
+}
+
+type MoveMode = 'xyz' | 'dir' | 'towards';
+
+/** Move points together: by X/Y/Z, a distance along a free direction (azimuth, elevation), or towards another point. */
+function MovePanel({ kind, items, targets, onApply, onCancel }: { kind: PointKind; items: Item[]; targets: Item[]; onApply: (d: Vec3) => void; onCancel: () => void }) {
+  const [mode, setMode] = useState<MoveMode>('xyz');
+  const [step, setStep] = useState<Vec3>([0, 0, 0]);
+  const [az, setAz] = useState(0);
+  const [el, setEl] = useState(0);
+  const [dist, setDist] = useState(0.5);
+  const [targetId, setTargetId] = useState(targets[0]?.id ?? '');
+  const from = centroid(items.map((x) => x.position));
+  const target = targets.find((t) => t.id === targetId);
+  const d: Vec3 | null =
+    mode === 'xyz'
+      ? step
+      : mode === 'dir'
+        ? moveAlong([0, 0, 0], unitFromAzEl(az, el), dist)
+        : target
+          ? moveAlong([0, 0, 0], [target.position[0] - from[0], target.position[1] - from[1], target.position[2] - from[2]], dist)
+          : null;
+  const many = items.length > 1;
+  return (
+    <div className="inline-panel">
+      <div className="small">
+        <b>Move</b> {many ? `${items.length} ${kind}s together` : <>“{items[0]?.name}”</>}: trajectories keep their shape and times.
+      </div>
+      <Segmented<MoveMode>
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: 'xyz', label: 'By X/Y/Z', title: 'A translation in metres' },
+          { value: 'dir', label: 'Along a direction', title: 'A distance along a free direction (azimuth, elevation)' },
+          { value: 'towards', label: 'Towards a point', title: many ? 'A distance along the line from the centre of the selection to another point' : 'A distance along the line to another point (negative: away)' },
+        ]}
+      />
+      {mode === 'xyz' && <StepFields step={step} setStep={setStep} label="Move by" />}
+      {mode === 'dir' && (
+        <div className="point-fields">
+          <label className="inline-field" title="Azimuth, counter-clockwise from +X (degrees)">
+            <span>Az</span>
+            <NumField value={az} min={-360} max={360} step={5} digits={1} onChange={(v) => setAz(v ?? 0)} ariaLabel="Direction azimuth (degrees)" />
+          </label>
+          <label className="inline-field" title="Elevation from the XY plane, −90 to +90 (degrees)">
+            <span>El</span>
+            <NumField value={el} min={-90} max={90} step={5} digits={1} onChange={(v) => setEl(v ?? 0)} ariaLabel="Direction elevation (degrees)" />
+          </label>
+        </div>
+      )}
+      {mode === 'towards' && (
+        <div className="point-fields">
+          <select value={targetId} onChange={(e) => setTargetId(e.target.value)} aria-label="Target point" disabled={!targets.length}>
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          {target && <span className="small muted">{fmtNum(distance(from, target.position), 2)} m away</span>}
+        </div>
+      )}
+      {mode !== 'xyz' && (
+        <div className="point-fields">
+          <label className="inline-field">
+            <span>Distance</span>
+            <NumField value={dist} min={-100} max={100} step={0.1} digits={3} onChange={(v) => setDist(v ?? 0)} ariaLabel="Distance (m)" />
+            <span className="unit">m</span>
+          </label>
+        </div>
+      )}
+      <div className="small muted">{d ? `Move by (${d.map((v) => fmtNum(v, 3)).join(', ')}) m` : 'Choose a target point.'}</div>
+      <div className="row gap end">
+        <button className="btn btn-xs" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="btn btn-xs btn-primary" disabled={!d || d.every((v) => v === 0) || !items.length} onClick={() => d && onApply(d)}>
+          Move
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** "Offset from several surfaces": the picked surfaces with their distances, and the point they fix. */
+function CornerPanel({
+  kind,
+  planes,
+  selected,
+  full,
+  onPlanes,
+  onClose,
+  onAdd,
+  onMoveSelected,
+}: {
+  kind: PointKind;
+  planes: OffsetPlane[];
+  selected: Item | null;
+  full: boolean;
+  onPlanes: (p: OffsetPlane[]) => void;
+  onClose: () => void;
+  onAdd: (pos: Vec3) => void;
+  onMoveSelected: (it: Item, pos: Vec3) => void;
+}) {
+  const ref = planes.length ? centroid(planes.map((p) => p.point)) : null;
+  const atClicks = ref ? offsetFromPlanes(planes, ref) : null;
+  const atSel = selected && planes.length ? offsetFromPlanes(planes, selected.position) : null;
+  const err = atClicks && 'error' in atClicks ? atClicks.error : null;
+  return (
+    <div className="inline-panel">
+      <div className="small">
+        <b>Offset from several surfaces</b>: click up to three room surfaces in the 3D view (two walls and the floor for a corner), then set the distance from each. With fewer than three, the point
+        nearest to the clicks (or to the selected {kind}) is used.
+      </div>
+      {planes.length === 0 && <div className="small muted">No surface yet: click one in the 3D view.</div>}
+      {planes.map((p, i) => (
+        <div key={i} className="point-fields">
+          <span className="small ellipsis grow" title={`Normal (${p.normal.map((v) => fmtNum(v, 2)).join(', ')})`}>
+            {i + 1}. {p.label ?? 'Surface'}
+          </span>
+          <label className="inline-field">
+            <span>Offset</span>
+            <NumField
+              value={p.distance}
+              min={MIN_SURFACE_OFFSET}
+              max={50}
+              step={0.1}
+              digits={2}
+              onChange={(v) => onPlanes(planes.map((q, k) => (k === i ? { ...q, distance: Math.max(MIN_SURFACE_OFFSET, v ?? MIN_SURFACE_OFFSET) } : q)))}
+              ariaLabel={`Offset from surface ${i + 1} (m)`}
+            />
+            <span className="unit">m</span>
+          </label>
+          <button className="icon-btn" title="Remove this surface" aria-label={`Remove surface ${i + 1}`} onClick={() => onPlanes(planes.filter((_, k) => k !== i))}>
+            ×
+          </button>
+        </div>
+      ))}
+      {err && <div className="small text-warn">{err}</div>}
+      {atClicks && 'position' in atClicks && (
+        <div className="small muted">
+          Point: ({atClicks.position.map((v) => fmtNum(v, 3)).join(', ')}) m{planes.length < 3 ? ' (nearest to the clicks)' : ''}
+        </div>
+      )}
+      <div className="row gap end wrap">
+        <button className="btn btn-xs" onClick={() => onPlanes([])} disabled={!planes.length}>
+          Clear
+        </button>
+        <button className="btn btn-xs" onClick={onClose}>
+          Done
+        </button>
+        {selected && (
+          <button
+            className="btn btn-xs"
+            disabled={!atSel || 'error' in atSel}
+            onClick={() => atSel && 'position' in atSel && onMoveSelected(selected, atSel.position)}
+            title={`Move ${selected.name} to these offsets, as close as possible to where it is`}
+          >
+            Move “{selected.name}” here
+          </button>
+        )}
+        <button className="btn btn-xs btn-primary" disabled={full || !atClicks || 'error' in atClicks} onClick={() => atClicks && 'position' in atClicks && onAdd(atClicks.position)}>
+          Add a {kind}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Target level at a listener: one gain change for the sources so that they give N dB(A) together at a receiver. */
+function LevelTargetDialog({
+  simId,
+  sources,
+  receivers,
+  hasResults,
+  onClose,
+  onApply,
+}: {
+  simId: string;
+  sources: Source[];
+  receivers: Receiver[];
+  hasResults: boolean;
+  onClose: () => void;
+  onApply: (gains: Record<string, number>) => void;
+}) {
+  const [rid, setRid] = useState(receivers[0]?.id ?? '');
+  const [target, setTarget] = useState(65);
+  const [weighting, setWeighting] = useState<'A' | 'C' | 'Z'>('A');
+  const [res, setRes] = useState<LevelTargetResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // a result belongs to its inputs
+  useEffect(() => setRes(null), [rid, target, weighting]);
+  const compute = async () => {
+    setBusy(true);
+    setError(null);
+    setRes(null);
+    try {
+      setRes(await api.levelTarget(simId, { source_ids: sources.map((s) => s.id), receiver_id: rid, target_db: target, weighting }));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unit = weighting === 'Z' ? 'dB' : `dB(${weighting})`;
+  return (
+    <Modal title="Level at a listener" onClose={onClose} width={520}>
+      <div className="modal-body">
+        <p className="small muted">
+          Set {sources.length === 1 ? <b>{sources[0].name}</b> : <>the {sources.length} sources together</>} so that {sources.length === 1 ? 'it gives' : 'they give'} a target level at a receiver, instead of
+          a level at 1 m. The gain comes from the levels of the last run, which scale exactly with the gain. Several sources keep their balance: they all get the same change. Applying the gains makes the
+          results stale, as any gain edit: run again to get the new levels.
+        </p>
+        {!hasResults && <div className="notice notice-warn small">This simulation has no results yet: run it once, then set the level.</div>}
+        <div className="form-grid compact">
+          <label htmlFor="lt-rcv">Receiver</label>
+          <select id="lt-rcv" value={rid} onChange={(e) => setRid(e.target.value)} disabled={!receivers.length}>
+            {receivers.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <label>Target</label>
+          <div className="row gap">
+            <NumField value={target} min={0} max={140} step={1} digits={1} onChange={(v) => setTarget(v ?? 0)} ariaLabel="Target level (dB)" />
+            <Segmented<'A' | 'C' | 'Z'>
+              value={weighting}
+              onChange={setWeighting}
+              options={[
+                { value: 'A', label: 'dB(A)' },
+                { value: 'C', label: 'dB(C)' },
+                { value: 'Z', label: 'dB(Z)' },
+              ]}
+            />
+          </div>
+        </div>
+        {error && <div className="small text-err">{error}</div>}
+        {res && (
+          <div className="small">
+            <div>
+              Now {fmtNum(res.current_db, 1)} {unit} at the receiver; change <b>{res.gain_change_db >= 0 ? '+' : ''}{fmtNum(res.gain_change_db, 2)} dB</b>.
+            </div>
+            <table className="table compact">
+              <thead>
+                <tr>
+                  <th>Source</th>
+                  <th className="num">Gain now</th>
+                  <th className="num">New gain</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sources.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.name}</td>
+                    <td className="num">{fmtNum(s.gain_db, 2)} dB</td>
+                    <td className="num">{fmtNum(res.gains_db[s.id], 2)} dB</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {res.stale && <div className="text-warn">The results are stale: the levels come from the last run.</div>}
+            {res.notes.map((n, i) => (
+              <div key={i} className="muted">
+                {n}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="modal-footer">
+        <div className="grow" />
+        <button className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="btn" disabled={!hasResults || !rid || busy} onClick={() => void compute()}>
+          Compute
+        </button>
+        <button className="btn btn-primary" disabled={!res} onClick={() => res && onApply(res.gains_db)}>
+          Apply the gains
+        </button>
+      </div>
+    </Modal>
   );
 }
 

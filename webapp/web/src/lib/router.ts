@@ -5,6 +5,7 @@ export type Route =
   | { name: 'editor'; simId: string }
   | { name: 'results'; simId: string }
   | { name: 'auralizer'; simId: string }
+  | { name: 'study'; studyId: string }
   | { name: 'notfound'; path: string };
 
 export function parseHash(hash: string): Route {
@@ -14,6 +15,7 @@ export function parseHash(hash: string): Route {
   if (parts.length === 2 && (parts[0] === 'editor' || parts[0] === 'results' || parts[0] === 'auralizer')) {
     return { name: parts[0], simId: parts[1] };
   }
+  if (parts.length === 2 && parts[0] === 'study') return { name: 'study', studyId: parts[1] };
   return { name: 'notfound', path };
 }
 
@@ -32,6 +34,7 @@ export const href = {
   editor: (simId: string) => `#/editor/${encodeURIComponent(simId)}`,
   results: (simId: string) => `#/results/${encodeURIComponent(simId)}`,
   auralizer: (simId: string) => `#/auralizer/${encodeURIComponent(simId)}`,
+  study: (studyId: string) => `#/study/${encodeURIComponent(studyId)}`,
 };
 
 export function navigate(target: string): void {

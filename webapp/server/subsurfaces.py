@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Sub-surfaces of the layers, for the material list (display only: materials stay per layer)."""
+"""Sub-surfaces of the layers, for the material list: each one may take its own material."""
 from __future__ import annotations
 
 import os
@@ -181,10 +181,11 @@ def compute(verts, faces, face_layer, names, owners=None, object_names=None,
                    "triangles": idx.tolist()}
             if by == "instances":
                 sub.update(label=(object_names or {}).get(k, k), object_id=k, group=None,
-                           orientation=None)
+                           orientation=None, key="o:%s" % k)
             else:
                 g = room_groups[sel[idx[0]]] if room_groups is not None and grp else None
-                sub.update(group=g, orientation=_orientation(tri[idx]))
+                # the first triangle names the surface: the room's triangles never move
+                sub.update(group=g, orientation=_orientation(tri[idx]), key="t:%d" % idx[0])
             subs.append(sub)
         if by == "patches":
             # collinear triangles (exactly zero area) with no neighbour: one entry at the end
@@ -195,14 +196,15 @@ def compute(verts, faces, face_layer, names, owners=None, object_names=None,
                 s["label"] = "Surface %d" % (i + 1)
             if zero:
                 idx = sorted(i for s in zero for i in s["triangles"])
-                subs.append({"label": "Zero-area triangles", "group": None, "orientation": None,
+                subs.append({"label": "Zero-area triangles", "key": "t:%d" % idx[0],
+                             "group": None, "orientation": None,
                              "area_m2": 0.0, "n_triangles": len(idx), "triangles": idx,
                              "degenerate": True})
         else:
             subs.sort(key=lambda s: s["label"])
         out.append({"name": name, "by": by,
-                    "subsurfaces": [{k: s[k] for k in ("label", "group", "orientation", "object_id",
-                                                       "degenerate", "area_m2", "n_triangles",
+                    "subsurfaces": [{k: s[k] for k in ("label", "key", "group", "orientation",
+                                                       "object_id", "degenerate", "area_m2", "n_triangles",
                                                        "triangles")
                                      if k in s} for s in subs]})
     return out
@@ -229,7 +231,8 @@ def for_geometry(store, gid):
             "3D view)" % SMOOTH_DEG)
     if groups is not None:
         note += ", split where the g/o groups of the source OBJ change"
-    note += ". Object layers list their placed instances. Materials stay assigned per layer."
+    note += (". Object layers list their placed instances. A surface takes the material of its "
+             "layer unless it is given its own.")
     out = {"method": "smooth_patches" + ("+obj_groups" if groups is not None else ""),
            "angle_deg": SMOOTH_DEG, "groups_from_source": groups is not None,
            "note": note if why is None else note + " Groups: " + why + ".",
@@ -239,3 +242,93 @@ def for_geometry(store, gid):
             _cache.pop(next(iter(_cache)))
         _cache[key] = (stamp, names_by_id, out)
     return out
+
+
+MAX_SURFACES = 5000     # per layer, own materials
+
+
+def _clean_scattering(sc, what):
+    """None, one value or 7 octave values, each within [0, 1]."""
+    if sc is None:
+        return None
+    many = isinstance(sc, (list, tuple))
+    vals = [float(x) for x in (sc if many else [sc])]
+    if many and len(vals) != 7:
+        raise ValueError("%s: scattering per octave needs 7 values" % what)
+    if not all(0.0 <= x <= 1.0 for x in vals):
+        raise ValueError("%s: scattering must be within [0, 1]" % what)
+    return vals if many else vals[0]
+
+
+def clean_surfaces(layer, surfaces, n_triangles):
+    """Per-surface materials of a layer, as a simulation stores them:
+    [{"key", "label", "triangles", "material_id", "scattering"}]. `triangles` index the
+    layer's triangles (the order of GET .../subsurfaces). An entry without a material is
+    dropped: the surface takes its layer's material again."""
+    if surfaces is None:
+        return []
+    if not isinstance(surfaces, list):
+        raise ValueError("layer '%s': surfaces must be a list" % layer)
+    out, keys, used = [], set(), set()
+    for s in surfaces:
+        if not isinstance(s, dict):
+            raise ValueError("layer '%s': each surface is an object" % layer)
+        if not s.get("material_id"):
+            continue
+        key = str(s.get("key") or "").strip()
+        what = "layer '%s', surface %s" % (layer, s.get("label") or key or "?")
+        if not key:
+            raise ValueError("%s: a surface needs its key" % what)
+        if key in keys:
+            raise ValueError("%s: listed twice" % what)
+        tris = s.get("triangles")
+        if (not isinstance(tris, list) or not tris
+                or not all(isinstance(t, int) and not isinstance(t, bool) for t in tris)):
+            raise ValueError("%s: triangles must be a non-empty list of indices" % what)
+        if min(tris) < 0 or max(tris) >= n_triangles:
+            raise ValueError("%s: triangle index outside the layer's %d triangles"
+                             % (what, n_triangles))
+        st = set(tris)
+        if len(st) != len(tris) or st & used:
+            raise ValueError("%s: a triangle belongs to two surfaces" % what)
+        used |= st
+        keys.add(key)
+        out.append({"key": key, "label": str(s.get("label") or key)[:200],
+                    "triangles": sorted(tris), "material_id": str(s["material_id"]),
+                    "scattering": _clean_scattering(s.get("scattering"), what)})
+    if len(out) > MAX_SURFACES:
+        raise ValueError("layer '%s': at most %d surfaces with their own material"
+                         % (layer, MAX_SURFACES))
+    return out
+
+
+def resync_object_surfaces(layers, face_layer, names, owners):
+    """After objects are placed again: an instance surface ("o:<object id>") follows the
+    triangles of its object, and is dropped, with a log line, when the object is gone.
+    `layers`: a simulation's layers dict, changed in place. Returns the dropped labels."""
+    dropped = []
+    face_layer = np.asarray(face_layer)
+    for li, name in enumerate(names):
+        entry = layers.get(name)
+        if not entry or not entry.get("surfaces"):
+            continue
+        sel = np.flatnonzero(face_layer == li)
+        own = [owners[k] for k in sel] if owners is not None else [None] * len(sel)
+        keep = []
+        for s in entry["surfaces"]:
+            if s["key"].startswith("o:"):
+                oid = s["key"][2:]
+                tris = [i for i, o in enumerate(own) if o == oid]
+                if not tris:
+                    print("[Auralis] layer '%s': object %s was removed, so its own material "
+                          "(%s) is dropped." % (name, s.get("label"), s.get("material_id")),
+                          flush=True)
+                    dropped.append("%s / %s" % (name, s.get("label")))
+                    continue
+                s = dict(s, triangles=tris)
+            keep.append(s)
+        if keep:
+            entry["surfaces"] = keep
+        else:
+            entry.pop("surfaces", None)
+    return dropped

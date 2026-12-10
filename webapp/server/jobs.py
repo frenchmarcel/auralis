@@ -104,7 +104,9 @@ class JobManager:
         return {"native": self.native, "gpu": self.gpu, "version": "0.1"}
 
     # -- public API ---------------------------------------------------------
-    def submit(self, sim):
+    def submit(self, sim, gpus="auto"):
+        """Queue a run of `sim`; `gpus` ('auto' or 1, 2, 4) is the GPU count of its wave runs,
+        chosen again by the runner when it starts (the free memory may have changed)."""
         with self.lock:
             for j in self.jobs.values():
                 if (j["kind"] == "simulation" and j["simulation_id"] == sim["id"]
@@ -114,7 +116,8 @@ class JobManager:
                    "status": "queued", "progress": 0.0, "stage": "queued",
                    "sources": [{"id": s["id"], "name": s["name"], "progress": 0.0}
                                for s in sim["sources"]],
-                   "started": None, "finished": None, "eta_s": None, "error": None, "log": []}
+                   "started": None, "finished": None, "eta_s": None, "error": None, "log": [],
+                   "gpus": gpus}
             self.jobs[job["id"]] = job
             while len(self.jobs) > 50:
                 self.jobs.popitem(last=False)
@@ -208,6 +211,8 @@ class JobManager:
         t0 = time.time()
         env = dict(os.environ, PYTHONUNBUFFERED="1")
         kind = job.get("kind", "simulation")
+        if kind == "simulation":
+            env["AURALIS_APP_GPUS"] = str(job.get("gpus", "auto"))
         cmd = [sys.executable, "-m", RUNNERS[kind], self.store.root, job["simulation_id"]]
         if kind != "simulation":
             cmd.append(job["render_id"])

@@ -108,11 +108,14 @@ export function Home() {
               onChange={(e) => setQuery(e.target.value)}
             />
             <div className="grow" />
-            <button className="btn" onClick={() => app.openDirectivities()} title="Source directivities: presets and imported ones (.json, .csv, .sofa)">
+            <button className="btn" onClick={() => app.openDirectivities()} title="Source directivities: presets, measured BRAS sources and imported ones (.json, .csv, .sofa)">
               Directivities
             </button>
             <button className="btn" onClick={newProject}>
               New project
+            </button>
+            <button className="btn" onClick={() => setImportPreset({ mode: 'generate' })} title="A box, a box with inclined walls, an L, T or U plan, or an extruded polygon">
+              Generate a room
             </button>
             <button className="btn btn-primary" onClick={() => setImportPreset({})}>
               Import model
@@ -135,6 +138,9 @@ export function Home() {
               <div className="empty-actions">
                 <button className="btn btn-primary" onClick={() => setImportPreset({})}>
                   Import model
+                </button>
+                <button className="btn" onClick={() => setImportPreset({ mode: 'generate' })}>
+                  Generate a room
                 </button>
                 <button className="btn" onClick={newProject}>
                   New empty project

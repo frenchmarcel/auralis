@@ -190,6 +190,21 @@ export function Plot({
       app.toast('error', `Copy failed: ${errorMessage(e)}`);
     }
   };
+  const [imageOpen, setImageOpen] = useState(false);
+  const saveImage = async (o: ChartImageOptions) => {
+    try {
+      const Plotly = await loadPlotly();
+      const lay = themedLayout(layout, o.background === 'dark' ? 'dark' : 'light');
+      const bg = o.background === 'transparent' ? 'rgba(0,0,0,0)' : o.background === 'dark' ? CHART_DARK_BG : '#ffffff';
+      await Plotly.downloadImage(
+        { data, layout: { ...lay, paper_bgcolor: bg, plot_bgcolor: bg, width: o.width, height: o.height } } as unknown as HTMLElement,
+        { format: o.format, filename: name, scale: o.format === 'svg' ? 1 : o.scale, width: o.width, height: o.height },
+      );
+      setImageOpen(false);
+    } catch (e) {
+      app.toast('error', `Image export failed: ${errorMessage(e)}`);
+    }
+  };
   const savePng = async () => {
     const el = ref.current;
     if (!el) return;
@@ -217,12 +232,96 @@ export function Plot({
           <button type="button" className="icon-link" onClick={() => void savePng()} title="Save the chart as a PNG image (white background)">
             PNG
           </button>
+          <button type="button" className={`icon-link ${imageOpen ? 'active' : ''}`} onClick={() => setImageOpen((v) => !v)} title="Save the chart as an image at a chosen size: PNG or SVG, white, dark or transparent background">
+            Image…
+          </button>
           <button type="button" className="icon-link" onClick={() => void copy()} title="Copy the plotted data to the clipboard (tab-separated, 3 decimals)">
             Copy
           </button>
         </div>
       )}
+      {tools && imageOpen && (
+        <ChartImagePopover
+          initial={() => {
+            const r = ref.current?.getBoundingClientRect();
+            return { width: Math.max(480, Math.round(r?.width ?? 800)), height: Math.max(260, Math.round(r?.height ?? 400)) };
+          }}
+          onSave={(o) => void saveImage(o)}
+          onClose={() => setImageOpen(false)}
+        />
+      )}
       <div ref={ref} className="plot-inner" />
+    </div>
+  );
+}
+
+/** Background of a dark chart image (the card colour it is shown on). */
+const CHART_DARK_BG = '#15181b';
+
+export interface ChartImageOptions {
+  format: 'png' | 'svg';
+  width: number;
+  height: number;
+  /** Pixel ratio of a PNG (1, 2 or 4). */
+  scale: number;
+  background: 'white' | 'dark' | 'transparent';
+}
+
+let lastChartImage: Omit<ChartImageOptions, 'width' | 'height'> = { format: 'png', scale: 2, background: 'white' };
+
+/** Size, format and background of a chart image; starts from the chart's size on screen. */
+function ChartImagePopover({ initial, onSave, onClose }: { initial: () => { width: number; height: number }; onSave: (o: ChartImageOptions) => void; onClose: () => void }) {
+  const [o, setO] = useState<ChartImageOptions>(() => ({ ...lastChartImage, ...initial() }));
+  const set = (patch: Partial<ChartImageOptions>) =>
+    setO((x) => {
+      const n = { ...x, ...patch };
+      lastChartImage = { format: n.format, scale: n.scale, background: n.background };
+      return n;
+    });
+  const clamp = (v: number) => Math.round(Math.min(4000, Math.max(200, v)));
+  return (
+    <div className="plot-image-pop no-print" role="dialog" aria-label="Chart image">
+      <div className="row gap">
+        <b className="small">Chart image</b>
+        <div className="grow" />
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <label className="row gap small">
+        <span>Size</span>
+        <input type="number" min={200} max={4000} step={10} value={o.width} onChange={(e) => set({ width: clamp(Number(e.target.value) || o.width) })} style={{ width: 64 }} aria-label="Width (px)" />
+        ×
+        <input type="number" min={200} max={4000} step={10} value={o.height} onChange={(e) => set({ height: clamp(Number(e.target.value) || o.height) })} style={{ width: 64 }} aria-label="Height (px)" />
+        px
+      </label>
+      <label className="row gap small">
+        <span>Format</span>
+        <select value={o.format} onChange={(e) => set({ format: e.target.value as ChartImageOptions['format'] })}>
+          <option value="png">PNG</option>
+          <option value="svg">SVG (vector)</option>
+        </select>
+        {o.format === 'png' && (
+          <select value={o.scale} onChange={(e) => set({ scale: Number(e.target.value) })} aria-label="Pixel ratio" title="Pixel ratio: the PNG has this many pixels per CSS pixel">
+            {[1, 2, 4].map((k) => (
+              <option key={k} value={k}>
+                ×{k} ({o.width * k} × {o.height * k})
+              </option>
+            ))}
+          </select>
+        )}
+      </label>
+      <label className="row gap small">
+        <span>Background</span>
+        <select value={o.background} onChange={(e) => set({ background: e.target.value as ChartImageOptions['background'] })}>
+          <option value="white">White (documents)</option>
+          <option value="dark">Dark (as on screen)</option>
+          <option value="transparent">Transparent</option>
+        </select>
+      </label>
+      <button type="button" className="btn btn-xs btn-primary" onClick={() => onSave(o)}>
+        Save {o.format.toUpperCase()}
+      </button>
     </div>
   );
 }

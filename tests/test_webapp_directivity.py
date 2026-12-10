@@ -121,3 +121,55 @@ def test_odeon_patterns_are_physical():
                        ("hornG", "odeon-french-horn"), ("BluesA_Voc", "odeon-singer"),
                        ("trp_1", "odeon-trumpet"), ("timpani", None)):
         assert dl.instrument_pattern(name) == want, name
+
+
+def test_bras_sources_are_built_in_and_match_an_import_bit_for_bit():
+    """The Genelec 8020, the ITA dodecahedron and the QSC K8 of BRAS are listed as built-in,
+    distributable entries (with the CC BY-SA credit), and give the engine exactly the table
+    that importing the same JSON file gives."""
+    root = tempfile.mkdtemp()
+    items = {x["id"]: x for x in dl.listing(root)}
+    ids = {"bras-genelec-8020": "loudspeaker", "bras-ita-dodecahedron": "dodecahedron",
+           "bras-qsc-k8": "loudspeaker"}
+    for did, cat in ids.items():
+        it = items[did]
+        assert it["kind"] == "builtin" and it["category"] == cat and it["maker"]
+        assert "CC BY-SA 4.0" in it["license"] and "BRAS" in it["license"]
+        assert it["freq_range_hz"] == [125.0, 8000.0] and len(it["polar"]["db"]) == 7
+        assert dl.known(root, did)
+        rel = dl.BRAS_BUILTINS[did][0]
+        rec = dl.import_file(root, os.path.join(dl.BRAS_DIR, rel), it["name"],
+                             os.path.basename(rel))
+        a, b = dl.engine_directivity(root, did), dl.engine_directivity(root, rec["id"])
+        assert np.array_equal(a.table, b.table) and a.name == b.name
+        assert dl.on_axis_spl(root, did) == dl.on_axis_spl(root, rec["id"]) == 94.0
+    with pytest.raises(KeyError):
+        dl.delete(root, "bras-qsc-k8")
+    from webapp.server import runner
+    s = runner.source_def({"id": "S", "position": [0, 0, 1],
+                           "directivity": "bras-ita-dodecahedron"}, root)
+    assert isinstance(s.directivity, Directivity)
+
+
+def test_search_fields_of_imports_and_presets():
+    """Category, maker and valid frequency range feed the library's search: given at import,
+    guessed from the name, or read from a computed table's valid octaves."""
+    import json
+    root = tempfile.mkdtemp()
+    p = os.path.join(root, "t.json")
+    with open(p, "w") as fh:
+        json.dump({"name": "Box", "table": [[1.0, 0.5, 0.2]] * 7,
+                   "valid_octaves_hz": [125.0, 250.0, 500.0, 1000.0]}, fh)
+    a = dl.import_file(root, p, "My PA top", "t.json", "loudspeaker", " Acme ")
+    b = dl.import_file(root, p, "Talker dummy head", "t.json")
+    c = dl.import_file(root, p, "Something", "t.json")
+    items = {x["id"]: x for x in dl.listing(root)}
+    assert (items[a["id"]]["category"], items[a["id"]]["maker"]) == ("loudspeaker", "Acme")
+    assert items[a["id"]]["freq_range_hz"] == [125.0, 1000.0]
+    assert items[b["id"]]["category"] == "voice" and items[c["id"]]["category"] == "other"
+    assert items["voice"]["category"] == "voice" and items["omni"]["category"] == "generic"
+    assert items["speaker_2way"]["category"] == "loudspeaker"
+    assert dl.guess_category("Dodecahedron B&K") == "dodecahedron"
+    assert dl.guess_category("Violin (Odeon)") == "instrument"
+    with pytest.raises(ValueError):
+        dl.import_file(root, p, "x", "t.json", "planet")

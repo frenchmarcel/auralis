@@ -74,6 +74,27 @@ def choose_engine(cfg):
     os.environ["AURALIS_GPU"] = "0"
 
 
+def apply_gpu_plan(est, environ=None):
+    """Put the wave runs on the GPUs the estimate chose (gpuplan.gpu_env), loudly. Nothing on a
+    machine with one GPU, with the GPU disabled, or when AURALIS_FDTD_GPUS fixes the GPUs."""
+    from auralis.engine.gpuplan import apply_env, gpu_env
+    environ = os.environ if environ is None else environ
+    mem = est.get("memory") or {}
+    plan = mem.get("gpu_plan")
+    if not plan or environ.get("AURALIS_GPU", "1") == "0":
+        return
+    if plan.get("fixed_by"):
+        print("[Auralis] wave solver GPUs %s." % plan["reason"], flush=True)
+        return
+    if (plan.get("available") or 0) < 2 or not plan.get("devices"):
+        return
+    apply_env(gpu_env(plan["devices"]), environ)
+    print("[Auralis] wave solver on %d of %d GPUs (%s): %s; about %.1f GB on each." % (
+        plan["n_gpus"], plan["available"],
+        ", ".join("%s %s" % (d["index"], d["name"]) for d in plan["devices"]),
+        plan["reason"], mem.get("gpu_gb") or 0.0), flush=True)
+
+
 def receiver_def(r):
     fwd = simlib.direction(r.get("azimuth_deg", 0), r.get("elevation_deg", 0))
     up = np.array([0.0, 0.0, 1.0]) if abs(fwd[2]) < 0.99 else np.array([1.0, 0.0, 0.0])
@@ -153,6 +174,7 @@ def run_grids(sim, geometry, mesh, closure, scene, cfg, srcs, out_dir, emit_fn, 
     os.makedirs(os.path.join(out_dir, "grids"), exist_ok=True)
     noise = speech.noise_levels(sim["settings"].get("background_noise", "none"))
     effort = sim["settings"].get("speech_effort", "normal")
+    sti_mode = sim["settings"].get("sti_mode") or "talker"
     n_rays = int(sim["settings"].get("grid_rays", gridlib.DEFAULT_RAYS))
     out = []
     work = [(g, s) for g in grids for s in srcs]
@@ -171,7 +193,7 @@ def run_grids(sim, geometry, mesh, closure, scene, cfg, srcs, out_dir, emit_fn, 
 
         dist = meshcheck.distance_to_surfaces(p[valid], mesh[0][mesh[1]])
         res = grid_metrics(scene, s, p[valid], gcfg, n_rays=n_rays, speech_effort=effort,
-                           noise_db=noise, progress=cb,
+                           noise_db=noise, progress=cb, sti_mode=sti_mode,
                            rcv_radii=np.clip(dist, 0.1, gcfg.rcv_radius))
         arrays = {}
         for key in grid_params():
@@ -369,6 +391,19 @@ def run(store_root, mid):
         print("[Auralis] open scene: ANISOTROPIC conformal correction (cut layer + tangential "
               "apertures). The default correction degrades open scenes with sharp edges.",
               flush=True)
+    est = None
+    if cfg.fdtd:
+        # before choose_engine: the GPU choice sets CUDA_VISIBLE_DEVICES, read when the
+        # process opens its CUDA context
+        try:
+            est = simlib.estimate_runtime(sim, geometry, mesh, library, gpu=cfg.engine != "native",
+                                          root=store.root,
+                                          gpus=os.environ.get("AURALIS_APP_GPUS", "auto"))
+        except Exception as exc:
+            print("[Auralis] WARNING: run estimate failed (%s: %s): one GPU, default progress "
+                  "pace." % (type(exc).__name__, exc), flush=True)
+        if est is not None:
+            apply_gpu_plan(est)
     choose_engine(cfg)
 
     tmp = store.results_dir(mid) + ".tmp"
@@ -385,15 +420,10 @@ def run(store_root, mid):
 
     pair_share = 0.5 if sim.get("receiver_grids") and n_r else (1.0 if n_r else 0.0)
     wave_estimate_s, wave_total_s, fc_guess = 60.0, 60.0, None
-    if cfg.fdtd:
-        try:
-            est = simlib.estimate_runtime(sim, geometry, mesh, library, gpu=cfg.engine != "native",
-                                          root=store.root)
-            wave_estimate_s = max(5.0, est["wave_s"] / max(n_s, 1))
-            wave_total_s = max(5.0, est["wave_s"])
-            fc_guess = est.get("transition_hz")
-        except Exception:
-            pass
+    if est is not None:
+        wave_estimate_s = max(5.0, est["wave_s"] / max(n_s, 1))
+        wave_total_s = max(5.0, est["wave_s"])
+        fc_guess = est.get("transition_hz")
 
     def report(stage):
         emit(stage=stage, progress=pair_share * sum(prog.values()) / n_s, sources=prog)
@@ -525,7 +555,11 @@ def run(store_root, mid):
             "transition_hz": fc_used, "engine_used": engine_used,
             "ir_scale": (0.9 / peak) if peak > 0 else 1.0,
             "settings": sim["settings"], "pairs": pairs, "grids": grid_meta,
+            # the levels hold these gains: a later gain edit is compared with them
+            "source_gains_db": {s["id"]: float(s.get("gain_db", 0.0)) for s in sim["sources"]},
             "wave_failed": wave_failed,
+            # the EQ each source had for this run (the results page shows it)
+            "source_eq": eqs,
             "duration_s": round(time.time() - t_start, 1)}
     with open(os.path.join(tmp, "meta.json"), "w") as fh:
         json.dump(meta, fh, indent=1)

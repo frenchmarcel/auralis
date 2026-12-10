@@ -212,6 +212,8 @@ export interface Geometry {
   objects?: PlacedObject[];
   /** Display-only .glb overlay (API "Visual model"); absent = none. */
   visual?: VisualModelInfo | null;
+  /** Looks of the realistic view chosen by hand, per layer (PUT /geometries/{gid}/surface-looks). */
+  surface_looks?: Record<string, string>;
 }
 
 /** Placement of the visual model: up-axis conversion, scale, rotation X then Y then Z, translation. */
@@ -235,9 +237,11 @@ export interface MeshData {
   layers: { name: string; indices: number[]; kind?: LayerKind; owners?: string[] }[];
 }
 
-/** One sub-surface of a layer (display only: materials stay assigned per layer). */
+/** One sub-surface of a layer: it takes its layer's material unless the simulation gives it its own. */
 export interface Subsurface {
   label: string;
+  /** Stable name: "t:<first triangle>" for a room surface, "o:<object id>" for an object instance. */
+  key: string;
   /** g/o group of the source OBJ, when the stored triangles match it. */
   group: string | null;
   orientation: 'horizontal' | 'vertical' | 'sloped' | 'curved' | null;
@@ -288,6 +292,8 @@ export interface Material {
   redistributable?: boolean;
   /** Copies: id of the material it was duplicated from. */
   derived_from?: string;
+  /** Materials made from a third-octave table: the table (the wave band follows it). */
+  absorption_thirds?: { f: number[]; alpha: number[] } | null;
 }
 
 export interface MaterialsResponse {
@@ -418,12 +424,33 @@ export interface NewPorousMaterialBody extends PorousBody {
   scattering: number;
 }
 
+export type DirectivityCategory = 'loudspeaker' | 'voice' | 'instrument' | 'dodecahedron' | 'generic' | 'other';
+
+/** POST /simulations/{id}/level_target: gains for a target level at a receiver, from the last run. */
+export interface LevelTargetResult {
+  receiver_id: string;
+  source_ids: string[];
+  weighting: 'A' | 'C' | 'Z';
+  current_db: number;
+  target_db: number;
+  gain_change_db: number;
+  gains_db: Record<string, number>;
+  bands_used_hz: number[];
+  stale: boolean;
+  notes: string[];
+}
+
 /** GET /directivities: presets and imported tables; the engine model is axisymmetric about the source's front axis. */
 export interface Directivity {
   id: string;
   name: string;
-  /** Absent on older servers (= preset). odeon_local: read in place from the local Odeon archives (research licence). */
-  kind?: 'preset' | 'imported' | 'odeon_local';
+  /** Absent on older servers (= preset). builtin: the measured BRAS sources (CC BY-SA 4.0). odeon_local: read in place from the local Odeon archives (research licence). */
+  kind?: 'preset' | 'builtin' | 'imported' | 'odeon_local';
+  /** Search fields (absent on older servers). */
+  category?: DirectivityCategory;
+  maker?: string | null;
+  /** Octave centres (Hz) where the table is valid. */
+  freq_range_hz?: [number, number];
   license?: string | null;
   /** Directivity index per octave (dB, 125 Hz-8 kHz). */
   di_db?: number[];
@@ -442,6 +469,8 @@ export interface LayerAssignment {
   material_id: string | null;
   /** One value (flat over the bands) or 7 values (125 Hz-8 kHz); null = material default. */
   scattering: number | number[] | null;
+  /** Surfaces of the layer with their own material (absent = all take the layer's). */
+  surfaces?: SurfaceAssignment[];
 }
 
 export type Orientation = 'fixed' | 'follow' | 'target';
@@ -588,6 +617,8 @@ export interface RunEstimate {
   ambisonic_order?: number;
   /** Memory of the wave run against what this machine has free now (null: no wave band). */
   memory?: WaveMemoryEstimate | null;
+  /** Why Run would be refused for memory (409), with what to do; null: it may start. */
+  launch_refusal?: string | null;
   note: string;
 }
 
@@ -608,7 +639,33 @@ export interface WaveMemoryEstimate {
   fc_fit_hz: number | null;
   /** Why the wave band would be skipped, null when it fits. */
   refusal: string | null;
+  /** How many GPUs the wave runs take (null on the CPU). */
+  gpu_plan?: GpuPlan | null;
   note: string;
+}
+
+/** The GPU choice of a wave run: the fewest GPUs that hold it, then more while they pay. */
+export interface GpuPlan {
+  /** What was asked for: 'auto' or a count. */
+  request: 'auto' | number;
+  /** 'AURALIS_FDTD_GPUS' when the server's environment fixes the GPUs. */
+  fixed_by: string | null;
+  n_gpus: number;
+  /** The automatic choice (null: no count holds the run). */
+  auto_n_gpus: number | null;
+  /** GPUs this machine shows (null when fixed). */
+  available: number | null;
+  options: { n: number; gpu_gb: number; usable_gb: number | null; fits: boolean; wave_s: number; devices: number[] }[];
+  reason: string;
+  devices: { ordinal: number; index: string; uuid: string; name: string; free_gb: number; total_gb: number }[];
+}
+
+/** POST /simulations/{id}/run body. */
+export interface RunOptions {
+  /** GPU count of the wave runs: 'auto' (default), 1, 2 or 4. */
+  gpus?: 'auto' | number;
+  /** Start even when the memory estimate refuses the run. */
+  force?: boolean;
 }
 
 export interface RenderResult {
@@ -929,6 +986,8 @@ export type PairMetrics = Partial<Record<MetricKey, BandValues>> &
   Partial<Record<ScalarKey, number | null>> & {
     /** Decay reached by the end of the IR per band (dB); above -45 dB T30 is unreliable. */
     decay_range_db?: BandValues;
+    /** IEC 60268-16 qualification band of the STI ("A+" … "J", "U"); absent before it existed. */
+    STI_band?: string | null;
     /** 63 Hz octave (44-88 Hz) from the wave band alone; only when the wave solver ran with a transition >= 125 Hz. */
     band63?: Band63 | null;
     /** Same parameters on the geometrical solver alone and on the wave band alone (wave-solver runs, v0.6+). */
@@ -1076,6 +1135,18 @@ export interface MotionRender {
   url?: string;
   credits_url?: string;
   result?: MotionRenderResult;
+  /** Per-source tracks kept by the render (once done): gains and mutes change without rendering again. */
+  tracks?: MotionTracks;
+  /** The last remix of this render (POST .../remix), cache-busted. */
+  remix_url?: string;
+}
+
+export interface MotionTracks {
+  remixable: boolean;
+  /** The sound and gain each source was rendered with. */
+  tracks?: { source_id: string; sound_id: string | null; gain_db: number }[];
+  master_db?: number;
+  remix?: { master_db: number; gains: { source_id: string; gain_db: number; muted: boolean }[]; normalization_db: number };
 }
 
 export interface Sound {
@@ -1253,6 +1324,12 @@ export const api = {
   putObjects: (gid: string, objects: PlacedObject[]) => request<Geometry>('PUT', `/geometries/${enc(gid)}/objects`, { objects }),
   getObjectCatalog: () => request<ObjectCatalog>('GET', '/objects/catalog'),
   getTextures: () => request<TextureLibrary>('GET', '/textures'),
+  /** New gains, mutes and master gain for a finished animated render, from its kept tracks. */
+  remixMotion: (simId: string, renderId: string, body: { strips: RenderStrip[]; master_db: number }) =>
+    request<MotionRender>('POST', `/simulations/${enc(simId)}/motion/${enc(renderId)}/remix`, body),
+  /** Hand-picked looks of the realistic view (null = automatic again); merge keeps the other layers. */
+  setSurfaceLooks: (gid: string, looks: Record<string, string | null>, merge = true) =>
+    request<Geometry>('PUT', `/geometries/${enc(gid)}/surface-looks`, { looks, merge }),
   objectProxy: (objects: Omit<PlacedObject, 'name'>[]) => request<ObjectProxyResponse>('POST', '/objects/proxy', { objects }),
   uploadVisual: (gid: string, file: File, onProgress?: (frac: number) => void) => {
     const form = new FormData();
@@ -1298,7 +1375,7 @@ export const api = {
   deleteSimulation: (id: string) => request<{ ok: boolean }>('DELETE', `/simulations/${enc(id)}`),
   getValidation: (id: string) => request<Validation>('GET', `/simulations/${enc(id)}/validation`),
 
-  runSimulation: (id: string) => request<Job>('POST', `/simulations/${enc(id)}/run`),
+  runSimulation: (id: string, opts?: RunOptions) => request<Job>('POST', `/simulations/${enc(id)}/run`, opts),
   getJob: (jid: string) => request<Job>('GET', `/jobs/${enc(jid)}`),
   listJobs: () => request<Job[]>('GET', '/jobs'),
   cancelJob: (jid: string) => request<Job>('POST', `/jobs/${enc(jid)}/cancel`),
@@ -1342,7 +1419,8 @@ export const api = {
     request<AmbisonicDecoder>('GET', `/ambisonic/decoder?fs=${fs}&head=${enc(head)}&order=${order}`),
   getHeads: () => request<HeadInfo[]>('GET', '/heads'),
   getExamples: () => request<ExamplesInfo>('GET', '/examples'),
-  getEstimate: (id: string) => request<RunEstimate>('GET', `/simulations/${enc(id)}/estimate`),
+  getEstimate: (id: string, gpus: 'auto' | number = 'auto') =>
+    request<RunEstimate>('GET', `/simulations/${enc(id)}/estimate${gpus === 'auto' ? '' : `?gpus=${gpus}`}`),
 
   checkMotion: (simId: string, body: MotionCheckBody) => request<MotionCheck>('POST', `/simulations/${enc(simId)}/motion/check`, body),
   submitMotion: (simId: string, body: MotionRenderBody) =>
@@ -1363,12 +1441,16 @@ export const api = {
   getMaterialDetails: (id: string) => request<MaterialDetails>('GET', `/materials/${enc(id)}/details`),
   createTableMaterial: (body: TableMaterialBody) => request<Material>('POST', '/materials/table', body),
 
-  importDirectivity: (file: File, name: string) => {
+  importDirectivity: (file: File, name: string, category?: DirectivityCategory | '', maker?: string) => {
     const form = new FormData();
     form.append('file', file, file.name);
     form.append('name', name);
+    if (category) form.append('category', category);
+    if (maker) form.append('maker', maker);
     return upload<Directivity>('/directivities', form);
   },
+  levelTarget: (simId: string, body: { source_ids: string[]; receiver_id: string; target_db: number; weighting?: 'A' | 'C' | 'Z' }) =>
+    request<LevelTargetResult>('POST', `/simulations/${enc(simId)}/level_target`, body),
   deleteDirectivity: (id: string) => request<{ ok: boolean }>('DELETE', `/directivities/${enc(id)}`),
 
   getOffice: (simId: string, sourceId: string, receiverIds: string[]) =>
@@ -1394,6 +1476,12 @@ export const api = {
   /** Same PUT, kept alive while the page unloads. */
   putUiStateKeepalive: (simId: string, key: UiStateKey, body: Record<string, unknown>) =>
     fetch(`/api/simulations/${enc(simId)}/ui-state/${key}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }),
+
+  // -- room generator (API "Generate a room") --
+  roomgenShapes: () => request<RoomgenShapes>('GET', '/roomgen/shapes'),
+  roomgenPreview: (body: RoomgenBody) => request<RoomgenPreview>('POST', '/roomgen/preview', body),
+  generateGeometry: (sid: string, body: RoomgenBody & { name: string }) =>
+    request<Geometry>('POST', `/spaces/${enc(sid)}/geometries/generate`, body),
 };
 
 /** GET /materials/{id}/details: what the engine uses for this material. */
@@ -1574,6 +1662,76 @@ export function errorMessage(e: unknown): string {
   return String(e);
 }
 
+// -- materials: per-surface assignment, physical models, alpha files ----------------------------
+
+/** One surface of a layer with its own material (PUT /simulations: layers[name].surfaces). */
+export interface SurfaceAssignment {
+  /** Subsurface.key. */
+  key: string;
+  label: string;
+  /** Indices into the layer's triangles (Subsurface.triangles). */
+  triangles: number[];
+  material_id: string;
+  /** Like a layer's: one value, 7 per octave, or null = the material's default. */
+  scattering: number | number[] | null;
+}
+
+/** One layer of a stack, in the engine's units (lengths in metres). */
+export type SpecLayer =
+  | { model: 'air'; d: number }
+  | { model: 'miki' | 'delany_bazley'; d: number; sigma: number }
+  | { model: 'jca'; d: number; sigma: number; phi: number; alpha_inf: number; lam_v: number; lam_t: number }
+  | { model: 'panel'; m: number; r?: number; k?: number }
+  | { model: 'screen'; r: number; m?: number };
+
+/** The engine's physical description of a material (auralis.engine.poromat). */
+export type PhysicalSpec =
+  | {
+      model: 'miki' | 'delany_bazley' | 'jca';
+      sigma: number;
+      thickness_mm: number;
+      air_gap_mm?: number;
+      phi?: number;
+      alpha_inf?: number;
+      lam_v_um?: number;
+      lam_t_um?: number;
+    }
+  | { panel: { m: number; cavity_mm: number; q?: number; r?: number; k?: number; fill_sigma?: number; fill_mm?: number } }
+  | { layers: SpecLayer[] };
+
+export interface PhysicalPreview {
+  spec: PhysicalSpec;
+  absorption: number[];
+  /** Random-incidence alpha on a 1/12-octave grid, 50 Hz-10 kHz. */
+  curve: { f: number[]; alpha: number[] };
+  /** The stack the engine computes (sugar forms expanded). */
+  layers: Record<string, unknown>[];
+  /** Resonant panel: its mass-spring resonance. */
+  f0_hz: number | null;
+}
+
+/** POST /materials/parse-alpha: alpha against frequency read from a file. */
+export interface ParsedAlpha {
+  resolution: 'octave' | 'third';
+  f: number[];
+  alpha: number[];
+  scattering: number[] | null;
+  /** The 7 octaves (125 Hz-8 kHz), null when one is missing. */
+  absorption: (number | null)[] | null;
+  absorption_63: number | null;
+  notes: string[];
+}
+
+export const materialsApi = {
+  physicalPreview: (spec: PhysicalSpec) => request<PhysicalPreview>('POST', '/materials/physical-preview', { spec }),
+  createPhysical: (body: { name: string; category?: string; description?: string; scattering: number; spec: PhysicalSpec }) =>
+    request<Material>('POST', '/materials/physical', body),
+  parseAlpha: (text: string) => request<ParsedAlpha>('POST', '/materials/parse-alpha', { text }),
+  /** A material from a third-octave table: its octaves are the means of their thirds. */
+  createFromThirds: (body: { name: string; category: string; description: string; scattering: number; absorption_thirds: { f: number[]; alpha: number[] } }) =>
+    request<Material>('POST', '/materials', body),
+};
+
 /** Pick the editable subset of a simulation for PUT. */
 export function editableOf(sim: Simulation): SimulationEditable {
   return {
@@ -1585,4 +1743,53 @@ export function editableOf(sim: Simulation): SimulationEditable {
     settings: sim.settings,
     ...(sim.receiver_grids ? { receiver_grids: sim.receiver_grids } : {}),
   };
+}
+
+// -- room generator (API "Generate a room") --
+export type RoomgenLayers = 'surfaces' | 'single' | 'each_wall';
+
+export interface RoomgenShape {
+  id: string;
+  label: string;
+  doc: string;
+  params: { key: string; label: string; default: number }[];
+  /** Polygon only: the plan offered first, [x, y] in metres. */
+  points_default?: [number, number][];
+}
+
+export interface RoomgenShapes {
+  shapes: RoomgenShape[];
+  layers: RoomgenLayers[];
+}
+
+export interface RoomgenBody {
+  shape: string;
+  /** Numbers by key; tilt_deg may hold four angles; polygon: points as [x, y] pairs. */
+  params: Record<string, number | number[] | [number, number][]>;
+  layers: RoomgenLayers;
+}
+
+export interface RoomgenPreview extends MeshData {
+  watertight: boolean;
+  volume_m3: number | null;
+  surface_m2: number;
+  n_triangles: number;
+  bbox: { min: Vec3; max: Vec3 };
+  layer_areas: { name: string; n_triangles: number; area_m2: number }[];
+  notes: string[];
+}
+
+// --- Results: STI qualification bands, public-address STI, source EQ of a run ---
+
+/** Where the STI takes the speech level at the listener: a talker at 1 m, or the source's own level (public address). */
+export type StiMode = 'talker' | 'source';
+
+export interface SimulationSettings {
+  /** STI only: "talker" (default, speech_effort at 1 m + G − 20 dB) or "source" (the source's SPL at the listener: a PA loudspeaker). */
+  sti_mode?: StiMode;
+}
+
+export interface Results {
+  /** EQ (7 octave gains, dB) each source had for this run; null = flat. Absent on runs before it was recorded. */
+  source_eq?: Record<string, number[] | null>;
 }

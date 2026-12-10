@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import type { Vec3 } from '../api';
 import { emitDirections, nudge, reflect, type EmitPattern, type TraceMesh } from '../lib/raytrace';
 import { ABS_DB_MIN, orderT, rampLinear } from '../lib/toolRamps';
-import { applySegmentStyle, makeSegmentMaterial, syncViewport } from './glowLines';
+import { ORDER_COLORS } from '../lib/orderColors';
+import { applySegmentStyle, buildNodes, buildSegments, makeNodeMaterial, makeSegmentMaterial, NODE_REFLECTION, syncViewport, type GlowPath, type NodeSpec, type SegmentStyle } from './glowLines';
 
 const noRaycast = () => null;
 
@@ -451,6 +452,8 @@ export interface DensityResult {
   layers: Int32Array[];
   /** Leg ending at each hit point (flat xyz pairs), same order as `points`. */
   legs: Float32Array[];
+  /** Unit normal of the surface at each hit, on the side the ray came from (flat xyz). */
+  normals: Float32Array[];
   nRays: number;
 }
 
@@ -459,6 +462,7 @@ export function traceDensity(trace: TraceMesh, source: Vec3, nRays: number, scen
   const pts: number[][] = [[], [], [], []];
   const lay: number[][] = [[], [], [], []];
   const legs: number[][] = [[], [], [], []];
+  const nrm: number[][] = [[], [], [], []];
   const tMax = Math.max(10, sceneRadius * 6);
   for (const d0 of emitDirections('sphere', nRays)) {
     let o: Vec3 = source;
@@ -469,6 +473,9 @@ export function traceDensity(trace: TraceMesh, source: Vec3, nRays: number, scen
       pts[k].push(h.point[0], h.point[1], h.point[2]);
       lay[k].push(h.layer);
       legs[k].push(o[0], o[1], o[2], h.point[0], h.point[1], h.point[2]);
+      // The side the ray arrived from: a hit point seen from behind its surface can be faded.
+      const s = h.normal[0] * d[0] + h.normal[1] * d[1] + h.normal[2] * d[2] > 0 ? -1 : 1;
+      nrm[k].push(s * h.normal[0], s * h.normal[1], s * h.normal[2]);
       const dn = reflect(d, h.normal);
       o = nudge(h.point, h.normal, dn);
       d = dn;
@@ -478,20 +485,34 @@ export function traceDensity(trace: TraceMesh, source: Vec3, nRays: number, scen
     points: pts.map((a) => new Float32Array(a)),
     layers: lay.map((a) => new Int32Array(a)),
     legs: legs.map((a) => new Float32Array(a)),
+    normals: nrm.map((a) => new Float32Array(a)),
     nRays,
   };
 }
 
-export const DENSITY_ORDER_T = [0, 0.3, 0.62, 1];
+/** Colour of the hits and legs of order k: the palette of Results > Reflections. */
+export const densityOrderColor = (k: number) => ORDER_COLORS[Math.min(k, ORDER_COLORS.length - 1)];
 
-/** Hit points (and optionally the rays) of the reflection-density tool. */
+/** Thin rays: thousands of them overlap, so each one stays faint. */
+const STYLE_RAY: SegmentStyle = { core: 0.7, casing: 0, casingAlpha: 0, glow: 3, glowAlpha: 0.16, hot: 0.15, opacity: 0.55 };
+
+/**
+ * Hit points (and optionally the rays) of the reflection-density tool, drawn like the
+ * paths of Results > Reflections: glowing dots with a dark rim, faint glowing rays.
+ * `xray` keeps what is behind the surfaces visible (dashed rays, faint back sides); it
+ * only matters when the room is drawn opaque (`solidRoom`: realistic or shaded).
+ */
 export function ReflectionDensity({
   result,
   orders,
   layerFilter,
   hideRays,
   xray,
-  dotPx = 4,
+  solidRoom = false,
+  lift = 0,
+  dotPx = 7,
+  levels = null,
+  levelRangeDb = 24,
 }: {
   result: DensityResult;
   orders: boolean[];
@@ -499,57 +520,87 @@ export function ReflectionDensity({
   layerFilter: Set<number> | null;
   hideRays: boolean;
   xray: boolean;
+  solidRoom?: boolean;
+  /** Dots are moved this far (m) towards the camera, so they stay in front of their wall. */
+  lift?: number;
   dotPx?: number;
+  /** Coverage: the level (dB) of each order-0 hit; only order 0 is drawn, coloured from the loudest kept (0 dB) down to -levelRangeDb. */
+  levels?: Float32Array | null;
+  levelRangeDb?: number;
 }) {
   const invalidate = useThree((s) => s.invalidate);
-  const geoms = useMemo(() => {
+  const geo = useMemo(() => {
+    const rays: GlowPath[] = [];
+    const nodes: NodeSpec[] = [];
+    let id = 0;
+    let top = -Infinity;
+    if (levels) for (let i = 0; i < levels.length; i++) if (!layerFilter || layerFilter.has(result.layers[0][i])) top = Math.max(top, levels[i]);
     const col = new THREE.Color();
-    return [0, 1, 2, 3].map((k) => {
-      if (!orders[k]) return null;
+    for (let k = 0; k < 4; k++) {
+      if (levels ? k > 0 : !orders[k]) continue;
+      let color = densityOrderColor(k);
       const P = result.points[k];
       const L = result.layers[k];
       const G = result.legs[k];
-      const keep: number[] = [];
-      for (let i = 0; i < L.length; i++) if (!layerFilter || layerFilter.has(L[i])) keep.push(i);
-      rampLinear(DENSITY_ORDER_T[k], col);
-      const pos = new Float32Array(3 * keep.length);
-      const leg = new Float32Array(6 * keep.length);
-      keep.forEach((i, j) => {
-        pos.set(P.subarray(3 * i, 3 * i + 3), 3 * j);
-        leg.set(G.subarray(6 * i, 6 * i + 6), 6 * j);
-      });
-      const pg = new THREE.BufferGeometry();
-      pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const lg = new THREE.BufferGeometry();
-      lg.setAttribute('position', new THREE.BufferAttribute(leg, 3));
-      return { pg, lg, color: `#${col.getHexString()}`, n: keep.length };
-    });
-  }, [result, orders, layerFilter]);
+      const N = result.normals[k];
+      for (let i = 0; i < L.length; i++) {
+        if (layerFilter && !layerFilter.has(L[i])) continue;
+        if (levels) color = `#${rampLinear((top - levels[i]) / Math.max(1, levelRangeDb), col).getHexString()}`;
+        if (!hideRays)
+          rays.push({
+            id: id++,
+            points: [
+              [G[6 * i], G[6 * i + 1], G[6 * i + 2]],
+              [G[6 * i + 3], G[6 * i + 4], G[6 * i + 5]],
+            ],
+            color,
+            weight: 0.4,
+          });
+        nodes.push({ position: [P[3 * i], P[3 * i + 1], P[3 * i + 2]], color, s: 0, kind: NODE_REFLECTION, weight: 1, normal: [N[3 * i], N[3 * i + 1], N[3 * i + 2]] });
+      }
+    }
+    return { seg: buildSegments(rays), nSeg: rays.length, nodes: buildNodes(nodes), nNodes: nodes.length };
+  }, [result, orders, layerFilter, hideRays, levels, levelRangeDb]);
   useEffect(
-    () => () =>
-      geoms.forEach((g) => {
-        g?.pg.dispose();
-        g?.lg.dispose();
-      }),
-    [geoms],
+    () => () => {
+      geo.seg.dispose();
+      geo.nodes.dispose();
+    },
+    [geo],
   );
-  useEffect(() => invalidate(), [geoms, hideRays, xray, invalidate]);
+
+  const mats = useMemo(() => {
+    const seg = makeSegmentMaterial();
+    const segOcc = makeSegmentMaterial();
+    segOcc.depthFunc = THREE.GreaterDepth;
+    const node = makeNodeMaterial();
+    return { seg, segOcc, node };
+  }, []);
+  useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
+
+  // Many rays: less glow each, or they merge into a haze.
+  const crowd = Math.min(1, Math.max(0.35, Math.sqrt(1500 / Math.max(1, geo.nSeg))));
+  const rayStyle = { ...STYLE_RAY, glowAlpha: STYLE_RAY.glowAlpha * crowd, opacity: STYLE_RAY.opacity * (0.6 + 0.4 * crowd) };
+  applySegmentStyle(mats.seg, rayStyle);
+  applySegmentStyle(mats.segOcc, { ...rayStyle, glow: 1.5, glowAlpha: 0.05, opacity: rayStyle.opacity * 0.6 });
+  mats.segOcc.uniforms.uDash.value = Math.max(0.05, lift * 2.8);
+  mats.node.uniforms.uSize.value = dotPx * (0.75 + 0.25 * Math.min(1, Math.sqrt(3000 / Math.max(1, geo.nNodes))));
+  mats.node.uniforms.uLift.value = lift;
+  mats.node.depthTest = !xray;
+  mats.node.uniforms.uBackAlpha.value = !solidRoom ? 1 : xray ? 0.35 : 0;
+  useEffect(() => invalidate(), [geo, xray, solidRoom, lift, dotPx, invalidate]);
+
+  const vp = useMemo(() => new THREE.Vector4(), []);
+  const sync = (m: THREE.ShaderMaterial) => (r: THREE.WebGLRenderer) => syncViewport(r, m, vp);
   return (
     <group>
-      {geoms.map((g, k) =>
-        g ? (
-          <group key={k}>
-            {!hideRays && (
-              <lineSegments geometry={g.lg} raycast={noRaycast} renderOrder={11} frustumCulled={false}>
-                <lineBasicMaterial color={g.color} transparent opacity={0.16} depthWrite={false} depthTest={!xray} />
-              </lineSegments>
-            )}
-            <points geometry={g.pg} raycast={noRaycast} renderOrder={12 + k} frustumCulled={false}>
-              <pointsMaterial color={g.color} size={dotPx} sizeAttenuation={false} transparent opacity={0.95} depthWrite={false} depthTest={!xray} />
-            </points>
-          </group>
-        ) : null,
+      {geo.nSeg > 0 && xray && solidRoom && (
+        <mesh geometry={geo.seg} material={mats.segOcc} raycast={noRaycast} frustumCulled={false} renderOrder={10} onBeforeRender={sync(mats.segOcc)} />
       )}
+      {geo.nSeg > 0 && (
+        <mesh geometry={geo.seg} material={mats.seg} raycast={noRaycast} frustumCulled={false} renderOrder={11} onBeforeRender={sync(mats.seg)} />
+      )}
+      {geo.nNodes > 0 && <points geometry={geo.nodes} material={mats.node} raycast={noRaycast} frustumCulled={false} renderOrder={12} onBeforeRender={sync(mats.node)} />}
     </group>
   );
 }

@@ -200,8 +200,12 @@ def _hall(store, library, sid, key, hall, model, ensemble_id):
 
 
 def _bras_dodecahedron(store):
-    """Id of the ITA dodecahedron of BRAS among the store's imported directivities, imported
-    once from the bench's table (its spectrum included)."""
+    """Id of the ITA dodecahedron of BRAS: the built-in entry (the bench's table, its spectrum
+    included). Without it, the table is imported once into the store, with a warning."""
+    if "bras-ita-dodecahedron" in dirlib.bras_builtins():
+        return "bras-ita-dodecahedron"
+    print("[Auralis] WARNING: no built-in BRAS dodecahedron; importing %s into the store"
+          % BRAS_DODECA, flush=True)
     for d in dirlib.listing(store.root):
         if d.get("kind") == "imported" and d.get("name") == BRAS_DODECA_NAME:
             return d["id"]

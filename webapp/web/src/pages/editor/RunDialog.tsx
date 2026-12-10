@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, errorMessage, type Job, type RunEstimate, type Simulation, type Validation } from '../../api';
+import { api, ApiError, errorMessage, type GpuPlan, type Job, type RunEstimate, type RunOptions, type Simulation, type Validation } from '../../api';
 import { Modal, ProgressBar, Spinner, StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDuration, fmtHz, fmtNum, plural } from '../../lib/format';
 import { href } from '../../lib/router';
@@ -202,6 +202,14 @@ export function stopCriterionText(st: Simulation['settings']): string {
   return 'automatic (from the estimated reverberation time)';
 }
 
+/** The GPU row of the run dialog: the automatic choice and its reason, or the count asked for. */
+function gpuPlanText(plan: GpuPlan): string {
+  const n = `${plan.n_gpus} GPU${plan.n_gpus === 1 ? '' : 's'}`;
+  if (plan.fixed_by) return `${n}, ${plan.reason}`;
+  const names = plan.devices.map((d) => `${d.index}`).join(', ');
+  return `${n}${plan.available ? ` of ${plan.available}` : ''}${names ? ` (GPU ${names})` : ''} · ${plan.reason}`;
+}
+
 /** Before Run: rough duration (GET /estimate), settings summary, non-blocking warnings. */
 export function RunConfirmDialog({
   sim,
@@ -211,31 +219,36 @@ export function RunConfirmDialog({
 }: {
   sim: Simulation;
   validation: Validation | null;
-  onRun: () => Promise<void> | void;
+  onRun: (opts: RunOptions) => Promise<void> | void;
   onClose: () => void;
 }) {
   const [est, setEst] = useState<RunEstimate | null>(null);
   const [estError, setEstError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [gpus, setGpus] = useState<'auto' | number>('auto');
   useEffect(() => {
     let cancelled = false;
+    // a new GPU count keeps the last estimate on screen until the new one arrives
+    setEstError(null);
     api
-      .getEstimate(sim.id)
+      .getEstimate(sim.id, gpus)
       .then((e) => !cancelled && setEst(e))
       .catch((e) => !cancelled && setEstError(e instanceof ApiError && e.status === 404 ? 'this server has no estimate route' : errorMessage(e)));
     return () => {
       cancelled = true;
     };
-  }, [sim.id]);
+  }, [sim.id, gpus]);
+  const plan = est?.memory?.gpu_plan ?? null;
+  const refused = est?.launch_refusal ?? null;
   const st = sim.settings;
   const nS = sim.sources.length;
   const nR = sim.receivers.length;
   const warnings = validation?.warnings ?? [];
   const usesWave = st.mode === 'default' || (st.mode === 'advanced' && st.solvers !== 'geometrical');
-  const go = async () => {
+  const go = async (force = false) => {
     setStarting(true);
     try {
-      await onRun();
+      await onRun({ gpus, ...(force ? { force: true } : {}) });
     } finally {
       setStarting(false);
     }
@@ -276,6 +289,29 @@ export function RunConfirmDialog({
                   </dd>
                 </>
               )}
+              {plan && (
+                <>
+                  <dt>GPUs</dt>
+                  <dd>
+                    {!plan.fixed_by && (plan.available ?? 0) > 1 && (
+                      <select
+                        aria-label="GPUs of the wave solver"
+                        value={String(gpus)}
+                        onChange={(e) => setGpus(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
+                        title="How many GPUs the wave solver uses. Automatic: the fewest that hold the run, then more while they make it faster. The result is the same on any count."
+                      >
+                        <option value="auto">Automatic{plan.auto_n_gpus ? ` (${plan.auto_n_gpus})` : ''}</option>
+                        {plan.options.map((o) => (
+                          <option key={o.n} value={o.n}>
+                            {o.n} GPU{o.n === 1 ? '' : 's'} · {fmtNum(o.gpu_gb, 1)} GB each{o.fits ? '' : ' · does not fit'}
+                          </option>
+                        ))}
+                      </select>
+                    )}{' '}
+                    <span className="muted">{gpuPlanText(plan)}</span>
+                  </dd>
+                </>
+              )}
               <dt>Receiver grids</dt>
               <dd>{est.grids_s > 0 ? fmtDuration(est.grids_s) : 'none'}</dd>
               {est.results_mb != null && est.results_mb > 0 && (
@@ -287,7 +323,12 @@ export function RunConfirmDialog({
                 </>
               )}
             </dl>
-            {est.memory?.refusal && (
+            {refused && (
+              <div className="error-box small">
+                <b>Run refused.</b> {refused}
+              </div>
+            )}
+            {est.memory?.refusal && !refused && (
               <div className="warn-box small">
                 The wave band will be skipped: {est.memory.refusal}.
                 {est.memory.fc_fit_hz != null && est.memory.fc_fit_hz > 0
@@ -338,7 +379,17 @@ export function RunConfirmDialog({
         <button className="btn" onClick={onClose}>
           Cancel
         </button>
-        <button className="btn btn-primary" disabled={starting} onClick={() => void go()} autoFocus>
+        {refused && (
+          <button
+            className="btn"
+            disabled={starting}
+            onClick={() => void go(true)}
+            title="The estimate counts the air of an open scene as its whole box: it can be too high. The engine checks again on the real grid and skips the wave band, loudly, if it does not fit."
+          >
+            Run anyway
+          </button>
+        )}
+        <button className="btn btn-primary" disabled={starting || !!refused} onClick={() => void go()} autoFocus>
           {starting ? (
             <>
               <Spinner size={11} /> Starting…
