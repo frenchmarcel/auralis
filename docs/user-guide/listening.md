@@ -15,7 +15,27 @@ Pick a result, a sound and a listening mode:
   again.
 
 You can switch between results (A, B and C) to compare them with the same
-sound.
+sound. Keys 1, 2 and 3 switch too. Drag a row of the A/B/C panel by its handle
+to change the order: the letters and the keys follow the rows. The order is
+saved with the set-up.
+
+### Give sounds to the sources
+
+The **Sounds** list of the mixer holds every sound. Drag a sound:
+
+- onto a source strip, to give it to that source;
+- onto a source marker of the map, to give it to that source;
+- onto **All sources**, which shows while you drag, to give it to every source.
+
+The **All** button of a sound gives it to every source in one click. Each strip
+also keeps its own drop-down list. **Filter** narrows the list by name.
+
+### The map
+
+The map shows the room like the editor does: realistic textures, cut-away,
+and the visual model if the geometry has one. It starts as a plan view from
+above. **3D** lets you orbit around the model, and **Iso** shows it at three
+quarters. See {doc}`3d-views`. Click a receiver to listen from it.
 
 ### Head tracking and the order
 
@@ -95,6 +115,16 @@ The Paris street in the Auralizer. The sources and the listener follow their
 trajectories. The panel on the right starts the animated render. When it is
 done, you can play it, download the WAV file and read the credits.
 ```
+
+### Change the gains without rendering again
+
+A render keeps the track of each source. The mix is a plain sum of these tracks, so
+new gains do not need a new render. Change the gains, the mutes or the master gain in
+the mixer, then click **Remix with the mixer's gains** under the render. The remix takes
+a few seconds. It gets its own player and download link, and the next remix replaces it.
+
+A new sound for a source, or a source that was not in the render, still needs a new
+render. The button says so. Renders made with older versions of the app kept no tracks.
 
 ### Background noise
 

@@ -16,6 +16,10 @@ The buttons at the top switch between the views: Model, Report,
 Reflections, Grid maps, Modal maps, Wave field and ISO 3382-3. Add a
 comparison to show several pairs or simulations in the same charts.
 
+The 3D model of the Model and Reflections views has the looks of the editor:
+realistic textures, shaded, wireframe or ghosted, the cut-away and the
+**Iso** preset. See {doc}`3d-views`.
+
 ## Parameters
 
 Auralis computes the ISO 3382-1 parameters on the **omnidirectional** impulse
@@ -42,7 +46,7 @@ Some details:
 - **STI** uses the full response, the speech level at the listener and the
   background noise of the settings. The ratings follow the standard: below
   0.30 bad, 0.30 to 0.45 poor, 0.45 to 0.60 fair, 0.60 to 0.75 good, above
-  0.75 excellent.
+  0.75 excellent. Each STI also gets its qualification band, see below.
 - **J_LF and L_J** come from the directions of the geometrical solver's
   energy.
 - **G and SPL** in the low bands come from the wave band when it ran. Above,
@@ -51,6 +55,110 @@ Some details:
   alone.
 - For open-plan offices, the app gives the ISO 3382-3 single numbers (spatial
   decay of speech, distraction distance) along a line of receivers.
+
+## STI for talkers and for public address
+
+The STI needs the speech level at the listener. The settings give two ways to
+get it (Settings tab, Speech intelligibility):
+
+- **Talker** (the default). A talker with the male speech spectrum of IEC
+  60268-16 speaks at 1 m, with a normal (60 dB(A)) or raised (66 dB(A))
+  effort. The room carries the speech to the listener: the level there is the
+  level at 1 m plus G minus 20 dB.
+- **Loudspeaker (PA)**. For a public-address system. The speech level at the
+  listener is the source's own sound pressure level there, with its gain, EQ
+  and directivity. Set the source's gain and EQ to the level and spectrum the
+  system plays. The speech effort is not used.
+
+In both cases the background noise masks the speech, and the standard's
+auditory masking and hearing threshold apply. Too loud is not better: the
+default source gives 94 dB in every octave at 1 m, about 100 dB(A). At such
+levels the masking of one band by the band below it lowers the STI. Changing
+these settings marks the results stale.
+
+### Qualification bands
+
+The STI tables show the qualification band of IEC 60268-16 next to each STI,
+on a colour from red (U) to green (A+):
+
+| Band | STI | Typical uses given by the standard |
+|---|---|---|
+| A+ | 0.76 and above | Recording studios |
+| A | 0.72 to 0.76 | Theatres, speech auditoria, parliaments, courts |
+| B | 0.68 to 0.72 | Theatres, speech auditoria, parliaments, courts |
+| C | 0.64 to 0.68 | Teleconference, theatres |
+| D | 0.60 to 0.64 | Classrooms, concert halls |
+| E | 0.56 to 0.60 | Concert halls, modern churches |
+| F | 0.52 to 0.56 | PA in shopping malls, public offices, cathedrals |
+| G | 0.48 to 0.52 | PA in shopping malls, public offices |
+| H | 0.44 to 0.48 | PA in difficult spaces |
+| I | 0.40 to 0.44 | PA in very difficult spaces |
+| J | 0.36 to 0.40 | Not suitable for PA |
+| U | below 0.36 | Not suitable for PA |
+
+The band is that of the STI as shown, rounded to two decimals. A value on a
+limit belongs to the band above it: 0.72 is band A. Hover a band
+to see its range and uses. The workbook export has the band too.
+
+## Mean over receivers
+
+When the comparisons show two or more receivers, the Parameters chart gets a
+dashed line and the tables get a last row: the mean over receivers. The
+**Mean** box next to the chart turns it off.
+
+The mean is taken this way:
+
+- Each distinct pair counts once. A pair is a simulation, a source (or a
+  coherent sum), a receiver and a result type. A receiver shown in two
+  comparisons counts once. A comparison that averages several receivers brings
+  each of them.
+- It is the arithmetic mean, band by band, for every parameter. Levels in dB
+  (G, SPL, L_J) are averaged in dB too.
+- A pair without a value in a band is left out of that band. The value then
+  gets a star, and its tooltip says how many values were used.
+- The row's label says what was averaged: "Mean of 5 receivers" when all the
+  pairs share one source of one simulation, "Mean of 5 pairs" otherwise.
+
+The mean row is in the CSV and clipboard exports of the tables and charts. A
+comparison that averages receivers itself (Ctrl-click in the 3D view) still
+averages levels on energy, as before.
+
+## Source EQ
+
+A source can have a per-octave EQ (editor, Points tab). The results page
+shows it, read-only, in the Run card of the active comparison: one small curve
+per source, with the gains in its tooltip. These are the gains of the run
+itself. When the source's EQ was changed since, the card says so. The
+Auralizer shows the same curve on each source's strip: the EQ is already in
+the responses it plays.
+
+## Screenshots
+
+The **Screenshot** button over the 3D view of the Model page hides the rest of
+the page. The 3D view fills the window, and a frame shows the region that will
+be saved. Orbit, pan and zoom to frame the view, then choose:
+
+- the size of the image in pixels (up to 4096 per side), or a preset such as
+  Full HD or 4K,
+- the background: dark, white, transparent or a colour,
+- whether sources, receivers and their labels are drawn.
+
+**Save PNG** renders the view again at that size. The axes gizmo is never in
+the image. Esc leaves the mode.
+
+Charts have an **Image…** button in their corner: PNG or SVG, at the size you
+type, with a white, dark or transparent background. PNG can be saved at 1, 2
+or 4 times that size.
+
+## Named configurations
+
+The **Configuration** button keeps named copies of the page's view. A
+configuration holds the comparison cards, the page shown, the charts and the
+mean, the settings of the Reflections page (filters, sorting, paths,
+animation, reference curves) and those of the grid maps, fixed colour scales
+included, of the modal maps, of the wave field and of ISO 3382-3. Restoring one
+brings all of them back. **Undo** puts back what you had. A fixed colour scale
+is also kept in the browser, so it applies to the next simulation you open.
 
 ## Results per solver
 
@@ -112,6 +220,10 @@ Reflection tracking in the seminar room. The chart shows each arrival by time
 and level. The polar plot shows where it comes from. The 3D view draws the
 paths, coloured by reflection order.
 ```
+
+With an opaque look (realistic or shaded), the room hides the paths behind its
+surfaces. **Through walls** keeps them visible, dashed and faint. With the
+ghosted look, every path is always visible.
 
 ## Exports
 

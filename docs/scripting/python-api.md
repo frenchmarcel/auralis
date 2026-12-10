@@ -57,6 +57,21 @@ The layers come from the file: `usemtl` names in an OBJ file, CAD layers in a
 DXF or Rhino file, element classes in an IFC file. Other options, like the unit
 or the up axis, go to `auralis.io.load_model`. See {doc}`models`.
 
+**A generated room:**
+
+```python
+from auralis.io import generate_room
+
+model = generate_room("l", lx=10.0, ly=8.0, lz=3.0, cut_x=4.0, cut_y=3.0)
+room = auralis.Room.from_model(model, materials="plaster")
+print(room.layers)                 # ['floor', 'ceiling', 'walls']
+```
+
+The generator makes a box, a box with inclined walls, an L, T or U plan, or
+any extruded polygon. The room is closed and its normals point into the room.
+`Room.from_model` takes any `Model`, from a file or from the generator. See
+{doc}`models` for the shapes and their parameters.
+
 **An engine manifest:**
 
 ```python
@@ -178,8 +193,8 @@ Other keywords:
   mesh: a mesh that is not closed is open.
 - The settings of the web app, with the same meaning: `ism_order`, `n_rays`,
   `solvers`, `conformal`, `diffraction`, `rbs_scattering`, `waterhouse`,
-  `weather`, `spherical_reflection`, `speech_effort`, `background_noise` and
-  `stop_decay_db`. See {doc}`../user-guide/simulation-settings`. As in the app,
+  `weather`, `spherical_reflection`, `speech_effort`, `background_noise`,
+  `sti_mode` and `stop_decay_db`. See {doc}`../user-guide/simulation-settings`. As in the app,
   some of them apply in the advanced mode only. Auralis prints a warning when
   it ignores one.
 - Any field of `auralis.engine.BakeConfig`, for example `seed=7`. It overrides
@@ -201,6 +216,10 @@ results = sim.run()
 `estimate` returns a rough run time in seconds (`total_s`, `pairs_s`,
 `wave_s`), the transition frequency and the memory of the wave solver. It is
 fast, but rough: the time of the wave solver on a CPU is the least sure.
+`estimate(gpus=2)` gives the memory and time on 2 GPUs, and the default
+`gpus="auto"` the automatic choice, in `memory["gpu_plan"]`. To split a run
+over several GPUs, set `AURALIS_FDTD_GPUS` (for example `0,1`) before the run,
+or use `auralis run --gpus` (see {doc}`cli`).
 
 `run(progress=True)` prints the stages. `progress=False` is quiet, and a
 function receives `(fraction, stage)`. Without a usable GPU, Auralis says so
@@ -259,6 +278,7 @@ where it is not defined.
 | `JLF`, `LJ_db` | Lateral energy fraction, late lateral level | 0 to 1, dB |
 | `decay_range_db` | Decay reached at the end of the response | dB |
 | `STI` | Speech transmission index, one value | 0 to 1 |
+| `STI_band` | Qualification band of the STI (IEC 60268-16), `"A+"` to `"U"` | text |
 | `SPL_dbz`, `SPL_dba`, `SPL_dbc` | Overall levels, one value each | dB |
 
 They are measured as in the web app: on the omni response, in true octave
@@ -301,6 +321,23 @@ wet = pair.auralize(dry, path="talker_at_listener.wav")
 `auralize` takes a dry mono signal, as an array or a WAV path. A recording at
 another sample rate is resampled. The result is normalized to a peak of 0.9.
 With `which="omni"` or `which="ambisonic"` it uses the other responses.
+
+## Parametric studies
+
+`Simulation.sweep` runs a simulation once per value of one parameter, or of
+two (a grid), and returns a `StudyResults`:
+
+```python
+from auralis import Vary
+
+study = sim.sweep(Vary.receiver_position("listener", x=[3.0, 4.0, 5.0, 6.0]))
+print(study.values("C80"))                 # one row per variant, one column per octave
+study.plot("C80")
+```
+
+Variants that only move sources or receivers run as one simulation. The
+others reuse the cached edges and wave-solver grids. See
+{doc}`../user-guide/parametric-studies`.
 
 ## Any impulse response
 

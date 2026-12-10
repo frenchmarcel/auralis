@@ -35,11 +35,17 @@ OCT = [125, 250, 500, 1000, 2000, 4000, 8000]
 THIRDS = [63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000,
           2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000]
 DIRECT_THIRDS = [t for t in THIRDS if t >= 1600]
+# BakeConfig fields set from the command line (--set KEY=VALUE) on top of each manifest
+ENGINE_SET = {}
 # just noticeable differences used for the shares
 JND = {"IACC": 0.075, "ILD": 1.0, "ITD_us": 20.0, "T30": 0.05, "EDT": 0.05, "C50": 1.0,
        "level": 1.0}
 EARLY_S = 0.080
+# --engine KEY=VALUE: BakeConfig fields set on top of the room's manifest (they tag the WAV names)
+ENGINE = {}
 SPECTRUM_EARLY_S = 0.050
+# windows of the late IACC per octave, seconds after the onset
+LATE_WINDOWS_S = ((0.080, 0.200), (0.200, 0.500), (0.500, 1.000))
 
 
 # ---------------------------------------------------------------- data
@@ -115,8 +121,15 @@ def simulate(room, out_dir, emitters, head, dalpha=None, allow=True):
     if dalpha is not None:
         man = LT.with_extra_absorption(man, np.asarray(dalpha))
         tag = "_fit" + "_".join("%03d" % round(1000 * a) for a in dalpha)
+    if ENGINE:
+        man = dict(man, engine=dict(man.get("engine", {}), **ENGINE))
+        tag += "".join("_%s%s" % (k, v) for k, v in sorted(ENGINE.items()))
     scene = build_scene(man, base)
     cfg = build_config(man)
+    for key, val in ENGINE_SET.items():
+        if not hasattr(cfg, key):
+            raise SystemExit("--set %s: unknown BakeConfig field" % key)
+        setattr(cfg, key, val)
     if not os.path.exists(LT.HRTF):
         raise SystemExit("FABIAN head missing: %s (see data_hrtf/README.md)" % LT.HRTF)
     cfg.hrtf_path = LT.HRTF
@@ -354,6 +367,8 @@ def analyse(ir, fs, k0):
     ke = k0 + int(EARLY_S * fs)
     out["iacc_e"] = [iacc(octs[b, k0:ke], fs) for b in range(len(OCT))]
     out["iacc_l"] = [iacc(octs[b, ke:], fs) for b in range(len(OCT))]
+    out["iacc_windows"] = [[iacc(octs[b, k0 + int(t0 * fs):k0 + int(t1 * fs)], fs)
+                            for t0, t1 in LATE_WINDOWS_S] for b in range(len(OCT))]
     out["iacc_e_broad"] = iacc(ears[k0:ke], fs)
     out["iacc_l_broad"] = iacc(ears[ke:], fs)
     out["coh_late"] = coherence_bands(ears[ke:], fs, THIRDS)
@@ -738,7 +753,22 @@ def main():
                          "(needs the positions, not the measured responses)")
     ap.add_argument("--no-simulate", action="store_true",
                     help="analysis of cached responses only: stop if one is missing")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="override a BakeConfig field of the published configuration (JSON "
+                         "value, repeatable); use a separate --out")
+    ap.add_argument("--engine", action="append", default=[], metavar="KEY=VALUE",
+                    help="a BakeConfig field on top of the manifests (e.g. late_anisotropy=1, "
+                         "seed=7); repeat for several. The WAV names carry them")
     a = ap.parse_args()
+    for item in a.set:
+        key, _, val = item.partition("=")
+        try:
+            ENGINE_SET[key.strip()] = json.loads(val)
+        except ValueError:
+            ENGINE_SET[key.strip()] = val
+    for kv in a.engine:
+        k, _, v = kv.partition("=")
+        ENGINE[k] = json.loads(v) if v not in ("",) else v
     os.makedirs(a.out, exist_ok=True)
     if a.simulate_only:
         for room in a.rooms:

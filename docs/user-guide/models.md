@@ -2,7 +2,8 @@
 
 A model is the 3D geometry of the space you want to simulate. Auralis works
 with triangles. Each triangle belongs to a **layer**. You assign one material
-per layer.
+per layer, and a single surface of a layer can get its own (see
+{doc}`materials`).
 
 ## Supported files
 
@@ -12,7 +13,7 @@ per layer.
 | Odeon `.Par` | Points, surfaces, constants and expressions | Odeon surface names |
 | `.dxf` | 3DFACE, MESH, polyface and polygon meshes, also inside blocks | DXF layers |
 | Rhino `.3dm` | Meshes, and the render meshes of Breps and extrusions | Rhino layers |
-| `.ifc` | Building elements, or the closed shell of one IfcSpace | IFC class and material |
+| `.ifc` | Building elements, or the closed shell of one or more IfcSpaces | IFC class and material |
 | SketchUp `.skp` | Faces of groups and components (SketchUp 2013 to 2020) | SketchUp materials |
 
 When you import a file, you give two things:
@@ -29,11 +30,36 @@ Some formats need extra notes:
   parametric commands (loops, cylinders, revolved surfaces) are refused with a
   message.
 - **IFC models** can be very detailed. By default, spaces, openings,
-  annotations, grids and proxies are left out. You can also import one
-  IfcSpace. Its closed shell then becomes the room, and each face takes the
-  layer of the nearest element.
+  annotations, grids and proxies are left out. You can also import spaces:
+  choose **Spaces** under **Acoustic volume** and tick one or more. The closed
+  shell of the spaces then becomes the room, and each face takes the layer of
+  the nearest element.
+- **Several IfcSpaces** make one room with coupled parts. Where two spaces
+  touch, the common face is open air, and it is not counted twice. An opening
+  in the wall between two ticked spaces becomes an open passage, for example a
+  door. An opening with a window in it stays closed. The import notes list the
+  passages and the closed openings.
 - **SketchUp files** are read by a separate tool. The app tells you how to
   install it if it is missing.
+
+## Generate a room
+
+You can also start without a file. Click **Generate a room** on the home page,
+or choose **Generate a room** at the top of the import dialog. The shapes are:
+
+- a box,
+- a box with inclined walls (one tilt for the four walls, or four tilts),
+- an L, T or U plan,
+- any plan, given as a list of x, y points (an extruded polygon).
+
+Type the dimensions in metres. The 3D view and the volume follow as you type.
+**Layers** sets how the surfaces are grouped. There are three choices: floor,
+ceiling and walls, or one layer per wall, or one layer for everything. Then click **Generate and check**.
+The room goes through the same check as an imported model. It is always
+closed, so both solvers can run.
+
+The same generator is in Python and on the command line. See
+{doc}`../scripting/models` and {doc}`../scripting/cli`.
 
 ## The model check
 

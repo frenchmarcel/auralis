@@ -36,7 +36,7 @@ listener head and the speech level for the STI are set here too.
 | Temperature, humidity | 20 °C, 50 % | Air absorption and speed of sound |
 | Head | Model | The head for binaural output (Model or FABIAN) |
 | Ambisonic order | 2 | Order of the Ambisonics responses, 1 to 5 (4 to 36 channels). See below. |
-| Speech effort, background noise | normal, none | Used for the STI |
+| Speech level, speech effort, background noise | talker, normal, none | Used for the STI. See {doc}`results` |
 | Size-dependent scattering | on | See {doc}`materials` |
 
 ## The transition frequency
@@ -119,6 +119,55 @@ many sources and few seats, the app runs it once per ear and centre of each
 seat instead, by reciprocity, and records every source in the same runs. The
 concert of 47 instruments and 2 seats then takes 6 wave runs instead of 82. The
 app picks whichever needs fewer runs. See {doc}`../engine/wave-solver`.
+
+### Memory and refused runs
+
+The memory comes from the model alone, before any grid is built. It counts the
+bytes each air cell and each wall face takes on the GPU and on the host, as
+measured on real runs. It is within about 10 % of the measured peaks. For an
+open scene it counts the whole box as air, so it can be too high.
+
+What happens when the wave solver does not fit:
+
+- With an automatic transition, the run starts. The engine lowers the
+  transition to the largest one that fits, and says so in the log.
+- With a fixed transition (Advanced mode), the run is refused. The dialog
+  explains why and what to do: lower the transition frequency (it gives a value
+  that fits), use a GPU with more memory, or use more GPUs.
+- **Run anyway** starts it all the same. The engine checks again on the real
+  grid. If the grid really does not fit, the wave band is skipped, loudly, and
+  the pairs use the geometrical solver only.
+
+The free memory is read with `nvidia-smi` and from the system. The app never
+opens a GPU itself to find it.
+
+### Several GPUs
+
+On a machine with several GPUs, the wave solver can split its grid over 2 or 4
+of them. The result is the same, bit for bit, as on one GPU. The app chooses
+the count in two steps:
+
+1. First by memory: the fewest GPUs that hold the run.
+2. Then by time: it takes the next count (2, then 4) while it saves at least
+   10 % of the wave solver time, and at least 5 seconds.
+
+It uses the GPUs with the most free memory. The **GPUs** row of the run dialog
+shows the choice and the reason. You can pick 1, 2 or 4 instead. The estimate
+and the memory follow your choice.
+
+A split costs some time at every step, to exchange the edges of the slabs. It
+pays off only on large grids. Measured on B200 GPUs, the solver time of one wave run:
+
+| Air cells | 1 GPU | 2 GPUs | 4 GPUs |
+|---|---|---|---|
+| 1.2 million | 0.7 s | 1.3 s | 2.3 s |
+| 9.9 million | 5.6 s | 4.5 s | 3.8 s |
+| 81 million | 77 s | 41 s | 23 s |
+| 159 million | 184 s | 96 s | 50 s |
+
+So a small room stays on one GPU. A concert hall at a high transition, or a
+street, takes 2 or 4. When `AURALIS_FDTD_GPUS` is set for the server, it fixes
+the GPUs and the app does not choose (see {doc}`../reference/environment`).
 
 ## Before a run
 

@@ -30,7 +30,7 @@ simulation settings. In a script you set it yourself. See
 | `diffraction_order2` | False | Paths over two parallel edges (thick screens, two screens in a row). None: with `spherical_reflection`, on in an open scene, off in a closed room. |
 | `max_planes` | 48 | Most planes used for image sources |
 | `rbs_scattering` | True | Scattering from the size of each surface |
-| `waterhouse` | False | Geometrical solver alone: lower the diffuse energy of the low octaves to its level far from the walls (the Waterhouse correction). Ignored when the wave solver runs and in open scenes. See {doc}`../engine/geometrical-solver`. |
+| `waterhouse` | False | Geometrical solver alone: the Waterhouse correction of the diffuse energy in the low octaves. It lowers the level of the room by 1 / (1 + S c / (8 V f)) and raises it near walls, edges and corners, where the waves interfere. Ignored when the wave solver runs and in open scenes. See {doc}`../engine/geometrical-solver`. |
 | `weather` | None | Refraction by the weather in an open scene: a sound speed profile, or a dict with `gradient` (1/s) or `temperature_gradient` (K/m) and a wind (`wind_speed`, `wind_height`, `wind_toward_deg`, `roughness`), and `pe_hz`. Curved rays for the direct sound and the flat-ground reflections, the parabolic equation for their low band at long range. Ignored in a closed room. See {doc}`../engine/outdoor-weather`. |
 | `turbulence` | None | Atmospheric turbulence in an open scene: a dict with `mu2` or `sigma_t` (K), `mu2_wind` or `sigma_wind` (m/s), `scale` (m), `spectrum` (`gaussian` or `von_karman`), `half_separation`, `shadow_floor`, `cn2`, `cv2`, `ground_image_energy`. The paths lose part of their coherence with the direct sound, and with `shadow_floor` the energy scattered into the shadow of a screen or of upward refraction joins the echogram. Ignored in a closed room. See {doc}`../engine/outdoor-turbulence`. |
 | `bin_dt` | 0.001 | Time step of the echogram in seconds |
@@ -41,13 +41,14 @@ simulation settings. In a script you set it yourself. See
 ## Late reverberation
 
 The late part of a response is noise shaped by the echogram. The echogram is
-a mean over many rays. These two settings decide how much of the randomness
-of a real diffuse field the noise keeps. See {doc}`../engine/geometrical-solver`.
+a mean over many rays. These settings decide how much of the randomness
+of a real diffuse field the noise keeps, and which directions it has. See {doc}`../engine/geometrical-solver`.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `tail_seed` | `"position"` | Seed of the late noise. `"fixed"`: every source and receiver gets the same noise, so the keys of an animated render cross-fade without beating. `"position"`: the seed also depends on the source and receiver positions, so two positions get independent late parts. With `"fixed"`, two sources at one receiver have the same late noise. Added together, as when the responses of several sources are mixed, their late parts then add coherently: two equal sources give 3 dB too much late energy. |
 | `tail_match` | `"expected"` | How closely the noise follows the echogram. `"window"`: its energy follows the echogram over short windows, which removes most of the natural fluctuation of a diffuse field. `"expected"`: it follows the echogram on average only, so each response keeps the energy fluctuations of a real diffuse field, and with them the spread of EDT and T30 between positions. |
+| `late_anisotropy` | False | Give the late part the spread of its arrival directions, not only their mean. The binaural late part then gets the interaural coherence of that spread, and the Ambisonics channels of degrees 1 and 2 its covariance. The energy and the W channel do not change. Needs the native libraries with `aur_trace3`. Not used by animated renders and receiver maps. |
 
 ## Wave solver
 
@@ -83,6 +84,7 @@ of a real diffuse field the noise keeps. See {doc}`../engine/geometrical-solver`
 | `air_cramer` | True | Speed of sound with humidity (Cramer). False uses the dry formula. |
 | `wave_air` | True | Air absorption in the wave band. The wave solver propagates in air without losses. With this option, each arrival of the wave band at time t is attenuated as ISO 9613-1 gives for the distance c·t. In a reverberation chamber this is 4 to 12 % of the absorption between 250 Hz and 1 kHz. |
 | `air_in_band` | False | Air absorption inside each octave of the late noise, per twelfth of an octave. Without it, each band of the tail decays with the air absorption of its centre frequency. In a very reverberant room this is not enough: within the 8 kHz octave the air absorption changes about three times, and the slower 4 kHz band spills into the 8 kHz octave at their common edge. Off by default, because it changes the decay at 4 to 8 kHz of the published runs. |
+| `air_above_8k` | False | Air absorption above 8 kHz. The top band of the tail and the events otherwise keep the 8 kHz air absorption up to Nyquist, which makes the response too bright and its decay too long above 8 kHz. With this option, every frequency of the tail above 8 kHz decays at its own ISO 9613-1 rate, and each event loses the missing absorption over its own path. With `air_in_band` too, the tail is corrected in every band. Off by default, because it changes the 8 kHz octave of the published runs. |
 
 ## Hardware
 

@@ -68,10 +68,12 @@ tutorials/04_impulse_response_parameters
 :caption: User guide
 
 user-guide/models
+user-guide/3d-views
 user-guide/materials
 user-guide/sources-receivers
 user-guide/simulation-settings
 user-guide/results
+user-guide/parametric-studies
 user-guide/listening
 user-guide/examples
 ```
@@ -100,6 +102,7 @@ engine/equations
 
 scripting/python-api
 scripting/cli
+scripting/mcp
 scripting/models
 scripting/materials-library
 scripting/manifests

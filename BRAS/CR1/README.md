@@ -15,15 +15,18 @@ each room separately, with Eyring.
 
 | Door | Materials | Mean | ≤ 1 JND | T30 | C50 | Ts | Level |
 |---|---|---|---|---|---|---|---|
-| 30.4° | fitted | **2.90** | **29 %** | 4.32 | 2.27 | 3.79 | 1.21 |
-| 4.1° | fitted | **3.89** | **21 %** | 6.79 | 2.22 | 4.93 | 1.61 |
-| 30.4° | initial (blind) | 4.05 | 24 % | 7.33 | 2.60 | 3.97 | 2.31 |
-| 4.1° | initial (blind) | 4.68 | 20 % | 5.61 | 3.61 | 7.08 | 2.41 |
+| 30.4° | fitted | **2.81** | **27 %** | 4.02 | 2.23 | 3.74 | 1.26 |
+| 4.1° | fitted | **3.75** | **22 %** | 6.29 | 2.21 | 4.85 | 1.65 |
+| 30.4° | initial (blind) | 4.13 | 22 % | 7.47 | 2.66 | 4.02 | 2.38 |
+| 4.1° | initial (blind) | 4.75 | 21 % | 5.76 | 3.67 | 7.12 | 2.45 |
 
 With the previous engine defaults (see CR2): 3.01 / 26 % and 3.99 / 18 % with the fitted
 materials, 3.91 / 26 % and 4.46 / 23 % with the initial ones. Over three random seeds, the
-fitted runs gain 0.06 JND on average (2.96 → 2.90 and 3.94 → 3.88), mostly from the air
-absorption now applied to the wave band.
+fitted runs gained 0.06 JND on average (2.96 → 2.90 and 3.94 → 3.88), mostly from the air
+absorption applied to the wave band. The full ISO 9613-1 air absorption of the late part
+(see CR2) then gives 2.81 and 3.75 (seed 4321: 2.83 and 3.78): the reverberation chamber's
+8 kHz decay was too long. With the initial materials it gives 4.13 and 4.75 instead of 4.05
+and 4.68.
 
 ## What remains, and why
 

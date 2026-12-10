@@ -22,7 +22,8 @@ It runs each case, saves its numbers as JSON and draws its figure into
 (`--force` reruns it), so the second command skips the edge diffraction case.
 Each case takes from a few seconds to five minutes on 32 CPU cores. The edge
 diffraction reference takes about two minutes with one process per frequency
-(`--jobs`), and much longer in a single process.
+(`--jobs`), and much longer in a single process. The level at the joint takes
+about half an hour: the geometrical solver runs for some 1 000 receivers.
 
 ## Summary
 
@@ -36,7 +37,7 @@ diffraction reference takes about two minutes with one process per frequency
 | [Helmholtz resonance through a slot](#helmholtz-resonance-through-a-slot) | Wave | Lumped Helmholtz resonator | −2.7 % |
 | [Image sources and radiosity](#image-sources-and-radiosity) | Geometrical | Image sources of all orders, radiosity | C50 0.17 dB, EDT 5.5 % |
 | [Reciprocity](#reciprocity) | Wave | Source and receiver swapped | 0.026 % |
-| [Level at the joint](#level-at-the-joint-between-the-solvers) | Both | Wave band as reference | 0.6 dB (no correction) |
+| [Level at the joint](#level-at-the-joint-between-the-solvers) | Both | Wave band as reference, Waterhouse (1955) near the walls | 2.0 dB in the room at 125 Hz, 2.0 dB near a corner (with the correction) |
 
 The wave solver runs as the engine runs it (`run_low_band`), unless the case
 says otherwise. Its grid step follows the transition frequency fc:
@@ -407,47 +408,108 @@ Below the transition, the result is the wave band. Above it, it is the
 geometrical band. Both must give the same level for the same room. The wave
 band is exact in the limit of a fine grid, so it is the reference here.
 
-**Setup.** A room of 6 × 5 × 3 m of one material (α = 0.12, scattering 0.3).
-A bare box, and the same room with its corners moved by up to 0.4 m and four
-boxes inside. Two or three sources and twelve receivers, at least 1 m from the
-walls (31 and 28 pairs). The wave band runs at fc = 400 Hz with the
-anisotropic correction. The bench is `tools/waterhouse_check.py`.
+**Setup.** Rooms of one material (α = 0.12, scattering 0.3): bare boxes of 30,
+90 and 320 m³, and rooms of 30 to 330 m³ with their corners moved, boxes
+inside, or both. Eight sources and sixteen receivers, all at least 1 m from
+the walls. In the bare 90 and 320 m³ boxes, eight more receivers per group at
+0.1 to 0.8 m from a wall, and at 0.1 to 0.4 m from two walls (an edge) and
+from three (a corner). The wave band runs at fc = 800 Hz with the anisotropic
+correction, so that it holds the 500 Hz octave. At fc = 400 Hz, its level at
+125 and 250 Hz moves by 0.1 dB at most. The bench is
+`tools/waterhouse_check.py`.
 
-**The correction.** Near a wall, the incident and reflected waves interfere,
-and the wall holds more energy than the diffuse-field theory gives it
-(Waterhouse 1955). Far from the walls, the energy density is then lower by the
-factor
+**The exact solution.** Near a rigid wall, the incident and reflected waves
+of a diffuse field interfere. Waterhouse (1955) gave the mean square pressure
+at a distance x from the wall:
+
+$$
+\frac{\langle p^2 \rangle(x)}{\langle p^2 \rangle_\infty} = 1 + \frac{\sin 2kx}{2kx}.
+$$
+
+It doubles at the wall. Near an edge and a corner, the images of the image add
+their own terms (four and eight times the energy). The layer near the walls
+then holds S λ / 8 more volume's worth of energy, with S the wall area. For the
+same decay, the energy far from the walls is lower than the ray model's by
 
 $$
 \frac{1}{1 + \dfrac{S c}{8 V f}},
 $$
 
-with S the wall area and V the volume. The geometrical solver does not see
-this. The `waterhouse` setting applies the factor to its diffuse energy, but
-only when the wave solver is off.
+with V the volume. The geometrical solver sees neither effect. The
+`waterhouse` setting applies both to its diffuse energy, but only when the
+wave solver is off (see {doc}`../engine/geometrical-solver`).
 
-**Result.** Strength G of the geometrical solver minus that of the wave band,
-energy mean over the pairs:
+**Result in the room.** Strength G of the geometrical solver minus that of the
+wave band at the receivers at least 1 m from the walls, energy mean over 48 to
+125 pairs, at 125 / 250 / 500 Hz. The last column is the T30 of the wave band
+over that of the rays, at 125 Hz.
 
-| Room | Correction | 125 Hz | 250 Hz |
-|---|---|---|---|
-| Bare box (90 m³) | none | −0.32 dB | −0.48 dB |
-| | Waterhouse (−1.66 / −0.91 dB) | −1.56 dB | −1.18 dB |
-| Irregular room (95 m³) | none | +0.41 dB | +0.60 dB |
-| | Waterhouse (−1.79 / −0.99 dB) | −0.83 dB | −0.10 dB |
+| Room | Factor at 125 Hz | Alone | Corrected | T30, wave / rays |
+|---|---|---|---|---|
+| Bare box, 30 m³ | −2.2 dB | +0.3 / −0.4 / −0.6 dB | −2.0 / −1.4 / −1.1 dB | 1.39 |
+| Bare box, 90 m³ | −1.7 dB | +0.5 / +0.1 / −0.0 dB | −1.1 / −0.6 / −0.4 dB | 1.33 |
+| Bare box, 320 m³ | −1.2 dB | +0.6 / +0.4 / +0.2 dB | −0.5 / −0.1 / −0.0 dB | 1.27 |
+| Corners moved, 97 m³ | −1.6 dB | +0.9 / +0.6 / −0.1 dB | −0.5 / −0.1 / −0.5 dB | 1.17 |
+| Four boxes inside, 88 m³ | −1.9 dB | +0.7 / +0.5 / +0.3 dB | −1.0 / −0.3 / −0.2 dB | 1.30 |
+| Both, 95 m³ | −1.8 dB | +0.8 / +1.0 / +0.2 dB | −0.7 / +0.3 / −0.2 dB | 1.18 |
+| Both, 87 m³ (other draw) | −1.9 dB | +1.3 / +0.5 / −0.2 dB | −0.4 / −0.3 / −0.6 dB | 1.20 |
+| Both, 31 m³ | −2.4 dB | +2.0 / +1.3 / +0.3 dB | −0.2 / +0.2 / −0.3 dB | 1.28 |
+| Both, 333 m³ | −1.3 dB | +1.0 / +0.7 / −0.1 dB | −0.0 / +0.1 / −0.3 dB | 1.13 |
+
+Over the nine rooms, the mean error goes from +0.9 / +0.5 / +0.0 dB alone to
+−0.7 / −0.2 / −0.4 dB with the correction (mean of the absolute values: 0.9 /
+0.6 / 0.2 dB to 0.7 / 0.4 / 0.4 dB).
+
+**Result near the walls.** In the bare 90 m³ box, G of the geometrical solver
+minus that of the wave band, at 125 / 250 / 500 Hz:
+
+| Receivers | Alone | Corrected |
+|---|---|---|
+| 0.1 m from a wall | −2.3 / −2.6 / −1.9 dB | −1.5 / −1.1 / −0.9 dB |
+| 0.2 m from a wall | −1.2 / −0.9 / +0.8 dB | −0.5 / −0.2 / +0.0 dB |
+| 0.4 m from a wall | −0.9 / +1.0 / +0.3 dB | −1.0 / −0.1 / −0.0 dB |
+| 0.8 m from a wall | +1.6 / +0.3 / +0.4 dB | −0.4 / −0.4 / +0.0 dB |
+| 0.1 m from an edge | −4.8 / −5.5 / −3.6 dB | −1.5 / −1.6 / −1.2 dB |
+| 0.2 m from an edge | −4.3 / −2.9 / +2.0 dB | −1.2 / −0.9 / +0.4 dB |
+| 0.4 m from an edge | −1.8 / +2.5 / +0.4 dB | −0.5 / +0.5 / +0.1 dB |
+| 0.1 m from a corner | −7.9 / −8.2 / −5.1 dB | −1.4 / −1.7 / −1.4 dB |
+| 0.2 m from a corner | −6.7 / −4.6 / +3.7 dB | −1.0 / −1.3 / +0.5 dB |
+| 0.4 m from a corner | −2.7 / +4.1 / +0.2 dB | −0.1 / +0.5 / −0.0 dB |
+
+The 320 m³ box gives the same picture: the largest error falls from 8.9 dB
+to 2.0 dB.
 
 ```{figure} ../figures/verification/waterhouse.png
-:alt: Strength of the geometrical solver minus the wave band, with and without the Waterhouse correction
-:width: 70%
+:alt: Strength of the geometrical solver minus the wave band in the room, and the level near a wall, an edge and a corner
+:width: 100%
 
-Geometrical minus wave strength at 125 Hz.
+Left: geometrical minus wave strength at the receivers in the room. Right: in
+the bare 90 m³ box at 250 Hz, the level near a wall, an edge and a corner over
+that of the room, for the wave band, Waterhouse's diffuse field and the
+geometrical solver.
 ```
 
-- Without the correction, the two solvers agree within 0.6 dB in both rooms.
-- The correction overshoots in these two rooms. The wave band decays more
-  slowly than the rays in a bare box, which raises its level by about as much
-  as the correction removes. This is why the correction is an option and not
-  the default.
+What this shows:
+
+- Near the walls, the wave band follows Waterhouse's pattern. At 250 and
+  500 Hz it stays within 0.7 dB of it in the 320 m³ box and within 1.3 dB in
+  the 90 m³ box. At 125 Hz it is up to 2.4 dB below it at 0.2 to 0.4 m, where
+  the box is still a set of separate modes. The rays give the same level
+  everywhere, so their error reaches 8 dB in a corner. The correction brings
+  every group within 2 dB.
+- In the room, the factor 1 / (1 + S c / (8 V f)) holds at equal decay. The
+  wave band's level over the rays', corrected by its longer T30, matches the
+  factor within 0.3 dB in six rooms out of nine at 125 Hz, and within 0.7 dB in
+  all.
+- But the wave band also decays 13 to 39 % more slowly than the rays at
+  125 Hz. Part of the extra energy goes into that longer tail, not into a lower
+  level. In bare boxes, with their slow modes along the walls, the correction
+  then goes too far, by 0.5 to 2.0 dB at 125 Hz. In the rooms with moved
+  corners or furniture, it stays within about 1 dB. This is why the correction is an
+  option and not the default.
+- An earlier run with two or three sources found the bare box at −0.3 dB
+  alone. With eight sources it is +0.5 ± 0.3 dB: with few sources, the power a
+  source radiates in a room at 125 Hz moves the mean by a decibel.
 
 ## References
 

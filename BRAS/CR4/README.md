@@ -8,11 +8,12 @@ metric and JND as CR2 (`../CR2/README.md`). Data: BRAS, TU Berlin, CC BY-SA 4.0
 
 | Run | Reading | Mean | ≤ 1 JND | T30 | C50 | Ts | Level |
 |---|---|---|---|---|---|---|---|
-| `reference_run/` | published | **1.88** | **35 %** | 2.56 | 1.59 | 2.39 | 0.99 |
+| `reference_run/` | published | **1.84** | **34 %** | 2.32 | 1.60 | 2.39 | 1.08 |
+| (before the full air absorption) | see CR2 | 1.88 | 35 % | 2.56 | 1.59 | 2.39 | 0.99 |
 | (previous defaults) | see CR2 | 1.86 | 37 % | 2.63 | 1.65 | 2.19 | 1.00 |
 | `reference_run_2026-11-10_flatwave/` | no source spectrum in the wave band | 1.89 | 34 % | 2.66 | 1.65 | 2.23 | 1.03 |
 | `reference_run_ears/` | ears, older default | 2.06 | 26 % | 2.94 | 1.73 | 2.38 | 1.21 |
-| `run_initial_omni/` | blind initial materials | 2.26 | 27 % | 3.18 | 1.84 | 2.43 | 1.58 |
+| `run_initial_omni/` | blind initial materials | 2.35 | 25 % | 3.43 | 1.84 | 2.43 | 1.71 |
 
 The readings are defined in CR2. With the ears, Ts and C50 also looked off at mid frequencies, but this came from
 the ears reading and the slow decay, not from missing early energy.
@@ -27,7 +28,7 @@ The simulated T30 is 12-16 % too long from 250 Hz to 2 kHz. Means over the 10 pa
 |---|---|---|---|---|---|---|---|
 | measured | 2.47 | 2.38 | 2.08 | 2.09 | 1.85 | 1.43 | 0.97 |
 | Eyring, fitted materials, with air | 2.31 | 2.40 | 2.09 | 2.10 | 1.87 | 1.41 | 0.82 |
-| simulated, `reference_run/` | 2.63 | 2.72 | 2.42 | 2.36 | 2.08 | 1.60 | 1.12 |
+| simulated, `reference_run/` | 2.63 | 2.71 | 2.42 | 2.35 | 2.05 | 1.60 | 1.05 |
 
 This is the CR3 finding again (`../CR3/README.md`):
 

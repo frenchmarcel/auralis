@@ -752,6 +752,35 @@ frequencies, not averaged over each band.
 
 Code: `air.air_attenuation_db_per_m`, `air.air_energy_factor`.
 
+**Inside the bands and above 8 kHz.** The echogram and the events carry
+$\alpha_{air}$ at the band centres. The top band of the synthesis runs from
+5.7 kHz up to Nyquist, so without a correction every frequency above 8 kHz
+decays with the 8 kHz value. At 16 kHz, air absorbs about three times more.
+Two options correct this. Both use the ISO 9613-1 formula above, with the
+temperature, humidity and pressure of the configuration. Nothing is fitted.
+
+Sound that arrives at time $t$ has travelled $c t$. The late noise of band $b$
+is split into twelfth octaves $k$ with centres $f_k$. Each one gets, on top of
+the band envelope, the amplitude factor
+
+$$
+g_k(t) = \exp\!\left(-\tfrac{1}{2}\,(m(f_k) - m(f_b))\, c\, t\right),
+\qquad m(f) = \frac{\ln 10}{10}\,\alpha_{air}(f).
+$$
+
+With `air_in_band`, every twelfth octave of every band gets $g_k$. With
+`air_above_8k`, only the twelfth octaves of the top band at or above 8 kHz get
+it, and the rest of the noise is unchanged. With both, `air_in_band` covers the
+noise. An event (direct sound, image source, diffracted path) at time $t$ gets,
+above 8 kHz, the factor $10^{-(\alpha_{air}(f) - \alpha_{air}(8\,\text{kHz}))\, c t / 20}$
+on its spectrum, the absorption over its own path that its band amplitudes
+miss. `air_above_8k` applies this to the events. The noise is matched to the
+echogram before the factors are applied, so they act on top of the matched
+envelope.
+
+Code: `air.air_subbands`, `air.masked_noise`, `air.event_air_db_per_s`,
+`pipeline.synthesis_air_model`.
+
 ### Speed of sound
 
 By default (`air_cramer`), the speed of sound comes from Cramer (1993), with

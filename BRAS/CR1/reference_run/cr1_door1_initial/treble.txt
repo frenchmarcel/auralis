@@ -1,2 +1,2 @@
-runs/pub/cr1_door1_dodecahedron_initial31_dir/report.csv, octaves 125-4k, mean of the microphones
-  T30 29.2 %  EDT 65.4 %  Ts 67.7 %  C80 -1.07 dB  T20 49.3 %  C50 -0.38 dB  D50 -0.03
+runs/pub2/cr1_door1_dodecahedron_initial31_dir/report.csv, octaves 125-4k, mean of the microphones
+  T30 29.4 %  EDT 65.5 %  Ts 67.8 %  C80 -1.06 dB  T20 49.3 %  C50 -0.36 dB  D50 -0.03

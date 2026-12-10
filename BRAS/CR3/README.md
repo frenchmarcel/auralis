@@ -8,11 +8,12 @@ CC BY-SA 4.0 (`../LICENSE.md`).
 
 | Run | Reading | Mean | ≤ 1 JND | T30 | C50 | Ts | Level |
 |---|---|---|---|---|---|---|---|
-| `reference_run/` | published | **1.49** | **42 %** | 1.92 | 1.46 | 1.27 | 1.29 |
+| `reference_run/` | published | **1.50** | **41 %** | 1.88 | 1.46 | 1.27 | 1.39 |
+| (before the full air absorption) | see CR2 | 1.49 | 42 % | 1.92 | 1.46 | 1.27 | 1.29 |
 | (previous defaults) | see CR2 | 1.51 | 40 % | 1.98 | 1.55 | 1.29 | 1.19 |
 | `reference_run_2026-11-10_flatwave/` | no source spectrum in the wave band | 1.49 | 40 % | 1.97 | 1.56 | 1.29 | 1.15 |
 | `reference_run_ears/` | ears, older default | 1.85 | 38 % | 3.34 | 1.51 | 1.30 | 1.26 |
-| `run_initial_omni/` | blind initial materials | 2.81 | 31 % | 5.22 | 1.67 | 2.25 | 2.10 |
+| `run_initial_omni/` | blind initial materials | 2.86 | 29 % | 5.29 | 1.67 | 2.25 | 2.22 |
 
 The readings are defined in CR2.
 
@@ -26,7 +27,7 @@ The simulated T30 is 10-14 % too long from 250 Hz to 2 kHz. Means over the 10 pa
 |---|---|---|---|
 | measured | 1.30 | 1.33 | 1.32 |
 | Eyring, fitted materials, with air | 1.28 | 1.33 | 1.32 |
-| simulated, `reference_run/` | 1.46 | 1.48 | 1.45 |
+| simulated, `reference_run/` | 1.46 | 1.48 | 1.44 |
 
 - **The fitted materials are an Eyring calibration.** BRAS matched them to the measured T30
   with Eyring's formula, which assumes a diffuse field. On our model, Eyring with ISO 9613-1 air

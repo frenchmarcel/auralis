@@ -99,6 +99,7 @@ Install them as pip extras, for example `pip install -e ".[app,notebooks]"`.
 | `skp` | openskp | Reading SketchUp models (Python 3.10 or later) |
 | `formats` | All four readers | |
 | `plot` | matplotlib | `plot()` on results |
+| `mcp` | The MCP Python SDK | `auralis mcp`, for AI assistants (Python 3.10 or later) |
 | `notebooks` | Jupyter, matplotlib, pandas | The tutorials |
 | `dev` | pytest | The tests |
 | `docs` | Sphinx and its extensions | Building this documentation |

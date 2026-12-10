@@ -32,11 +32,11 @@ omni microphone of BRAS, in true octave bands.
 
 | Scene | Room | Mean error | Share within 1 JND |
 |---|---|---|---|
-| CR2 | Seminar room | 1.10 JND | 64 % |
-| CR3 | Chamber music hall | 1.49 JND | 42 % |
-| CR4 | Auditorium | 1.88 JND | 35 % |
-| CR1 | Coupled rooms, door at 30.4° | 2.90 JND | 29 % |
-| CR1 | Coupled rooms, door at 4.1° | 3.89 JND | 21 % |
+| CR2 | Seminar room | 1.14 JND | 62 % |
+| CR3 | Chamber music hall | 1.50 JND | 41 % |
+| CR4 | Auditorium | 1.84 JND | 34 % |
+| CR1 | Coupled rooms, door at 30.4° | 2.81 JND | 27 % |
+| CR1 | Coupled rooms, door at 4.1° | 3.75 JND | 22 % |
 
 What is known about the remaining errors:
 

@@ -15,7 +15,8 @@ within 1 JND. Parameters use the omni response, like the BRAS microphone, in tru
 
 | Run | Reading | Mean | ≤ 1 JND | T30 | C50 | Ts | Level |
 |---|---|---|---|---|---|---|---|
-| `reference_run/` | published | **1.10** | **64 %** | 1.15 | 1.17 | 0.97 | 1.12 |
+| `reference_run/` | published | **1.14** | **62 %** | 1.24 | 1.17 | 0.98 | 1.17 |
+| (before the full air absorption) | air of each band centre only | 1.10 | 64 % | 1.15 | 1.17 | 0.97 | 1.12 |
 | (previous defaults) | one tail seed for every pair, tail matched per window, no air in the wave band | 1.09 | 67 % | 1.11 | 1.10 | 1.01 | 1.14 |
 | `reference_run_2026-11-10_flatwave/` | no source spectrum in the wave band | 1.07 | 68 % | 1.10 | 1.10 | 1.01 | 1.06 |
 | `reference_run_ears/` | ears, older default | 1.15 | 61 % | 1.09 | 1.16 | 0.96 | 1.41 |
@@ -23,9 +24,16 @@ within 1 JND. Parameters use the omni response, like the BRAS microphone, in tru
 - **Published:** omni metrics and the current engine defaults: size-dependent scattering
   (`rbs_scattering`, exact against image sources and radiosity,
   `../../tools/ga_reference_box.py`), a 16 Hz subsonic cut on the wave band, the speed of
-  sound of humid air (Cramer), air absorption in the wave band (`wave_air`), and a late tail
+  sound of humid air (Cramer), air absorption in the wave band (`wave_air`), a late tail
   that is one realisation of a diffuse field per position (`tail_seed="position"`,
-  `tail_match="expected"`).
+  `tail_match="expected"`), the ISO 9613-1 air absorption of every frequency of the late
+  part and of the events (`air_in_band`, `air_above_8k`), and the directional spread of the
+  late field (`late_anisotropy`, no effect on the omni response).
+- **Full air absorption:** before, each synthesis band decayed with the air of its centre,
+  and the top band with the 8 kHz air up to 22 kHz. The T30 per third octave at 10 / 12.5 /
+  16 kHz was then 33 / 83 / 146 % too long; it is now within about 10 %. The octave score
+  moves by +0.04 here, −0.04 in CR4 and −0.09 to −0.14 in CR1: the octave levels are relative
+  to their sum, and the 8 kHz octave now loses about 0.5 dB.
 - **Previous defaults:** every pair had the same tail noise, matched to the echogram over short
   windows. The EDT then hardly changed from one position to the next: its standard deviation
   over the 10 pairs was 0.011 / 0.010 / 0.005 s at 1 / 2 / 4 kHz, against 0.059 / 0.049 /

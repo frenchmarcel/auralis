@@ -9,7 +9,7 @@ See {doc}`python-api` for a guided tour.
 
 ```{eval-rst}
 .. autoclass:: auralis.Room
-   :members: shoebox, from_file, from_manifest, layers, materials, missing_materials,
+   :members: shoebox, from_file, from_model, from_manifest, layers, materials, missing_materials,
       set_material, set_materials, triangles, face_areas, area, layer_areas, bbox,
       is_closed, volume, reverberation_estimate
 
@@ -23,13 +23,27 @@ See {doc}`python-api` for a guided tour.
    :members: engine_def
 
 .. autoclass:: auralis.Simulation
-   :members: from_manifest, from_app, mode, manifest, config, estimate, run
+   :members: from_manifest, from_app, mode, manifest, config, estimate, run, sweep
 
 .. autoclass:: auralis.Results
    :members: keys, fs, ir_scale, table, plot, save, load, from_app
 
 .. autoclass:: auralis.PairResult
    :members: table, response, save_wav, auralize, plot
+
+.. autoclass:: auralis.Vary
+   :members: material, thickness, flow_resistivity, scattering, source_position,
+      receiver_position, transition, parse, from_dict
+
+.. autoclass:: auralis.Study
+   :members: variants, variant_labels, variant_simulation, estimate, run
+
+.. autoclass:: auralis.StudyResults
+   :members: labels, reuse_summary, parameters, values, table, plot, save, load
+
+.. autofunction:: auralis.study.line
+
+.. autofunction:: auralis.study.grid
 
 .. autofunction:: auralis.parameters
 
@@ -54,6 +68,20 @@ See {doc}`models`.
 .. autofunction:: auralis.io.supported_formats
 
 .. autofunction:: auralis.io.write_obj
+
+.. autofunction:: auralis.io.roomgen.generate
+
+.. autofunction:: auralis.io.roomgen.box
+
+.. autofunction:: auralis.io.roomgen.inclined_box
+
+.. autofunction:: auralis.io.roomgen.l_shape
+
+.. autofunction:: auralis.io.roomgen.t_shape
+
+.. autofunction:: auralis.io.roomgen.u_shape
+
+.. autofunction:: auralis.io.roomgen.extruded_polygon
 ```
 
 ## Material library

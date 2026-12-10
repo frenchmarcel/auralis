@@ -94,63 +94,89 @@ the late part decides how much of this the simulation keeps.
 
 The defaults are `"position"` and `"expected"`. See {doc}`../reference/settings`.
 
+**Directions of the late part.** By default the tracer keeps one mean arrival
+direction per millisecond. A field that runs along a hall, coming from the
+stage and from the back, has a mean near zero, so it looks diffuse. With
+`late_anisotropy` (off by default), the tracer also sums, per millisecond,
+the fourth powers and products of the arrival directions (15 numbers). They
+give the spread of the directions up to spherical harmonics of degree 4. The
+binaural late part then gets the interaural coherence of that spread,
+computed with the HRTF set, instead of the coherence of a diffuse field. The
+Ambisonics channels of degrees 1 and 2 get its covariance. The energy and
+the W channel do not change.
+
+Degree 4 carries the coherence well up to the 1 kHz octave. At 2 kHz and
+above, the coherence of a head depends on finer details of the directions,
+so the late part stays close to diffuse there.
+
 **Outputs.**
 
 - Binaural, for headphones (two channels).
 - Stereo, for a pair of loudspeakers.
 - Ambisonics, ACN order with SN3D normalisation, from order 1 to 5.
 
-## Low octaves far from the walls (Waterhouse)
+## Low octaves and the walls (Waterhouse)
 
-Near a wall, the sound that arrives and the sound that leaves interfere. In the
-low octaves this zone is a large part of the room, and it holds more energy
-than the rest. For the same decay, the energy far from the walls is lower than
-the diffuse-field value of the ray model. Waterhouse (1955) gave the factor
-1 / (1 + S c / (8 V f)), with V the volume, S the area of the boundaries, c the
-speed of sound and f the frequency. In a 6 × 5 × 3 m box it is −1.7 dB at
-125 Hz and −0.9 dB at 250 Hz. In the BRAS rooms it is −1.7, −1.4 and −0.9 dB
-at 125 Hz (CR2, CR3, CR4).
+Near a wall, the sound that arrives and the sound that leaves interfere. The
+ray model adds their energies and misses this. Waterhouse (1955) worked out
+the diffuse field near a rigid wall. Its mean square pressure is
+1 + j0(2kx) times the value far from the walls, with x the distance to the
+wall, k the wave number and j0(u) = sin(u) / u. It doubles at the wall
+(+3 dB). Near an edge and a corner, the images of the image add their own
+terms: four times the energy in an edge, eight times in a corner. The pattern
+dips by about 1 dB at 2kx ≈ 4.5 before it fades.
 
-The setting `waterhouse` applies this factor when the geometrical solver runs
-alone. It scales the echogram of the rays in each octave, with the factor
-averaged over the octave. The direct sound and the image sources keep their
-energy. The impulse response, G, SPL and all the parameters follow, and so do
-receiver grids and animated renders. Auralis measures V and S on a voxel grid
-of the air around the source. Thin panels count on both sides. In an open
-scene, nothing changes. With the wave solver, the setting is ignored, because
-the wave band gives the low octaves their level.
+This has two effects on the ray model.
 
-It is off by default. The measurements below say why.
+- **Near the walls.** A receiver within about a wavelength of a wall, an edge
+  or a corner hears more than the rays give it. At 0.1 m from a corner, the
+  wave band is 7 to 9 dB above its level in the middle of the room at 125 Hz
+  and 250 Hz. The rays give the same level everywhere.
+- **In the room.** The layer near the walls holds S λ / 8 more volume's worth
+  of energy, with S the boundary area and λ the wavelength. For the same
+  decay, the energy far from the walls is lower than the ray model's by the
+  factor 1 / (1 + S c / (8 V f)), with V the volume, c the speed of sound and
+  f the frequency. In a 6 × 5 × 3 m box it is −1.7 dB at 125 Hz and −0.9 dB at
+  250 Hz. In the BRAS rooms it is −1.7, −1.4 and −0.9 dB at 125 Hz (CR2, CR3,
+  CR4).
 
-**Rooms with the same material everywhere** (α = 0.12, scattering 0.3), bare
-boxes and irregular rooms (corners moved by up to 8 % of the size, two to
-eight boxes inside). Receivers are at least 1 m from the walls (0.8 m in the
-smallest rooms, 1.5 m in the largest), with 16 to 36 source and receiver pairs
-per room. The table gives the geometrical solver alone minus the wave band, in
-G at 125 Hz and 250 Hz (energy mean over the pairs). The wave band uses the
-anisotropic conformal correction, which gives the same result at two grid
-sizes. Its grid holds the 250 Hz octave in the two smaller rooms only.
+The setting `waterhouse` applies both when the geometrical solver runs alone.
+It scales the echogram of the rays in each octave. The direct sound and the
+image sources keep their energy. The impulse response, G, SPL and all the
+parameters follow, and so do receiver grids and animated renders (the term
+near the walls follows the receiver at each key).
 
-| Room | Without | With | T30 at 125 Hz, wave band / rays |
-|---|---|---|---|
-| Bare box, 30 m³ | +0.6 / +0.1 dB | −1.0 / −0.8 dB | 0.89 / 0.68 s |
-| Bare box, 90 m³ | +0.1 / −0.2 dB | −1.1 / −0.9 dB | 1.23 / 0.96 s |
-| Bare box, 320 m³ | +0.1 dB | −0.9 dB | 1.75 / 1.39 s |
-| Bare box, 1150 m³ | −0.2 dB | −0.8 dB | 2.47 / 2.10 s |
-| Irregular room, 29 m³ | +2.1 / +2.3 dB | +0.0 / +1.1 dB | 0.72 / 0.59 s |
-| Irregular room, 89 m³ | +1.6 / +0.9 dB | +0.2 / +0.1 dB | 1.01 / 0.86 s |
-| Irregular room, 321 m³ | +1.1 dB | +0.1 dB | 1.42 / 1.30 s |
-| Irregular room, 1161 m³ | +0.6 dB | −0.0 dB | 2.12 / 2.04 s |
+- The room factor is averaged over the octave. Auralis measures V and S on a
+  voxel grid of the air around the source. Thin panels count on both sides.
+- The term near the walls sums 1 + w j0(k L) over the receiver's images in
+  the walls it sees by a specular reflection, and over their images in the
+  walls that meet them at 60 to 120 degrees (edges and corners). L is the
+  distance from the receiver to the image. The weight w is 2 R / (1 + R²) per
+  reflection, with R = √(1 − α), and a wall smaller than the first Fresnel
+  zone of the path (area π λ L / 4) counts for its share of that zone. Images
+  farther than 1.2 wavelengths are left out of a band. The term is averaged
+  over the octave.
 
-With the default conformal correction of closed rooms, the wave band is less
-reliable here. It damps the low end, and its level moves with the grid by up
-to 0.7 dB. Against it, the correction helps in 8 of the 12 comparisons and
-goes too far in the other 4 (in the 90 m³ box, +1.1 → −0.1 dB at 125 Hz but
-−1.5 → −2.2 dB at 250 Hz).
+In an open scene, nothing changes. With the wave solver, the setting is
+ignored, because the wave band gives the low octaves their level.
+
+It is off by default. The checks against the wave band are in
+{doc}`../validation/exact-solutions` (level at the joint). In short:
+
+- Near walls, edges and corners, the term removes most of the error. At
+  0.1 m from a corner, the rays alone are 8 to 9 dB below the wave band at
+  125 Hz and 250 Hz, and within 2 dB with the correction.
+- In the middle of the room, the room factor is right at equal decay. But the
+  wave band also decays 13 to 39 % more slowly than the rays at 125 Hz, so part
+  of the energy goes into a longer tail rather than a lower level. In bare
+  boxes the correction then goes too far, by 0.5 to 2 dB at 125 Hz. In rooms
+  with an irregular shape or furniture, it lands within about 1 dB.
 
 **BRAS rooms** (measured materials, dodecahedron source, 10 pairs each), with
 the wave band at a 400 Hz transition so that it holds the whole 125 Hz and
-250 Hz octaves. The rays alone minus the hybrid, in G:
+250 Hz octaves. The rays alone minus the hybrid, in G, with the room factor
+alone. The term near the walls lowers these receivers by about 0.2 dB at
+125 Hz (they are 1.2 m above the floor) and leaves 250 Hz unchanged.
 
 | Room | Wave band | 125 Hz, without / with | 250 Hz, without / with | T30 at 125 Hz, hybrid / rays |
 |---|---|---|---|---|
@@ -162,24 +188,9 @@ the wave band at a 400 Hz transition so that it holds the whole 125 Hz and
 | CR4 | default | +1.4 / +0.7 dB | +1.4 / +1.1 dB | 2.01 / 2.72 s |
 
 Against the published hybrid (its own transition: 447, 187 and 142 Hz), the
-gap at 125 Hz goes from +3.2, +3.6 and +3.4 dB to +1.9, +2.5 and +2.7 dB.
-
-What this shows:
-
-- In the irregular rooms, the correction brings the rays to within 0.2 dB of
-  the wave band at 125 Hz, at every size.
-- In the bare boxes, it goes too far by 0.8 to 1.1 dB. A bare box decays 20 to
-  30 % more slowly in the wave band than with the rays: its modes along the
-  walls lose little energy. For the same decay, the energy of the wave band
-  still follows the factor (1.0 to 1.9 dB below the rays at 125 Hz in the 30,
-  90 and 320 m³ boxes, against 1.2 to 2.2 dB from the formula). The slower
-  decay raises the level by about as much.
-- In the BRAS rooms, the correction brings the rays closer to the hybrid in
-  every case, but a gap stays: 0.1 to 1.0 dB at 125 Hz against the converged
-  wave band, 0.7 to 1.4 dB at 250 Hz. Its cause is not known.
-
-So the correction helps in the rooms with an irregular shape or furniture,
-and goes too far in bare rooms with parallel walls. It stays off by default.
+gap at 125 Hz goes from +3.2, +3.6 and +3.4 dB to +1.9, +2.5 and +2.7 dB. The
+gap that stays (0.1 to 1.0 dB at 125 Hz, 0.7 to 1.4 dB at 250 Hz against the
+converged wave band) has no known cause.
 
 `tools/waterhouse_check.py` runs the room measurements, and
 `BRAS/bras_waterhouse.py` the BRAS rooms.

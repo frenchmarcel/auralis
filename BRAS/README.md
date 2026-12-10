@@ -26,10 +26,10 @@ commands, the experiment script, and the figures in `figures/`.
 | Scene | Folder | Result | Other readings |
 |---|---|---|---|
 | Reflection from an infinite plane | `RS1/` | 3 conditions, anisotropic conformal, converged grid, transducer heights of each condition and woofer source point. Absorber 0.825 (Treble: 0.63), diffuser 0.826 (Treble: 0.81) | without the position fixes: absorber 0.632, diffuser 0.263 |
-| Small room (seminar room) | `CR2/` | 10 pairs. 1.10 JND, 64 % | ears, older default: 1.15 JND, 61 % |
-| Medium room (chamber music hall) | `CR3/` | 1.49 JND, 42 % | ears, older default: 1.85 JND, 38 %. Blind materials: 2.81 JND, 31 % (omni), 3.08 JND, 30 % (ears) |
-| Large room (auditorium) | `CR4/` | 1.88 JND, 35 % | ears, older default: 2.06 JND, 26 %. Blind materials: 2.26 JND, 27 % (omni), 2.52 JND, 20 % (ears) |
-| Coupled rooms | `CR1/` | door at 30.4°: 2.90 JND, 29 %. Door at 4.1°: 3.89 JND, 21 % | blind materials: 4.05 JND, 24 % and 4.68 JND, 20 % |
+| Small room (seminar room) | `CR2/` | 10 pairs. 1.14 JND, 62 % | ears, older default: 1.15 JND, 61 % |
+| Medium room (chamber music hall) | `CR3/` | 1.50 JND, 41 % | ears, older default: 1.85 JND, 38 %. Blind materials: 2.86 JND, 29 % (omni), 3.08 JND, 30 % (ears) |
+| Large room (auditorium) | `CR4/` | 1.84 JND, 34 % | ears, older default: 2.06 JND, 26 %. Blind materials: 2.35 JND, 25 % (omni), 2.52 JND, 20 % (ears) |
+| Coupled rooms | `CR1/` | door at 30.4°: 2.81 JND, 27 %. Door at 4.1°: 3.75 JND, 22 % | blind materials: 4.13 JND, 22 % and 4.75 JND, 21 % |
 | Diffraction (infinite edge) | `RS5/` | hybrid FDTD + UTD, source at the woofer: IL 0.76 (0.91 in 1/3 oct) | absolute TF 0.64. Until 2026-12-01: IL 0.71, TF 0.52 |
 | Diffraction (finite object) | `RS6/` | FDTD fc=2000, anisotropic conformal, source at the woofer: IL 0.89 in 1/3 oct | narrowband TF 0.67. Until 2026-12-01: IL 0.84, TF 0.61 |
 | Seat-dip effect | `RS7/` | FDTD fc=2000, resonant walls, anisotropic conformal, source at the woofer: IL 0.90 in 1/3 oct | narrowband TF 0.77. Until 2026-12-01: IL 0.89 |
