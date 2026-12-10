@@ -41,6 +41,8 @@ class LibraryMaterial:
     description: str = ""
     clipped: bool = False
     physical: dict | None = field(default=None, compare=False, hash=False)
+    # {"f", "alpha"}: the third-octave table the octaves come from (the wave band follows it)
+    absorption_thirds: dict | None = field(default=None, compare=False, hash=False)
 
     @property
     def absorption_full(self):
@@ -57,7 +59,9 @@ class LibraryMaterial:
                 "transmission": list(self.transmission), "source": self.source,
                 "license": self.license, "redistributable": self.redistributable,
                 "description": self.description, "clipped": self.clipped,
-                "physical": None if self.physical is None else dict(self.physical)}
+                "physical": None if self.physical is None else dict(self.physical),
+                "absorption_thirds": None if self.absorption_thirds is None
+                else {k: list(v) for k, v in self.absorption_thirds.items()}}
 
 
 def _transmission(d):
@@ -80,7 +84,7 @@ def from_dict(d):
         license=d.get("license", lib.get("license", "")),
         redistributable=bool(d.get("redistributable", lib.get("redistributable", False))),
         description=d.get("description", ""), clipped=bool(d.get("clipped", False)),
-        physical=d.get("physical"))
+        physical=d.get("physical"), absorption_thirds=d.get("absorption_thirds"))
 
 
 _CACHE = {}

@@ -16,6 +16,10 @@ PRA_FILE = os.path.join(DATA_DIR, "pyroomacoustics_materials.json")
 # data_odeon folder, or AURALIS_ODEON_MATERIALS) and never shipped with the package.
 ODEON_FILE = os.path.join(os.path.dirname(PACKAGE), "data_odeon", "raw", "Material.Li8")
 ODEON_ENV = "AURALIS_ODEON_MATERIALS"
+# The BRAS room materials: a CC BY-SA table in a checkout's BRAS folder (kept apart from the MIT
+# package data), written by BRAS/bras_material_library.py.
+BRAS_ROOMS_FILE = os.path.join(os.path.dirname(PACKAGE), "BRAS", "materials",
+                               "bras_rooms_materials.json")
 
 LIBRARIES = {
     "auralis": {"id": "auralis", "name": "Auralis presets", "redistributable": True,
@@ -31,6 +35,11 @@ LIBRARIES = {
     "bras": {"id": "bras", "name": "BRAS measured materials (local)", "redistributable": False,
              "license": "BRAS database (TU Berlin), CC BY-SA 4.0: credit, share-alike for "
                         "derived tables (DepositOnce record v3)"},
+    "bras_rooms": {"id": "bras_rooms", "name": "BRAS room materials (TU Berlin, CC BY-SA 4.0)",
+                   "redistributable": True,
+                   "license": "CC BY-SA 4.0, BRAS (TU Berlin): Brinkmann, Aspöck, Ackermann, "
+                              "Lepa, Vorländer and Weinzierl. Credit them; derived tables stay "
+                              "CC BY-SA"},
     "custom": {"id": "custom", "name": "My materials", "redistributable": True,
                "license": "user"},
 }
@@ -163,7 +172,31 @@ def odeon_materials(path=None):
     return out
 
 
+def bras_room_materials(path=BRAS_ROOMS_FILE):
+    """The BRAS room materials (CR1-CR4, initial and fitted estimates) when the table of a
+    checkout is present, else []. Each keeps its third-octave table (the wave band follows
+    it); its octaves are the means of their thirds, as the BRAS bench manifests."""
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        table = json.load(fh)
+    out = []
+    for e in table["materials"]:
+        sc = e["scattering_octaves"]
+        m = material_dict("bras_rooms:" + e["key"], "bras_rooms", e["name"], e["category"],
+                          e["absorption"], float(np.mean(sc)), table["credit"],
+                          description="%s Scattering per octave: %s (the mean is the default)."
+                          % (e["description"], ", ".join("%.2f" % x for x in sc)),
+                          a63=e.get("absorption_63"))
+        m["absorption_thirds"] = {"f": list(e["absorption_thirds"]["f"]),
+                                  "alpha": np.clip(e["absorption_thirds"]["alpha"], 0.0,
+                                                   ALPHA_MAX).round(4).tolist()}
+        out.append(m)
+    return out
+
+
 def builtin_materials(local=True):
-    """Every built-in entry, in library order; `local` adds the Odeon library if present."""
+    """Every built-in entry, in library order; `local` adds what a checkout holds besides the
+    package: the Odeon library if present, and the BRAS room materials."""
     out = preset_materials() + ground_materials() + pyroomacoustics_materials()
-    return out + odeon_materials() if local else out
+    return out + odeon_materials() + bras_room_materials() if local else out

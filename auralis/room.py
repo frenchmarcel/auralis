@@ -51,11 +51,13 @@ class Material:
     physical: optional physical model in the material library's format (for example
     {"type": "porous", "model": "miki", "sigma": ..., "thickness_mm": ..., "air_gap_mm": ...});
     the wave solver and the complex reflections use it, the rays keep `absorption`.
+    absorption_thirds: optional {"f", "alpha"} third-octave table behind `absorption`; the
+    wave solver follows it instead of the octaves.
     A material given by alpha only gets the physical model that reproduces its alphas in the
     wave solver (the engine's material inference)."""
 
     def __init__(self, absorption, scattering=0.1, transmission=0.0, name=None,
-                 absorption_63=None, physical=None):
+                 absorption_63=None, physical=None, absorption_thirds=None):
         a = _bands(absorption, "absorption")
         self.absorption = [a] * len(BANDS_HZ) if isinstance(a, float) else a
         self.scattering = _bands(scattering, "scattering")
@@ -63,6 +65,9 @@ class Material:
         self.name = name
         self.absorption_63 = None if absorption_63 is None else float(absorption_63)
         self.physical = dict(physical) if physical else None
+        self.absorption_thirds = ({"f": [float(x) for x in absorption_thirds["f"]],
+                                   "alpha": [float(x) for x in absorption_thirds["alpha"]]}
+                                  if absorption_thirds else None)
         self._manifest = None          # an engine manifest entry kept as is (from_manifest)
 
     def __repr__(self):
@@ -115,7 +120,8 @@ class Material:
         return cls(list(_field(entry, "absorption")), scattering=sc,
                    name=_field(entry, "name") or _field(entry, "id"),
                    absorption_63=_field(entry, "absorption_63"),
-                   physical=dict(phys) if phys else None)
+                   physical=dict(phys) if phys else None,
+                   absorption_thirds=_field(entry, "absorption_thirds"))
 
     @classmethod
     def from_manifest_entry(cls, entry, name=None):
@@ -133,9 +139,12 @@ class Material:
 
     def entry(self):
         """This material as a library entry (the format of the web app's material library)."""
-        return {"name": self.name, "absorption": list(self.absorption),
-                "absorption_63": self.absorption_63, "scattering": self.scattering,
-                "transmission": self.transmission, "physical": self.physical}
+        d = {"name": self.name, "absorption": list(self.absorption),
+             "absorption_63": self.absorption_63, "scattering": self.scattering,
+             "transmission": self.transmission, "physical": self.physical}
+        if self.absorption_thirds:
+            d["absorption_thirds"] = self.absorption_thirds
+        return d
 
     def manifest_entry(self, scattering=None):
         """Engine manifest entry of this material (auralis.engine.project format)."""
@@ -297,6 +306,20 @@ class Room:
             raise ImportError("reading %s files needs the model readers of auralis.io, which "
                               "are not installed; convert the model to OBJ or install "
                               "auralis with its model readers" % (ext or "these"))
+        if materials is not None:
+            room.set_materials(materials)
+        return room
+
+    @classmethod
+    def from_model(cls, model, materials=None, name=None):
+        """A room from an `auralis.io.Model`: a loaded file or a generated room
+        (`auralis.io.generate_room`). Its layers become the room's layers. `materials` maps
+        layers to materials; one Material or name sets every layer."""
+        room = cls(model.vertices, model.faces, model.face_layer, model.layer_names,
+                   name=name or (os.path.splitext(os.path.basename(model.path))[0]
+                                 if getattr(model, "path", None) else "room"))
+        if materials is not None and not isinstance(materials, dict):
+            materials = {n: materials for n in room.layer_names}
         if materials is not None:
             room.set_materials(materials)
         return room

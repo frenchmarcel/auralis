@@ -9,6 +9,7 @@ _LAZY = {
     "PairResult": "results", "Results": "results", "parameters": "results",
     "auralize": "results",
     "info": "_info",
+    "Study": "study", "StudyResults": "study", "Vary": "study",
 }
 
 __all__ = ["__version__"] + sorted(_LAZY)

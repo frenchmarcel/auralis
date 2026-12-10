@@ -45,6 +45,8 @@ app = [
     "ifcopenshell>=0.8; sys_platform != 'linux' or platform_machine != 'aarch64'",
 ]
 plot = ["matplotlib"]
+# the MCP server (auralis mcp): the official Model Context Protocol SDK needs Python 3.10
+mcp = ["mcp>=1.2; python_version >= '3.10'"]
 notebooks = ["jupyter", "matplotlib", "pandas"]
 dev = ["pytest"]
 docs = [

@@ -12,7 +12,7 @@ import numpy as np
 BAND_COLUMNS = ("125", "250", "500", "1k", "2k", "4k", "8k")
 BAND_KEYS = ("T20", "T30", "EDT", "C50", "C80", "D50", "Ts_ms", "G_db", "SPL_db", "JLF", "LJ_db",
              "STI_signal_db", "decay_range_db")
-SINGLE_KEYS = ("STI", "SPL_dbz", "SPL_dba", "SPL_dbc")
+SINGLE_KEYS = ("STI", "STI_band", "SPL_dbz", "SPL_dba", "SPL_dbc")
 FORMAT = "auralis-results"
 PLAYBACK_PEAK = 0.9
 
@@ -323,6 +323,8 @@ class Results:
             for which, fn in e.get("files", {}).items():
                 x, _fs = read_wav(os.path.join(folder, fn))
                 arrays[which] = x[:, 0] if which == "omni" else x
+            if not arrays:                 # saved with wav=False: parameters only
+                arrays = {"binaural": np.zeros((0, 2)), "omni": np.zeros(0)}
             pairs.append(PairResult(e["source"], e["receiver"], arrays.get("binaural"), e["fs"],
                                     e["parameters"], ambisonic=arrays.get("ambisonic"),
                                     omni=arrays.get("omni"), transition_hz=e.get("transition_hz"),

@@ -399,10 +399,12 @@ class Simulation:
         return presets.ambisonic_order(self.settings)
 
     # -- estimate ------------------------------------------------------------
-    def estimate(self, gpu=None):
+    def estimate(self, gpu=None, gpus="auto"):
         """Rough run time and wave-solver size before a run: {"pairs_s", "wave_s", "total_s"
         (s), "transition_hz", "ir_length_s", "wave_runs" (direct, reciprocal, path),
-        "memory" (cells, GPU and host GB, refusal), "n_pairs"}. gpu: None = this machine.
+        "memory" (cells, GPU and host GB, refusal, gpu_plan), "n_pairs"}. gpu: None = this
+        machine. gpus: 'auto' or 1, 2, 4, the GPU count of the wave runs (the fewest GPUs that
+        hold them, then more while they pay); AURALIS_FDTD_GPUS, when set, fixes them.
 
         Rough and fast (about a second): fixed unit costs times the run's size, memory from
         the mesh alone (no voxelization). The wave solver's CPU time is the least sure: it has
@@ -436,15 +438,20 @@ class Simulation:
             rate = presets.COST["fdtd_gcell_per_s_gpu" if gpu else "fdtd_gcell_per_s_cpu"]
             setup = presets.COST["fdtd_setup_s"]
             if plan["path"] == "reciprocal":
-                out["wave_s"] = setup + plan["reciprocal"] * g / rate
+                wave_t = (setup, plan["reciprocal"] * g / rate)
             else:
-                out["wave_s"] = len(srcs) * setup + plan["direct"] * g / rate
+                wave_t = (len(srcs) * setup, plan["direct"] * g / rate)
             out["transition_hz"] = round(float(fc), 1)
             out["wave_runs"] = {k: plan[k] for k in ("direct", "reciprocal", "path")}
             out["memory"] = presets.wave_memory_estimate(
                 (self.room.vertices, self.room.faces), fc, c, duration, eng,
                 self._open() if self._raw is None else not self.room.is_closed,
-                self.room.volume, gpu, 2 * max(len(rcvs), 1))
+                self.room.volume, gpu, 2 * max(len(rcvs), 1), gpus=gpus, wave_time=wave_t)
+            speed = 1.0
+            if out["memory"].get("gpu_plan"):
+                from .engine.gpuplan import split_speedup
+                speed = split_speedup(out["memory"]["n_gpus"], out["memory"]["air_cells"])
+            out["wave_s"] = wave_t[0] + wave_t[1] / speed
         out["pairs_s"] = round(out["pairs_s"], 1)
         out["wave_s"] = round(out["wave_s"], 1)
         out["total_s"] = round(out["pairs_s"] + out["wave_s"], 1)
@@ -569,6 +576,16 @@ class Simulation:
                 "wave_failed": wave_failed,
                 "duration_s": round(time.time() - t_start, 1)}
         return Results(pairs, meta)
+
+    # -- parametric study ----------------------------------------------------
+    def sweep(self, *vary, progress=True, batch_positions=True, name=None):
+        """Run a parametric study of this simulation and return its StudyResults: one or two
+        auralis.Vary (two make a grid of every combination). See auralis.Study."""
+        from .study import Study
+        if len(vary) == 1 and isinstance(vary[0], (list, tuple)):
+            vary = tuple(vary[0])
+        return Study(self, list(vary), name=name,
+                     batch_positions=batch_positions).run(progress=progress)
 
 
 def _reporter(progress):

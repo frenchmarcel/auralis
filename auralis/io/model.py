@@ -19,7 +19,8 @@ FORMATS = {
     ".par": ("Odeon room model (layers from surface names)", None),
     ".dxf": ("AutoCAD DXF (3DFACE, MESH, polyface; layers from CAD layers)", "ezdxf"),
     ".3dm": ("Rhino 3DM (meshes and render meshes; layers from Rhino layers)", "rhino3dm"),
-    ".ifc": ("IFC (building elements by class and material, or one IfcSpace)", "ifcopenshell"),
+    ".ifc": ("IFC (building elements by class and material, or IfcSpaces as the room)",
+             "ifcopenshell"),
     ".skp": ("SketchUp 2013-2020 (layers from materials)", "openskp"),
 }
 
@@ -68,8 +69,21 @@ def _read_any(path, unit="m", up_axis="z", ifc_space=None, ifc_exclude=None):
         v, f, fl, names, rep = ifc.read_ifc(
             path, exclude=ifc.DEFAULT_EXCLUDE if ifc_exclude is None else ifc_exclude,
             space=ifc_space or None)
+        ids = ifc.space_ids(ifc_space)
         notes = ["IFC: %d triangles on %d layers%s" % (
-            len(f), len(names), " (IfcSpace %s as the volume)" % ifc_space if ifc_space else "")]
+            len(f), len(names),
+            " (IfcSpace %s as the volume)" % ids[0] if len(ids) == 1 else
+            " (IfcSpaces %s joined as one volume)" % ", ".join(rep["space_names"]) if ids else
+            "")]
+        if len(ids) > 1:
+            notes.append("%d opening(s) between the spaces left open%s" % (
+                len(rep["passages"]), "".join(
+                    "; %s (%.2f m2)" % (p["name"], p["area_m2"]) for p in rep["passages"])))
+            if rep["joined_area_m2"] > 0:
+                notes.append("spaces touching over %.2f m2: open to each other there"
+                             % rep["joined_area_m2"])
+            for p in rep["closed_openings"]:
+                notes.append("opening %s filled by an %s: kept closed" % (p["name"], p["fill"]))
         if rep["failed"]:
             notes.append("elements whose geometry failed: " + ", ".join(
                 "%s x%d" % kv for kv in sorted(rep["failed"].items())))
@@ -216,7 +230,10 @@ def load_model(path, unit="m", up_axis="z", ifc_space=None, ifc_exclude=None):
     unit: "m", "cm" or "mm", the unit of the file's coordinates (OBJ, Par, DXF, 3DM).
     up_axis: "z" or "y"; a Y-up model is turned Z-up (OBJ, Par, DXF, 3DM).
     ifc_space: GlobalId of an IfcSpace whose closed shell becomes the room, each face on the
-    layer of the nearest building element; None reads the building elements themselves.
+    layer of the nearest building element. Several GlobalIds (a list, or one comma-separated
+    string) join their spaces into one room (coupled rooms): faces where two spaces touch
+    are open, and an opening element between two chosen spaces is an open passage unless a
+    window fills it. None reads the building elements themselves.
     ifc_exclude: IFC classes left out (default: ifc.DEFAULT_EXCLUDE).
     IFC and SketchUp files are in metres with Z up by definition. Formats that need an
     optional package raise ImportError naming it when it is missing."""
