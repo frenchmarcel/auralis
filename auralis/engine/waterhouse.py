@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Waterhouse correction of the geometrical solver's diffuse energy far from the walls."""
+"""Waterhouse corrections of the geometrical solver's diffuse energy: room and nearby walls."""
 from __future__ import annotations
 
 import hashlib
@@ -24,12 +24,73 @@ def waterhouse_db(volume_m3: float, area_m2: float, speed_of_sound: float,
     S lambda / 8 more volume's worth of energy than the diffuse-field theory gives it
     (Waterhouse 1955). For a given decay, the energy density far from the walls is then
     1 / (1 + S c / (8 V f)) of the diffuse-field value, averaged here over each octave for a
-    flat spectrum."""
+    flat spectrum. The factor holds at equal decay: a wave field that also decays more slowly
+    than the rays keeps part of that energy in a longer tail instead."""
     f = np.asarray(centers, dtype=np.float64)
     f1, f2 = f / np.sqrt(2.0), f * np.sqrt(2.0)
     a = float(area_m2) * float(speed_of_sound) / (8.0 * float(volume_m3))
     k = 1.0 - a * np.log((f2 + a) / (f1 + a)) / (f2 - f1)
     return 10.0 * np.log10(k)
+
+
+def local_db(scene, planes, tri_plane, tracer, rcv, speed_of_sound: float,
+             n_f: int = 64) -> np.ndarray:
+    """Per-octave level (dB) of a diffuse field at `rcv` over its value far from the walls.
+
+    Near a wall the incident and reflected waves interfere: the mean square pressure is
+    1 + w j0(k L) times the far value, with L the path from the receiver to the wall and back
+    and w = 2 R / (1 + R^2) for a pressure reflection factor R = sqrt(1 - alpha) (Waterhouse
+    1955). Near an edge or a corner, the images of the image in the other walls add their own
+    terms, with the product of the weights: exact in a right-angled edge or corner. A wall
+    smaller than the first Fresnel zone of its path weighs its share of that zone. The walls
+    are those the receiver sees by a specular reflection (the image-source validation); the
+    retro-reflected paths of an edge run through the edge itself and fail that test, so they
+    are built here from the walls seen. Averaged over each octave for a flat spectrum. Images
+    farther than 1.2 wavelengths at a band's centre are left out of that band: their octave
+    mean is below one per cent."""
+    from itertools import combinations, permutations
+
+    from .ism import compute_image_sources
+    c = float(speed_of_sound)
+    f0 = np.asarray(CENTERS, dtype=np.float64)
+    l_max = 1.2 * c / f0
+    rcv = np.asarray(rcv, dtype=np.float64)
+    first = compute_image_sources(scene, planes, tri_plane, tracer, rcv, rcv, 1,
+                                  np.zeros(len(f0)), c, min_amp=1.0 / float(l_max.max()))
+    seen = {}
+    for ev in first:
+        L = float(ev.time) * c
+        if np.isfinite(L) and 0.0 < L <= l_max.max() and ev.planes:
+            r = np.clip(np.asarray(ev.amps, dtype=np.float64) * L, 0.0, 1.0)
+            q = int(ev.planes[0])
+            # a patch smaller than the first Fresnel zone of the path (area pi lambda L / 4)
+            # reflects only that share of the field
+            fresnel = np.clip(planes[q].area / (np.pi * (c / f0) * L / 4.0), 0.0, 1.0)
+            seen[q] = 2.0 * r / (1.0 + r * r) * fresnel
+    images = []
+    for n in (1, 2, 3):
+        for combo in combinations(sorted(seen), n):
+            nrm = [np.asarray(planes[q].normal, dtype=np.float64) for q in combo]
+            if any(abs(float(np.dot(a, b))) > 0.5 for a, b in combinations(nrm, 2)):
+                continue        # an edge or a corner joins walls at 60 to 120 degrees
+            w = np.prod([seen[q] for q in combo], axis=0)
+            for order in permutations(combo):
+                p = rcv.copy()
+                for q in order:
+                    p = p - 2.0 * (float(np.dot(planes[q].normal, p)) - planes[q].d) \
+                        * planes[q].normal
+                L = float(np.linalg.norm(p - rcv))
+                # one image per point: the two halves of a folded wall, the two orders of a
+                # right-angled edge
+                if 1e-9 < L <= l_max.max() and all(np.linalg.norm(p - o) > 0.05
+                                                   for o, _L, _w in images):
+                    images.append((p, L, w))
+    f = f0[:, None] * np.linspace(2.0 ** -0.5, 2.0 ** 0.5, n_f)[None, :]
+    k = 2.0 * np.pi * f / c
+    v = np.ones(len(f0))
+    for _p, L, w in images:
+        v += np.where(L <= l_max, w * np.sinc(k * L / np.pi).mean(axis=1), 0.0)
+    return 10.0 * np.log10(np.maximum(v, 0.1))
 
 
 def _scene_key(scene) -> str:
@@ -117,6 +178,18 @@ def diffuse_gains(scene, source_pos, speed_of_sound: float, receiver_pos=None):
               % (va[0], va[1], " / ".join("%.2f" % x for x in db[:3]),
                  " / ".join("%d" % f for f in CENTERS[:3])), flush=True)
     return 10.0 ** (db / 10.0)
+
+
+def receiver_gains(scene, planes, tri_plane, tracer, source_pos, receiver_pos,
+                   speed_of_sound: float):
+    """Per-band energy factors (7,) for the diffuse echogram at a receiver: the room's
+    interior factor (diffuse_gains) times the interference term of the walls, edges and
+    corners near the receiver (local_db), or None in an open scene."""
+    g = diffuse_gains(scene, source_pos, speed_of_sound, receiver_pos)
+    if g is None:
+        return None
+    near = local_db(scene, planes, tri_plane, tracer, receiver_pos, speed_of_sound)
+    return g * 10.0 ** (near / 10.0)
 
 
 def apply(hist, dirs, gains) -> None:

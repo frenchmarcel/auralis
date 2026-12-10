@@ -120,9 +120,11 @@ def wave_band_points(scene, source: SourceDef, points, cfg: BakeConfig):
 def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
                  n_rays: Optional[int] = None, speech_effort="normal", noise_db=None,
                  progress: Optional[Callable[[float, str], Optional[bool]]] = None,
-                 rcv_radii=None, wave=None):
+                 rcv_radii=None, wave=None, sti_mode="talker"):
     """Parameters at every point of `points` (P, 3) for one source; rcv_radii (P,)
     overrides cfg.rcv_radius per point (a sphere cut by a wall under-counts).
+    sti_mode: speech at the listener from a talker at 1 m ("talker", speech_effort) or from
+    the source's own SPL at the point ("source", a public-address loudspeaker).
     With cfg.fdtd, G, SPL, SPL(A) and the speech levels of the STI follow the hybrid IR in
     the octaves the wave band reaches, as for a point receiver (pipeline.hybrid_level_shift_db);
     `wave` = wave_band_points(...) of these points if already computed, else it is run here.
@@ -163,6 +165,8 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     adm = (build_admittance_table(scene.absorption, getattr(scene, "mat_phys", None))
            if cfg.complex_reflection else None)
     S_1m = speech.speech_levels_1m(speech_effort)
+    if sti_mode not in speech.STI_MODES:
+        raise ValueError("sti_mode must be one of %s" % ", ".join(speech.STI_MODES))
     rbs_dims = None
     if cfg.rbs_scattering:
         from . import rbs as _rbs
@@ -173,11 +177,12 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     out["MTI"] = np.full((len(pts), N_BANDS), np.nan)
     out["STI"] = np.full(len(pts), np.nan)
     out["SPL_dba"] = np.full(len(pts), np.nan)
-    wh_gains = None
-    if cfg.waterhouse and wave is None and len(pts):
-        # geometrical levels only: the diffuse energy far from the walls, as for the pairs
+    wh_on = bool(cfg.waterhouse and wave is None and len(pts))
+    wh_db = np.full((len(pts), N_BANDS), np.nan) if wh_on else None
+    if wh_on:
+        # geometrical levels only: the diffuse energy of the room and near its walls, as for
+        # the pairs
         from . import waterhouse as _wh
-        wh_gains = _wh.diffuse_gains(scene, src, c, pts[0])
     t0 = _time.time()
     try:
         for i, rcv in enumerate(pts):
@@ -220,8 +225,11 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
                     dir_table=(dirv.table if dirv is not None else None),
                     rcv_radius=float(cfg.rcv_radius if rcv_radii is None else rcv_radii[i]),
                     rbs=rbs_dims)
-            if wh_gains is not None:
-                _wh.apply(hist, dirs, wh_gains)
+            if wh_on:
+                wh_gains = _wh.receiver_gains(scene, planes, tri_plane, tracer, src, rcv, c)
+                if wh_gains is not None:
+                    _wh.apply(hist, dirs, wh_gains)
+                    wh_db[i] = 10.0 * np.log10(wh_gains)
             add_incoherent(events, hist, dirs, cfg.bin_dt)
             hist = hist * g_lin2
             dirs = dirs * g_lin2
@@ -243,8 +251,8 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
             jlf, lj = lateral_metrics(hist, dirs, events, cfg.bin_dt, src, rcv)
             out["JLF"][i] = [np.nan if x is None else x for x in jlf]
             out["LJ_db"][i] = [np.nan if x is None else x for x in lj]
-            st = speech.sti(speech.mtf_from_envelope(total, cfg.bin_dt), S_1m + G - 20.0,
-                            noise_db)
+            signal = out["SPL_db"][i] if sti_mode == "source" else S_1m + G - 20.0
+            st = speech.sti(speech.mtf_from_envelope(total, cfg.bin_dt), signal, noise_db)
             out["STI"][i], out["MTI"][i] = st["sti"], st["mti"]
             if progress is not None and progress((i + 1) / len(pts), "grid point %d / %d"
                                                  % (i + 1, len(pts))) is False:
@@ -255,5 +263,5 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     out["timings"] = {"total_s": _time.time() - t0, "per_point_s": (_time.time() - t0)
                       / max(len(pts), 1)}
     out["wave_fc"] = None if wave is None else wave["fc"]
-    out["waterhouse_db"] = None if wh_gains is None else 10.0 * np.log10(wh_gains)
+    out["waterhouse_db"] = None if wh_db is None or np.isnan(wh_db).all() else wh_db
     return out

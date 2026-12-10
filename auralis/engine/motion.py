@@ -12,7 +12,7 @@ from typing import Callable, List, Optional, Tuple, Union
 
 import numpy as np
 
-from .air import air_attenuation_db_per_m
+from .air import air_attenuation_db_per_m, event_air_db_per_s, event_air_factor
 from .air import config_speed_of_sound
 from .bands import N_BANDS
 from .directivity import as_directivity
@@ -28,7 +28,7 @@ from .ism import compute_direct, compute_image_sources
 from .pipeline import (BakeConfig, ReceiverDef, SourceDef,
                        apply_source_directivity, effective_max_bounces, estimate_max_time,
                        wave_ear_half, _select_engine, resolve_order2, resolve_spherical,
-                       synthesis_seed, tail_match_mode)
+                       synthesis_air_model, synthesis_seed, tail_match_mode)
 
 __all__ = ["Trajectory", "MovingSource", "MovingReceiver", "MotionConfig",
            "render_moving", "render_scene_moving"]
@@ -261,6 +261,8 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     # noise (no beating between keys), and a static render equals the bake of that pair
     tail_seed = synthesis_seed(cfg, msrc.trajectory.position(0.0), mrcv.trajectory.position(0.0))
     match = tail_match_mode(cfg)
+    air_model = synthesis_air_model(cfg, c)
+    air_rate = event_air_db_per_s(np.fft.rfftfreq(_FIR_NFFT, 1.0 / fs), air_model)
     n_rays = int(mc.tail_rays or cfg.n_rays)
     rbs_dims = None
     if getattr(cfg, "rbs_scattering", False):
@@ -285,12 +287,12 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     n_taps_ev = (FIR_TAPS if hset is None
                  else min(2 * int(hset.n_taps) + 1, 449))
     tails = []
-    wh_gains = None
-    if getattr(cfg, "waterhouse", False) and low_keys is None:
-        # geometrical solver alone, as in bake: one room, one factor for every key
+    wh_on = bool(getattr(cfg, "waterhouse", False) and low_keys is None)
+    if wh_on:
+        # geometrical solver alone, as in bake: the room's factor from the start positions,
+        # the near-wall term at each key's receiver position
         from . import waterhouse as _wh
-        wh_gains = _wh.diffuse_gains(scene, np.atleast_2d(msrc.trajectory.position(0.0))[0], c,
-                                     np.atleast_2d(mrcv.trajectory.position(0.0))[0])
+        wh_src0 = np.atleast_2d(msrc.trajectory.position(0.0))[0]
     for j, tj in enumerate(key_t):
         ps = msrc.trajectory.position(tj)
         pr = mrcv.trajectory.position(tj)
@@ -317,18 +319,22 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                 dir_table=(dirv.table if dirv is not None else None),
                 rcv_radius=cfg.rcv_radius, rbs=rbs_dims)
         hist *= g_lin * g_lin
-        if wh_gains is not None:
-            _wh.apply(hist, dirs, wh_gains)
+        if wh_on:
+            wh_gains = _wh.receiver_gains(scene, planes, tri_plane, tracer, wh_src0,
+                                           np.atleast_2d(pr)[0], c)
+            if wh_gains is not None:
+                _wh.apply(hist, dirs, wh_gains)
         _f, _u, right = receiver_basis(fw, upv)
         rng = np.random.default_rng(tail_seed)      # same noise at each key
         if stereo_out:
             tl, tr = late_tail_stereo(hist, dirs, cfg.bin_dt, fs, n_ir,
-                                      right, cfg.stereo_base_deg, rng, match=match)
+                                      right, cfg.stereo_base_deg, rng, match=match,
+                                      air_model=air_model)
         else:
             tl, tr = late_tail_binaural(hist, dirs, cfg.bin_dt, fs, n_ir,
                                         right, c, rng,
                                         rho=None if hset is None else hset.band_coherence(),
-                                        match=match)
+                                        match=match, air_model=air_model)
             if hset is not None:                     # as in synthesize_binaural
                 dfl, dfr = hset.diffuse_field_firs()
                 tl = np.convolve(tl, dfl)[:n_ir]
@@ -368,6 +374,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         key_w = [np.zeros(max(0, int(hi[j] - lo[j]))) for j in range(n_keys)]
 
     dir_amp_d = np.zeros((n_hops, N_BANDS))       # direct amps * distance
+    dir_time = np.zeros(n_hops)                   # direct arrival time (air above 8 kHz)
     dir_vec = np.zeros((n_hops, 3))               # arrival (rcv -> source)
     itdLR = np.zeros((n_hops, 2))
     rights = np.zeros((n_hops, 3))    
@@ -420,6 +427,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         d_ev = events[0]
         d_dist = max(float(np.linalg.norm(ps - pr)), 1e-3)
         dir_amp_d[kk] = d_ev.amps * d_dist
+        dir_time[kk] = d_ev.time
         dir_vec[kk] = d_ev.direction
         if stereo_out:
             itdLR[kk] = (0.0, 0.0)
@@ -435,7 +443,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
             if float(np.max(ev.amps)) <= 0.0:
                 continue
             amps, spec, extra = event_correction(ev, adm, np.fft.rfftfreq(_FIR_NFFT, 1.0 / fs),
-                                                 fs)
+                                                 fs, air_rate)
             if stereo_out:
                 fl, fr2, dL, dR = event_fir_stereo(
                     amps, ev.direction, right, fs,
@@ -454,10 +462,12 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
             if sc is not None:                         # the diffuse share of a rough ground
                 if stereo_out:
                     ul, ur, dL, dR = event_fir_stereo(np.ones_like(amps), ev.direction, right,
-                                                      fs, cfg.stereo_base_deg)
+                                                      fs, cfg.stereo_base_deg,
+                                                      spec_mul=event_air_factor(air_rate, ev.time))
                 else:
                     ul, ur, dL, dR = event_fir_pair(np.ones_like(amps), ev.direction, right,
                                                     fs, c, n_taps=n_taps_ev, hrtf_set=hset,
+                                                    spec_mul=event_air_factor(air_rate, ev.time),
                                                     basis=(fw, upv, right))
                 placed.append((np.convolve(ul, sc[0]), (ev.time + dL) * fs - center - sc[1],
                                np.convolve(ur, sc[0]), (ev.time + dR) * fs - center - sc[1]))
@@ -540,14 +550,15 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                 amps = dir_amp_d[kk]
                 if float(amps.max()) <= 0.0:
                     continue
+                air_d = event_air_factor(air_rate, dir_time[kk])
                 if stereo_out:
                     fl, fr2, _dL, _dR = event_fir_stereo(
                         amps, dir_vec[kk], rights[kk], fs,
-                        cfg.stereo_base_deg)
+                        cfg.stereo_base_deg, spec_mul=air_d)
                 else:
                     fl, fr2, _dL, _dR = event_fir_pair(
                         amps, dir_vec[kk], rights[kk], fs, c,
-                        n_taps=n_taps_ev, hrtf_set=hset,
+                        n_taps=n_taps_ev, spec_mul=air_d, hrtf_set=hset,
                         basis=(fwds[kk], ups[kk], rights[kk])
                         if hset is not None else None)
                 fir = fl if ch == 0 else fr2
@@ -932,9 +943,11 @@ def render_scene_moving(scene: SceneData,
                         sources_dry: List[Tuple[Union[MovingSource, SourceDef],
                                                 np.ndarray]],
                         receiver, mconfig: MotionConfig = None,
-                        progress=None) -> Tuple[np.ndarray, dict]:
+                        progress=None, keep_tracks: bool = False) -> Tuple[np.ndarray, dict]:
     """Sum several moving sources into the same receiver.
-    `sources_dry`: list of (source, mono_dry_signal)."""
+    `sources_dry`: list of (source, mono_dry_signal). `keep_tracks`: also return each
+    source's own stereo render (before any normalisation) in info["tracks"], so that a
+    caller can remix gains later without rendering again (the sum is linear)."""
     mc = mconfig or MotionConfig()
     outs = []
     infos = []
@@ -974,6 +987,8 @@ def render_scene_moving(scene: SceneData,
         if peak > 0:
             scale = 10 ** (-1.0 / 20.0) / peak
             mix *= scale
-    return mix, {"sources": infos, "scale": scale,
-                 "wave": None if not mc.wave else {"animated": lows is not None,
-                                                   "note": wave_note}}
+    out = {"sources": infos, "scale": scale,
+           "wave": None if not mc.wave else {"animated": lows is not None, "note": wave_note}}
+    if keep_tracks:
+        out["tracks"] = outs
+    return mix, out

@@ -691,70 +691,70 @@ def plot_reciprocity(res, plt, fig_dir):
 # 9. The joint: Waterhouse correction of the geometrical level against the wave band
 # ---------------------------------------------------------------------------------------------
 
-def case_waterhouse(quick=False):
-    """Strength G at 125 Hz from the geometrical solver alone, without and with the
-    Waterhouse correction, against the wave band (anisotropic correction, fc 400 Hz) in
-    the same room (waterhouse_check). A bare box and a room with moved corners and four
-    boxes inside."""
-    from auralis.engine.air import config_speed_of_sound
-    from auralis.engine.pipeline import BakeConfig
-    from auralis.engine.waterhouse import room_air, waterhouse_db
+def case_waterhouse(quick=False, out_dir="verification_out"):
+    """Strength G from the geometrical solver alone, without and with the Waterhouse
+    correction, against the wave band (anisotropic correction, fc 800 Hz) in the same room
+    (waterhouse_check). A bare box, with receivers in the interior and near its walls, edges
+    and corners, and a room with moved corners and four boxes inside. Eight sources."""
     WH = _load("waterhouse_check", os.path.join(TOOLS, "waterhouse_check.py"))
-    dims = np.array([6.0, 5.0, 3.0])
-    rooms = [("bare box", 0.0, 0)] + ([] if quick else [("irregular room", 0.4, 4)])
-    out = {"dims": dims.tolist(), "rooms": []}
-    for name, perturb, furn in rooms:
+    dims = [6.0, 5.0, 3.0]
+    rooms = [("bare box", 0.0, 0, True)] + ([] if quick else [("irregular room", 0.4, 4, False)])
+    out = {"dims": dims, "rooms": []}
+    for name, perturb, furn, near in rooms:
         t0 = time.time()
-        scene, boxes = WH.build_room(dims, 0.12, 0.3, perturb, furn, 5)
-        n_s, n_r = (2, 6) if quick else (3, 12)
-        rcvs = WH.positions(np.random.default_rng(5), n_r, dims, 1.0, boxes)
-        srcs = WH.positions(np.random.default_rng(6), n_s, dims, 1.0, boxes)
-        cfg = BakeConfig(fs=16000, n_rays=40000, seed=3, engine="native", n_threads=0,
-                         output_layout="stereo", ambisonic_order=1, normalize=False)
-        c = config_speed_of_sound(cfg)
-        V, S = room_air(scene, [srcs[0]])
-        wh = waterhouse_db(V, S, c)
-        geo = WH.geometrical(scene, srcs, rcvs, cfg)
-        wav = WH.wave(scene, srcs, rcvs, c, cfg.fs, geo[0]["dur"], 400.0, "aniso")
-        P = {(p["si"], p["ri"]): p for p in geo}
-        Wv = {(p["si"], p["ri"]): p for p in wav}
-        keys = [q for q in Wv if q in P]
-
-        def emean(rows):
-            v = np.array(rows, float)
-            return 10 * np.log10(np.nanmean(10 ** (v / 10), axis=0))
-        gw = emean([Wv[q]["g"] for q in keys])
-        ge = emean([P[q]["g"] for q in keys])
-        kf = 10 ** (np.asarray(wh) / 10)
-        e = sum(np.array([P[q][key] for q in keys]) for key in ("e_dir", "e_ism"))
-        gc = 10 * np.log10(np.mean(e + kf[:2] * np.array([P[q]["e_rays"] for q in keys]),
-                                   axis=0)) + 20
-        row = {"room": name, "V": round(float(V), 1), "S": round(float(S), 1),
-               "waterhouse_db": [round(float(x), 2) for x in wh[:2]], "pairs": len(keys),
-               "G_wave": [round(float(x), 2) for x in gw],
-               "geo_minus_wave": [round(float(x), 2) for x in ge - gw],
-               "corrected_minus_wave": [round(float(x), 2) for x in gc - gw],
-               "runtime_s": round(time.time() - t0, 1)}
-        out["rooms"].append(row)
-        print(json.dumps(row), flush=True)
+        n_s, n_r, n_n = (2, 6, 2) if quick else (8, 16, 8)
+        s = WH.run_room(os.path.join(out_dir, "waterhouse", name.replace(" ", "_")), dims,
+                        perturb=perturb, furniture=furn, seed=5, near=near, n_src=n_s,
+                        n_rcv=n_r, n_near=n_n, engine="auto")
+        s["room"] = name
+        s["runtime_s"] = round(time.time() - t0, 1)
+        out["rooms"].append(s)
+        print(json.dumps({k: s[k] for k in ("room", "V", "S", "waterhouse_db")}), flush=True)
     return out
 
 
 def plot_waterhouse(res, plt, fig_dir):
     rooms = res["rooms"]
-    fig, ax = plt.subplots(figsize=(5.6, 3.2))
-    x = np.arange(len(rooms))
-    w = 0.34
-    a = [r["geo_minus_wave"][0] for r in rooms]
-    b = [r["corrected_minus_wave"][0] for r in rooms]
-    ax.bar(x - w / 2 - 0.01, a, w, color=S2, label="geometrical solver alone")
-    ax.bar(x + w / 2 + 0.01, b, w, color=S1, label="with the Waterhouse correction")
-    ax.axhline(0, color=INK, lw=1)
-    ax.set_xticks(x)
-    ax.set_xticklabels([r["room"] for r in rooms])
-    ax.set_ylabel("G minus wave band, 125 Hz (dB)")
-    ax.legend(fontsize=8, loc="upper right")
-    ax.grid(axis="x", visible=False)
+    box = rooms[0]
+    fig, ax = plt.subplots(1, 2, figsize=(10.4, 3.6), gridspec_kw={"width_ratios": [1, 1.5]})
+    bands = ["125", "250", "500"]
+    w = 0.2
+    x = np.arange(3)
+    for k, r in enumerate(rooms):
+        a, b = r["interior"]["g"]["diff"], r["interior"]["g_wh"]["diff"]
+        off = (k - (len(rooms) - 1) / 2) * 2.2 * w
+        ax[0].bar(x + off - w / 2, a, w, color=S2, alpha=1.0 if k == 0 else 0.55,
+                  label="alone, %s" % r["room"])
+        ax[0].bar(x + off + w / 2, b, w, color=S1, alpha=1.0 if k == 0 else 0.55,
+                  label="corrected, %s" % r["room"])
+    ax[0].axhline(0, color=INK, lw=1)
+    ax[0].set_xticks(x)
+    ax[0].set_xticklabels([f + " Hz" for f in bands])
+    ax[0].set_ylabel("G minus wave band (dB)")
+    ax[0].set_title("Receivers at least 1 m from the walls")
+    lo, hi = ax[0].get_ylim()
+    ax[0].set_ylim(lo, hi + 0.35 * (hi - lo))
+    ax[0].legend(fontsize=7, loc="upper right", ncol=2)
+    ax[0].grid(axis="x", visible=False)
+    near = box["near"]
+    names = [g for g in near if not g.startswith("wall 0.80")]
+    xi = np.arange(len(names))
+    b = 1
+    ax[1].plot(xi, [near[g]["theory"][b] for g in names], color=INK, ls="none", marker="_",
+               ms=16, mew=2, label="Waterhouse (1955)")
+    ax[1].plot(xi, [near[g]["wave"][b] for g in names], color=S3, ls="none", marker="o",
+               label="wave band")
+    ax[1].plot(xi, [near[g]["geo"][b] for g in names], color=S2, ls="none", marker="s",
+               label="geometrical, alone")
+    ax[1].plot(xi, [near[g]["geo_wh"][b] for g in names], color=S1, ls="none", marker="^",
+               label="geometrical, corrected")
+    ax[1].axhline(0, color=INK2, lw=0.8)
+    ax[1].set_xticks(xi)
+    ax[1].set_xticklabels([g.replace(" ", "\n") + " m" for g in names], fontsize=8)
+    ax[1].set_ylabel("Level over the interior, 250 Hz (dB)")
+    ax[1].set_title("Bare box: receivers near a wall, an edge, a corner")
+    ax[1].legend(fontsize=7, loc="lower left")
+    ax[1].grid(axis="x", visible=False)
     save(fig, "waterhouse.png", fig_dir)
     plt.close(fig)
 
@@ -791,7 +791,8 @@ def main():
         else:
             t0 = time.time()
             print("[%s] running" % case, flush=True)
-            res = globals()["case_" + case](quick=a.quick)
+            kw = {"out_dir": a.out} if case == "waterhouse" else {}
+            res = globals()["case_" + case](quick=a.quick, **kw)
             res["wall_s"] = round(time.time() - t0, 1)
             json.dump(res, open(path, "w"))
             print("[%s] done in %.0f s" % (case, res["wall_s"]), flush=True)

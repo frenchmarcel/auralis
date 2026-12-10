@@ -151,12 +151,23 @@ def air_subbands(freqs, mask, center_hz: float, air_model: dict, t_max: float):
     edge belong to two synthesis bands with different decays: the octave of a measured
     response then decays at the pace of its slowest frequencies. Each twelfth octave of the
     band's mask gets exp(-(m(f) - m(fc)) c t / 2) on top of the band envelope. air_model:
-    temperature_c, humidity_percent, pressure_kpa, speed_of_sound. None when the correction
-    stays below 0.1 dB of energy over t_max."""
+    temperature_c, humidity_percent, pressure_kpa, speed_of_sound, and tail_from_hz (optional).
+    With tail_from_hz set, only the bins at or above it get their own decay; the rest of the
+    band keeps the band envelope (one sub-band of rate 0). This is the top band above its
+    centre: the echogram has no band above 8 kHz, so the top band would otherwise decay with
+    the 8 kHz air up to Nyquist. None when the correction stays below 0.1 dB of energy over
+    t_max, or when the band has no bin at or above tail_from_hz."""
     freqs = np.asarray(freqs, dtype=np.float64)
     support = np.asarray(mask) > 0.0
     if not support.any():
         return None
+    above = air_model.get("tail_from_hz")
+    rest = None
+    if above is not None:
+        rest = support & (freqs < float(above))
+        support = support & (freqs >= float(above))
+        if not support.any():
+            return None
     k = np.full(len(freqs), -10 ** 6, dtype=np.int64)
     pos = freqs > 0.0
     k[pos] = np.floor(AIR_SUBBANDS_PER_OCTAVE * np.log2(freqs[pos] / 1000.0)).astype(np.int64)
@@ -168,7 +179,39 @@ def air_subbands(freqs, mask, center_hz: float, air_model: dict, t_max: float):
     rate = 0.5 * (np.log(10.0) / 10.0) * (db[:-1] - db[-1]) * float(air_model["speed_of_sound"])
     if float(np.abs(rate).max()) * float(t_max) < 0.0115:      # 0.1 dB of energy at the end
         return None
-    return [(support & (k == kk), float(r)) for kk, r in zip(ks, rate)]
+    out = [(support & (k == kk), float(r)) for kk, r in zip(ks, rate)]
+    if rest is not None and rest.any():
+        out.insert(0, (rest, 0.0))
+    return out
+
+
+def event_air_db_per_s(freqs, air_model: dict):
+    """Air absorption (dB per second of travel) that an event's band amplitudes miss above
+    air_model['events_above_hz'], on the frequency grid freqs; None without it.
+
+    An event carries the air of its path length at the band centres, and its spectrum is
+    held flat above the top centre. Above it, each frequency loses a(f) - a(events_above_hz) more
+    dB/m (ISO 9613-1) over the path c t, so the factor is 10 ** (-rate t / 20). Zero at and
+    below events_above_hz."""
+    above = air_model.get("events_above_hz") if air_model is not None else None
+    if above is None:
+        return None
+    f = np.asarray(freqs, dtype=np.float64)
+    out = np.zeros(len(f))
+    hi = f > float(above)
+    if hi.any():
+        db = air_attenuation_db_per_m(np.append(f[hi], float(above)), air_model["temperature_c"],
+                                      air_model["humidity_percent"],
+                                      air_model.get("pressure_kpa", 101.325))
+        out[hi] = (db[:-1] - db[-1]) * float(air_model["speed_of_sound"])
+    return out
+
+
+def event_air_factor(rate_db_per_s, t: float):
+    """Amplitude factor of event_air_db_per_s for an arrival at time t (emission at 0)."""
+    if rate_db_per_s is None:
+        return None
+    return 10.0 ** (-np.asarray(rate_db_per_s) * max(float(t), 0.0) / 20.0)
 
 
 def masked_noise(spec, nfft: int, n: int, fs: float, subbands=None):

@@ -15,6 +15,21 @@ _EPS = 1e-4
 _JIT = 0.008           # ~0.5 deg: anti-crack recast
 _MAX_RETRY = 2
 
+# Exponents (x, y, z) of the 15 degree-4 monomials of an arrival direction, in the order of the
+# native tracers (AUR_N_MOMENTS4): their energy-weighted sums hold the even directional moments
+# of the field up to degree 4.
+MOMENT4_EXPONENTS = np.array([
+    (4, 0, 0), (0, 4, 0), (0, 0, 4), (3, 1, 0), (3, 0, 1), (1, 3, 0), (0, 3, 1), (1, 0, 3),
+    (0, 1, 3), (2, 2, 0), (2, 0, 2), (0, 2, 2), (2, 1, 1), (1, 2, 1), (1, 1, 2)])
+
+
+def moments4(u):
+    """The degree-4 monomials (m, 15) of unit directions u (m, 3)."""
+    u = np.atleast_2d(np.asarray(u, dtype=np.float64))
+    e = MOMENT4_EXPONENTS
+    return (u[:, None, 0] ** e[None, :, 0] * u[:, None, 1] ** e[None, :, 1]
+            * u[:, None, 2] ** e[None, :, 2])
+
 
 def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                  max_time: float, bin_dt: float, n_bins: int,
@@ -22,8 +37,10 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                  spec_exclude_order: int = 2, energy_cap: float = 1e-6,
                  seed: int = 1234, batch: int = 2048, progress=None,
                  src_forward=None, dir_table=None, rcv_radius: float = 0.3,
-                 rbs=None):
+                 rbs=None, dirs4=None):
     """Returns (hist (NB, n_bins) float64, dirs (n_bins, 3), stats dict).
+    dirs4: an (n_bins, 15) array that receives the energy-weighted degree-4 monomials of the
+    arrival directions (MOMENT4_EXPONENTS); the other outputs do not change.
     rbs = (tri_l, tri_w) per triangle: reflection-based scattering (rbs.py) instead of
     the materials' scattering alone; the incident distance is the path since the
     last diffuse event (the image distance of the specular chain)."""
@@ -147,6 +164,8 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                             np.add.at(hist, (slice(None), b), dep.T)
                             wsum = dep.sum(axis=1)
                             np.add.at(dirs, b, -d[ci] * wsum[:, None])
+                            if dirs4 is not None:
+                                np.add.at(dirs4, b, moments4(-d[ci]) * wsum[:, None])
                             total_detect += float(ci.size)
 
             alive[idx[final]] = False
@@ -214,6 +233,8 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                     w = dep.sum(axis=1)
                     doa = -ur[ci]                     # receiver -> wall
                     np.add.at(dirs, b, doa * w[:, None])
+                    if dirs4 is not None:
+                        np.add.at(dirs4, b, moments4(doa) * w[:, None])
                     total_deposits += float(ci.size)
 
             # ---- continue rays ------------------------------------------

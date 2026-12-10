@@ -108,6 +108,27 @@ class HrtfSet:
         den = np.sqrt((m2 @ sll) * (m2 @ srr))
         return np.clip(num / np.maximum(den, 1e-30), -0.999, 0.999)
 
+    def direction_kernels(self, n_fft: int = 2048):
+        """Per direction and engine band, the terms of band_coherence before the sum over
+        directions: (kernels (3, M, NB) = Re(S_LR), S_LL, S_RR under the band mask, units
+        (M, 3) in the listener frame, solid-angle weights (M,)). Weighting the directions by a
+        field's density gives that field's coherence (late_field.binaural_coherence)."""
+        if getattr(self, "_kernels", None) is None:
+            from .bands import band_masks
+            w = solid_angle_weights(self.units)
+            f = np.fft.rfftfreq(n_fft, 1.0 / self.fs)
+            m2 = band_masks(f, self.fs) ** 2
+            kern = np.zeros((3, len(w), m2.shape[0]))
+            for a in range(0, len(w), 1024):
+                H = np.fft.rfft(self.ir[a:a + 1024], n_fft, axis=-1)
+                H = H * np.exp(-2j * np.pi * f[None, None, :]
+                               * self.delay[a:a + 1024, :, None] / self.fs)
+                kern[0, a:a + 1024] = (H[:, 0] * np.conj(H[:, 1])).real @ m2.T
+                kern[1, a:a + 1024] = (np.abs(H[:, 0]) ** 2) @ m2.T
+                kern[2, a:a + 1024] = (np.abs(H[:, 1]) ** 2) @ m2.T
+            self._kernels = (kern, self.units, w)
+        return self._kernels
+
     def wave_ear_half(self, f_lo: float = 100.0, f_hi: float = 600.0,
                       c: float = 343.0) -> float:
         """Half spacing (m) of two omni probes whose diffuse-field coherence

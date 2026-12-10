@@ -394,9 +394,22 @@ static inline float rbs_astar(float di, float dr) {
     return di * dr / std::max(2.f * (di + dr), 1e-12f);
 }
 
+/* Adds w times the 15 degree-4 monomials of the unit direction (x, y, z), in the order of
+ * AUR_N_MOMENTS4 in aur_native.h. */
+static inline void add_moments4(double* m, double w, double x, double y, double z) {
+    const double xx = x * x, yy = y * y, zz = z * z;
+    m[0] += w * xx * xx;  m[1] += w * yy * yy;  m[2] += w * zz * zz;
+    m[3] += w * xx * x * y;  m[4] += w * xx * x * z;
+    m[5] += w * yy * y * x;  m[6] += w * yy * y * z;
+    m[7] += w * zz * z * x;  m[8] += w * zz * z * y;
+    m[9] += w * xx * yy;  m[10] += w * xx * zz;  m[11] += w * yy * zz;
+    m[12] += w * xx * y * z;  m[13] += w * yy * x * z;  m[14] += w * zz * x * y;
+}
+
 static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
                           const AurRbs* rbs,
-                          float* out_hist, float* out_dir, double* out_stats) {
+                          float* out_hist, float* out_dir, float* out_dir4,
+                          double* out_stats) {
     if (!scene || !p || !out_hist || !out_dir) return 1;
     if (rbs && (!rbs->tri_l || !rbs->tri_w || !rbs->band_hz)) return 3;
     if (p->n_bands <= 0 || p->n_bands > 16) return 2;
@@ -425,7 +438,9 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
     n_threads = std::min(n_threads, 128);
 
     std::vector<std::vector<double>> hists((size_t)n_threads),
-                                     dirs((size_t)n_threads);
+                                     dirs((size_t)n_threads),
+                                     dirs4((size_t)n_threads);
+    const bool want4 = (out_dir4 != nullptr);
     std::vector<double> t_bounces((size_t)n_threads, 0.0),
                         t_escaped((size_t)n_threads, 0.0),
                         t_deposits((size_t)n_threads, 0.0);
@@ -443,6 +458,8 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
     auto worker = [&](int tid, int32_t r0, int32_t r1) {
         auto& H = hists[tid]; H.assign((size_t)NB * NBINS, 0.0);
         auto& D = dirs[tid];  D.assign((size_t)NBINS * 3, 0.0);
+        auto& D4 = dirs4[tid];
+        if (want4) D4.assign((size_t)NBINS * AUR_N_MOMENTS4, 0.0);
         double bounces = 0.0, escaped = 0.0, deposits = 0.0;
         Pcg32 rng(p->seed + 0x9e3779b97f4a7c15ULL * (uint64_t)(tid + 1), 77 + tid);
 
@@ -519,6 +536,9 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
                                 D[(size_t)bin * 3 + 0] += -wsum * d.x;
                                 D[(size_t)bin * 3 + 1] += -wsum * d.y;
                                 D[(size_t)bin * 3 + 2] += -wsum * d.z;
+                                if (want4)
+                                    add_moments4(&D4[(size_t)bin * AUR_N_MOMENTS4], wsum,
+                                                 -d.x, -d.y, -d.z);
                                 deposits += 1.0;
                             }
                         }
@@ -595,6 +615,10 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
                                 D[(size_t)bin * 3 + 0] += wsum * (hp.x - RCV.x) / dR;
                                 D[(size_t)bin * 3 + 1] += wsum * (hp.y - RCV.y) / dR;
                                 D[(size_t)bin * 3 + 2] += wsum * (hp.z - RCV.z) / dR;
+                                if (want4)
+                                    add_moments4(&D4[(size_t)bin * AUR_N_MOMENTS4], wsum,
+                                                 (hp.x - RCV.x) / dR, (hp.y - RCV.y) / dR,
+                                                 (hp.z - RCV.z) / dR);
                                 deposits += 1.0;
                             }
                         }
@@ -651,11 +675,15 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
 
     std::memset(out_hist, 0, sizeof(float) * (size_t)NB * NBINS);
     std::memset(out_dir,  0, sizeof(float) * (size_t)NBINS * 3);
+    if (want4) std::memset(out_dir4, 0, sizeof(float) * (size_t)NBINS * AUR_N_MOMENTS4);
     double tb = 0, te = 0, td = 0;
     for (int t = 0; t < n_threads; ++t) {
         if (hists[t].empty()) continue;
         for (size_t i = 0; i < (size_t)NB * NBINS; ++i) out_hist[i] += (float)hists[t][i];
         for (size_t i = 0; i < (size_t)NBINS * 3;  ++i) out_dir[i]  += (float)dirs[t][i];
+        if (want4)
+            for (size_t i = 0; i < (size_t)NBINS * AUR_N_MOMENTS4; ++i)
+                out_dir4[i] += (float)dirs4[t][i];
         tb += t_bounces[t]; te += t_escaped[t]; td += t_deposits[t];
     }
     if (out_stats) {
@@ -670,13 +698,19 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
 
 AUR_API int32_t aur_trace(const AurScene* scene, const AurTraceParams* p,
                           float* out_hist, float* out_dir, double* out_stats) {
-    return trace_impl(scene, p, nullptr, out_hist, out_dir, out_stats);
+    return trace_impl(scene, p, nullptr, out_hist, out_dir, nullptr, out_stats);
 }
 
 AUR_API int32_t aur_trace2(const AurScene* scene, const AurTraceParams* p,
                            const AurRbs* rbs, float* out_hist, float* out_dir,
                            double* out_stats) {
-    return trace_impl(scene, p, rbs, out_hist, out_dir, out_stats);
+    return trace_impl(scene, p, rbs, out_hist, out_dir, nullptr, out_stats);
+}
+
+AUR_API int32_t aur_trace3(const AurScene* scene, const AurTraceParams* p,
+                           const AurRbs* rbs, float* out_hist, float* out_dir,
+                           float* out_dir4, double* out_stats) {
+    return trace_impl(scene, p, rbs, out_hist, out_dir, out_dir4, out_stats);
 }
 
 
@@ -1198,6 +1232,6 @@ AUR_API const char* aur_last_gpu_error(void) { return ""; }
 
 AUR_API int32_t aur_dev_ok(void* handle) { return handle ? 1 : 0; }
 
-AUR_API const char* aur_version(void) { return "auralis-native 2.8.0"; }
+AUR_API const char* aur_version(void) { return "auralis-native 2.9.0"; }
 
 } /* extern "C" */

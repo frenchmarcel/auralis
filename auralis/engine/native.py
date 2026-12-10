@@ -166,6 +166,11 @@ def load_library(path: Optional[str] = None):
         lib.aur_trace2.argtypes = [ctypes.c_void_p, ctypes.POINTER(AurTraceParams),
                                    ctypes.POINTER(AurRbs), _c_float_p, _c_float_p,
                                    _c_double_p]
+    if hasattr(lib, "aur_trace3"):
+        lib.aur_trace3.restype = ctypes.c_int32
+        lib.aur_trace3.argtypes = [ctypes.c_void_p, ctypes.POINTER(AurTraceParams),
+                                   ctypes.POINTER(AurRbs), _c_float_p, _c_float_p,
+                                   _c_float_p, _c_double_p]
     lib.aur_segment_transmission.restype = ctypes.c_int32
     lib.aur_segment_transmission.argtypes = [ctypes.c_void_p,
                                              ctypes.c_float * 3, ctypes.c_float * 3,
@@ -287,12 +292,20 @@ class NativeEngine:
     def version(self) -> str:
         return self.lib.aur_version().decode()
 
+    @property
+    def has_moments(self) -> bool:
+        """True if the library returns the degree-4 directional moments (aur_trace3)."""
+        return hasattr(self.lib, "aur_trace3")
+
     # ---- stochastic trace ------------------------------------------------
     def trace(self, src, rcv, n_rays, max_bounces, max_time, bin_dt, n_bins,
               speed_of_sound, air_db_per_m, spec_exclude_order=2,
               energy_cap=1e-6, seed=1234, n_threads=0, rcv_radius=0.3,
-              src_forward=None, dir_table=None, rbs=None):
-        """rbs = (tri_l, tri_w): reflection-based scattering (aur_trace2, ABI 2.2)."""
+              src_forward=None, dir_table=None, rbs=None, dirs4=None):
+        """rbs = (tri_l, tri_w): reflection-based scattering (aur_trace2, ABI 2.2).
+        dirs4: an (n_bins, 15) float64 array that receives the energy-weighted degree-4
+        monomials of the arrival directions (aur_trace3, libauralis 2.9 / CUDA 2.11; order in
+        stochastic.MOMENT4_EXPONENTS). The other outputs do not change."""
         p = AurTraceParams()
         p.absorption = _fp(self._alpha)
         p.scattering = _fp(self._scat)
@@ -329,11 +342,8 @@ class NativeEngine:
         hist = np.zeros(N_BANDS * n_bins, dtype=np.float32)
         dirs = np.zeros(n_bins * 3, dtype=np.float32)
         stats = np.zeros(4, dtype=np.float64)
-        if rbs is None:
-            ret = self.lib.aur_trace(ctypes.c_void_p(self.handle), ctypes.byref(p),
-                                     _fp(hist), _fp(dirs),
-                                     stats.ctypes.data_as(_c_double_p))
-        else:
+        r = None
+        if rbs is not None:
             if not hasattr(self.lib, "aur_trace2"):
                 raise RuntimeError("reflection-based scattering needs the native library "
                                    "ABI 2.2 (aur_trace2): rebuild native/ and the CUDA libs")
@@ -341,12 +351,32 @@ class NativeEngine:
             tw = np.ascontiguousarray(rbs[1], dtype=np.float32)
             bands = np.ascontiguousarray(CENTERS, dtype=np.float32)
             r = AurRbs(_fp(tl), _fp(tw), _fp(bands))
+        d4 = None
+        if dirs4 is not None:
+            if not self.has_moments:
+                raise RuntimeError("directional moments need the native library with aur_trace3 "
+                                   "(libauralis 2.9, CUDA 2.11): rebuild native/ and the CUDA "
+                                   "libs (%s)" % self.version)
+            if dirs4.shape != (n_bins, 15):
+                raise ValueError("dirs4 must have shape (%d, 15)" % n_bins)
+            d4 = np.zeros(n_bins * 15, dtype=np.float32)
+            ret = self.lib.aur_trace3(ctypes.c_void_p(self.handle), ctypes.byref(p),
+                                      ctypes.byref(r) if r is not None else None,
+                                      _fp(hist), _fp(dirs), _fp(d4),
+                                      stats.ctypes.data_as(_c_double_p))
+        elif rbs is None:
+            ret = self.lib.aur_trace(ctypes.c_void_p(self.handle), ctypes.byref(p),
+                                     _fp(hist), _fp(dirs),
+                                     stats.ctypes.data_as(_c_double_p))
+        else:
             ret = self.lib.aur_trace2(ctypes.c_void_p(self.handle), ctypes.byref(p),
                                       ctypes.byref(r), _fp(hist), _fp(dirs),
                                       stats.ctypes.data_as(_c_double_p))
         if ret != 0:
             why = _TRACE_ERRORS.get(int(ret))
             raise RuntimeError("aur_trace ret=%d%s" % (ret, ": " + why if why else ""))
+        if d4 is not None:
+            dirs4 += d4.reshape(n_bins, 15)
         return (hist.reshape(N_BANDS, n_bins).astype(np.float64),
                 dirs.reshape(n_bins, 3).astype(np.float64),
                 {"rays": stats[0], "mean_bounces": stats[1],

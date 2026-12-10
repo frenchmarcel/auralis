@@ -73,7 +73,9 @@ def _anechoic_pair():
 
 def test_free_field_bake():
     sc, src, rcv = _anechoic_pair()
-    res = bake(sc, src, rcv, BakeConfig(fs=48000, n_rays=20000,
+    # the true peak of a broadband impulse also loses the air above 8 kHz (about 7 % over
+    # 2.5 m, most of the linear frequency axis lies above 8 kHz): this test is the 1/d calibration
+    res = bake(sc, src, rcv, BakeConfig(fs=48000, n_rays=20000, air_above_8k=False,
                                         normalize=False, seed=7, ambisonic_order=1))
     d = 2.5
     g_th = 20 * np.log10(10 / d)

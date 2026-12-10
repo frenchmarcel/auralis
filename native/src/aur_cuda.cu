@@ -302,7 +302,24 @@ struct KParams {
     int32_t has_rbs;
     /* fixed-point sums: scale 2^fix_s, deposits of exponent above fix_sh_max are refused */
     int32_t fix_s, fix_sh_max;
+    /* aur_trace3: the degree-4 directional moments are summed too (counters after the 3
+     * directions of each bin) */
+    int32_t has_d4;
 };
+
+/* w times the 15 degree-4 monomials of the unit direction (x, y, z), order of AUR_N_MOMENTS4,
+ * into 15 counter triples: the number of refused deposits. */
+KERNFN int fix_add_moments4(unsigned long long* a, float w, float x, float y, float z,
+                           int S, int sh_max) {
+    const float xx = x * x, yy = y * y, zz = z * z;
+    const float m[AUR_N_MOMENTS4] = {
+        xx * xx, yy * yy, zz * zz, xx * x * y, xx * x * z, yy * y * x, yy * y * z,
+        zz * z * x, zz * z * y, xx * yy, xx * zz, yy * zz, xx * y * z, yy * x * z, zz * x * y};
+    int refused = 0;
+    for (int k = 0; k < AUR_N_MOMENTS4; ++k)
+        refused += fix_add(a + k * AUR_FIX_LIMBS, w * m[k], S, sh_max);
+    return refused;
+}
 
 /* reflection-based scattering (Christensen & Rindel 2005, eqs. 1-5)  */
 DEVFN float rbs_sd(float f, float l, float w, float cos_i, float astar, float c) {
@@ -318,8 +335,11 @@ DEVFN float rbs_astar(float di, float dr) { return di * dr / fmaxf(2.f * (di + d
 /* One ray, the physics of aur_native.cpp. A PCG32 stream per ray (CPU: per thread) and
  * fixed-point sums (CPU: double per thread): statistically equal to the CPU, not bit for bit.
  * The sums are exact integers, so the GPU result does not depend on the order of the rays.
- * acc: per time bin, the NB bands then the 3 direction components, AUR_FIX_LIMBS counters each.
+ * acc: per time bin, the NB bands then the 3 direction components (then the 15 degree-4
+ * moments with D4), AUR_FIX_LIMBS counters each. D4 is a template argument so that the kernel
+ * without the moments is the same code as before.
  * stats4: bounces, escaped rays, deposits, refused deposits. */
+template <bool D4>
 KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
                          unsigned long long* acc, double* stats4) {
     APcg32 rng;
@@ -357,7 +377,7 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
     for (int b = 0; b < NB; ++b) wsp[b] = 1.f;
     double bounces = 0.0, escaped = 0.0, deposits = 0.0;
     int refused = 0;
-    const int NE = NB + 3;
+    const int NE = NB + 3 + (D4 ? AUR_N_MOMENTS4 : 0);
     const int K = kp.spec_exclude_order;
     const float cap = kp.energy_cap;
 
@@ -405,6 +425,9 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
                                            kp.fix_sh_max);
                         refused += fix_add(ad + 2 * AUR_FIX_LIMBS, -wsum * d.z, kp.fix_s,
                                            kp.fix_sh_max);
+                        if (D4)
+                            refused += fix_add_moments4(ad + 3 * AUR_FIX_LIMBS, wsum, -d.x, -d.y,
+                                                        -d.z, kp.fix_s, kp.fix_sh_max);
                         deposits += 1.0;
                     }
                 }
@@ -484,6 +507,12 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
                                            kp.fix_s, kp.fix_sh_max);
                         refused += fix_add(ad + 2 * AUR_FIX_LIMBS, wsum * (hp.z - kp.rcv.z) / dR,
                                            kp.fix_s, kp.fix_sh_max);
+                        if (D4)
+                            refused += fix_add_moments4(ad + 3 * AUR_FIX_LIMBS, wsum,
+                                                        (hp.x - kp.rcv.x) / dR,
+                                                        (hp.y - kp.rcv.y) / dR,
+                                                        (hp.z - kp.rcv.z) / dR,
+                                                        kp.fix_s, kp.fix_sh_max);
                         deposits += 1.0;
                     }
                 }
@@ -535,14 +564,15 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
 /* 3 blocks of 256 per SM, as with the float sums: the fixed-point code would otherwise take
  * 106 registers and 2 blocks: 20 % slower than the float sums on an RTX 2000 Ada, 4 % with the
  * bound (80 registers, no spills) */
+template <bool D4>
 GLOBALFN void __launch_bounds__(256, 3)
 aur_trace_kernel(DevScene s, KParams kp, int32_t r0, int32_t r1, int32_t n_rep,
                  unsigned long long* acc, int64_t n_acc, double* stats4) {
     int32_t ri = r0 + (int32_t)(blockIdx.x * blockDim.x + threadIdx.x);
     if (ri >= r1) return;
     const int rep = (int)(blockIdx.x % (unsigned)n_rep);
-    trace_one_ray(ri, s, kp, acc + (size_t)rep * n_acc * AUR_FIX_LIMBS,
-                  stats4 + (size_t)rep * 4);
+    trace_one_ray<D4>(ri, s, kp, acc + (size_t)rep * n_acc * AUR_FIX_LIMBS,
+                      stats4 + (size_t)rep * 4);
 }
 
 /* n counter triples: fold their carries, in place */
@@ -939,16 +969,21 @@ static double fix_value(const unsigned long long* a, int S) {
     return neg ? -v : v;
 }
 
-/* Counters (per bin: NB bands then 3 directions) -> the float histogram and directions. */
+/* Counters (per bin: NB bands, 3 directions, then the 15 moments when out_dir4 is given)
+ * -> the float histogram, directions and moments. */
 static void fix_output(const unsigned long long* acc, int NB, int n_bins, int S,
-                       float* out_hist, float* out_dir) {
-    const size_t NE = (size_t)NB + 3;
+                       float* out_hist, float* out_dir, float* out_dir4) {
+    const size_t NE = (size_t)NB + 3 + (out_dir4 ? AUR_N_MOMENTS4 : 0);
     for (int bin = 0; bin < n_bins; ++bin) {
         const unsigned long long* a = acc + (size_t)bin * NE * AUR_FIX_LIMBS;
         for (int b = 0; b < NB; ++b)
             out_hist[(size_t)b * n_bins + bin] = (float)fix_value(a + b * AUR_FIX_LIMBS, S);
         for (int k = 0; k < 3; ++k)
             out_dir[(size_t)bin * 3 + k] = (float)fix_value(a + (NB + k) * AUR_FIX_LIMBS, S);
+        if (out_dir4)
+            for (int k = 0; k < AUR_N_MOMENTS4; ++k)
+                out_dir4[(size_t)bin * AUR_N_MOMENTS4 + k] =
+                    (float)fix_value(a + (NB + 3 + k) * AUR_FIX_LIMBS, S);
     }
 }
 
@@ -962,7 +997,7 @@ static int64_t fold_rays(int64_t safe) {
 
 static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
                           const AurRbs* rbs,
-                          float* out_hist, float* out_dir,
+                          float* out_hist, float* out_dir, float* out_dir4,
                           double* out_stats) {
     if (!scene || !p || !out_hist || !out_dir) return 1;
     if (p->n_bands <= 0 || p->n_bands > 16) return 2;
@@ -983,6 +1018,7 @@ static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
         }
         for (int b = 0; b < p->n_bands; ++b) kp.band_hz[b] = rbs->band_hz[b];
     }
+    kp.has_d4 = out_dir4 ? 1 : 0;
     kp.n_mats = p->n_mats; kp.n_bands = p->n_bands;
     kp.n_rays = p->n_rays; kp.max_bounces = p->max_bounces;
     kp.n_bins = p->n_bins;
@@ -1012,7 +1048,8 @@ static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
 
     if (!fix_scale(kp, p, w->h)) return 4;
     const int32_t NB = kp.n_bands;
-    const int64_t n_acc = (int64_t)kp.n_bins * (NB + 3);     /* counter triples */
+    const int64_t n_acc = (int64_t)kp.n_bins
+                        * (NB + 3 + (kp.has_d4 ? AUR_N_MOMENTS4 : 0));   /* counter triples */
     /* rays between two carry folds: one counter receives at most 2 deposits per bounce */
     const int64_t per_ray = 2 * (int64_t)std::max(1, kp.max_bounces);
     if (per_ray > AUR_FIX_MAX_ADDS / 256) {
@@ -1083,8 +1120,14 @@ static int32_t trace_cuda(const AurScene* scene, const AurTraceParams* p,
                 CK(cudaGetLastError());
             }
             const unsigned grid = (unsigned)((r1 - r0 + block - 1) / block);
-            aur_trace_kernel<<<grid, block>>>(w->dev_view, kp, (int32_t)r0, (int32_t)r1,
-                                              n_rep, d_acc, n_acc, d_stats);
+            if (kp.has_d4)
+                aur_trace_kernel<true><<<grid, block>>>(w->dev_view, kp, (int32_t)r0,
+                                                        (int32_t)r1, n_rep, d_acc, n_acc,
+                                                        d_stats);
+            else
+                aur_trace_kernel<false><<<grid, block>>>(w->dev_view, kp, (int32_t)r0,
+                                                         (int32_t)r1, n_rep, d_acc, n_acc,
+                                                         d_stats);
             CK(cudaGetLastError());
         }
         aur_fix_merge_kernel<<<(unsigned)((n_acc + 255) / 256), 256>>>(d_acc, n_acc, n_rep);
@@ -1132,7 +1175,8 @@ fail:
     for (int32_t ri = 0; ri < kp.n_rays; ++ri) {
         if (ri > 0 && ri % chunk == 0)
             for (int64_t i = 0; i < n_acc; ++i) fix_fold(acc.data() + i * AUR_FIX_LIMBS);
-        trace_one_ray(ri, w->host_view, kp, acc.data(), st);
+        if (kp.has_d4) trace_one_ray<true>(ri, w->host_view, kp, acc.data(), st);
+        else trace_one_ray<false>(ri, w->host_view, kp, acc.data(), st);
     }
 #endif
     if (st[3] > 0) {
@@ -1141,7 +1185,7 @@ fail:
                      "[0, 1] or negative air absorption?)\n", st[3]);
         return 30;
     }
-    fix_output(acc.data(), NB, kp.n_bins, kp.fix_s, out_hist, out_dir);
+    fix_output(acc.data(), NB, kp.n_bins, kp.fix_s, out_hist, out_dir, out_dir4);
     if (out_stats) {
         out_stats[0] = (double)kp.n_rays;
         out_stats[1] = st[0] / std::max(1, kp.n_rays);
@@ -1154,13 +1198,19 @@ fail:
 AUR_API int32_t aur_trace(const AurScene* scene, const AurTraceParams* p,
                           float* out_hist, float* out_dir,
                           double* out_stats) {
-    return trace_cuda(scene, p, nullptr, out_hist, out_dir, out_stats);
+    return trace_cuda(scene, p, nullptr, out_hist, out_dir, nullptr, out_stats);
 }
 
 AUR_API int32_t aur_trace2(const AurScene* scene, const AurTraceParams* p,
                            const AurRbs* rbs, float* out_hist, float* out_dir,
                            double* out_stats) {
-    return trace_cuda(scene, p, rbs, out_hist, out_dir, out_stats);
+    return trace_cuda(scene, p, rbs, out_hist, out_dir, nullptr, out_stats);
+}
+
+AUR_API int32_t aur_trace3(const AurScene* scene, const AurTraceParams* p,
+                           const AurRbs* rbs, float* out_hist, float* out_dir,
+                           float* out_dir4, double* out_stats) {
+    return trace_cuda(scene, p, rbs, out_hist, out_dir, out_dir4, out_stats);
 }
 
 
@@ -4147,9 +4197,9 @@ AUR_API int32_t aur_fdtd_dense_empty_m(int32_t n_dev, const int32_t* dev_ids,
 
 AUR_API const char* aur_version(void) {
 #if AUR_GPU
-    return "auralis-cuda 2.10.1";
+    return "auralis-cuda 2.11.0";
 #else
-    return "auralis-cuda-emu 2.10.1";
+    return "auralis-cuda-emu 2.11.0";
 #endif
 }
 

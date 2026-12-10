@@ -139,6 +139,35 @@ def _visible_gpus():
     return [x.strip() for x in v.split(",") if x.strip() != ""]
 
 
+def visible_gpus():
+    """The GPUs a new process can use, in CUDA ordinal order (CUDA_VISIBLE_DEVICES honoured):
+    [{"ordinal", "index" (nvidia-smi), "uuid", "name", "free", "total" (bytes)}], read through
+    nvidia-smi (no CUDA context opened). [] when nvidia-smi cannot answer."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=index,uuid,name,memory.free,"
+                              "memory.total", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if out.returncode != 0:
+        return []
+    rows = []
+    for line in out.stdout.splitlines():
+        p = [x.strip() for x in line.split(",")]
+        if len(p) == 5:
+            try:
+                rows.append({"index": p[0], "uuid": p[1], "name": p[2],
+                             "free": float(p[3]) * 2 ** 20, "total": float(p[4]) * 2 ** 20})
+            except ValueError:
+                continue
+    vis = _visible_gpus()
+    if vis is not None:
+        rows = [r for v in vis for r in rows if v in (r["index"], r["uuid"])]
+    for k, r in enumerate(rows):
+        r["ordinal"] = k
+    return rows
+
+
 def gpu_memory(devices=None):
     """[(free, total) bytes] of the GPUs a run uses (CUDA ordinals, None: ordinal 0), read
     through nvidia-smi (no CUDA context opened). None when nvidia-smi cannot answer."""

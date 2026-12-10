@@ -90,6 +90,23 @@ AUR_API int32_t aur_trace2(const AurScene* scene,
                            float* out_dir,
                            double* out_stats);
 
+/* The 15 monomials of degree 4 of an arrival direction u, in this order (ABI 2.9, CUDA 2.11):
+ * x4 y4 z4 x3y x3z y3x y3z z3x z3y x2y2 x2z2 y2z2 x2yz y2xz z2xy. Their energy-weighted sums
+ * hold the even directional moments of the late field up to degree 4 (|u| = 1). */
+#define AUR_N_MOMENTS4 15
+
+/* aur_trace2 (rbs may be NULL: no size-dependent scattering) plus, when out_dir4 is not NULL,
+ * out_dir4[n_bins][AUR_N_MOMENTS4]: per bin, the sums of the deposits' band-summed energy
+ * times the monomials of their arrival direction. out_hist, out_dir and out_stats are those
+ * of aur_trace / aur_trace2, bit for bit. */
+AUR_API int32_t aur_trace3(const AurScene* scene,
+                           const AurTraceParams* p,
+                           const AurRbs* rbs,
+                           float* out_hist,
+                           float* out_dir,
+                           float* out_dir4,
+                           double* out_stats);
+
 /* Product of the per-band transmission of every surface crossed by the segment a->b.
  * out_trans[n_bands] in [0,1]; returns the crossing count.                 */
 AUR_API int32_t aur_segment_transmission(const AurScene* scene,

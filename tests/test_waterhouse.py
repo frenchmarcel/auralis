@@ -7,7 +7,11 @@ from auralis.engine import add_box, make_shoebox
 from auralis.engine.air import config_speed_of_sound
 from auralis.engine.metrics import events_to_hist
 from auralis.engine.pipeline import BakeConfig, ReceiverDef, SourceDef, bake
-from auralis.engine.waterhouse import apply, diffuse_gains, room_air, waterhouse_db
+from auralis.engine.bands import CENTERS
+from auralis.engine.geometry import extract_planes
+from auralis.engine.pipeline import _select_engine
+from auralis.engine.waterhouse import (apply, diffuse_gains, local_db, receiver_gains, room_air,
+                                       waterhouse_db)
 
 MAT = {"absorption": np.full(7, 0.12, np.float32), "scattering": np.full(7, 0.3, np.float32),
        "transmission": np.zeros(7, np.float32)}
@@ -59,6 +63,50 @@ def test_apply_keeps_the_mean_direction():
                        d0 / np.linalg.norm(d0, axis=1)[:, None])
 
 
+def _box_images_db(p, dims, alpha, c=343.0, n_f=64):
+    """Waterhouse's diffuse field in a box: 1 + sum over the images of p with at most one
+    reflection per axis (walls, edges, corners), within 1.2 wavelengths of the band centre."""
+    R = np.sqrt(1.0 - alpha)
+    w1 = 2.0 * R / (1.0 + R * R)
+    out = []
+    for fc in CENTERS:
+        f = np.linspace(fc / np.sqrt(2.0), fc * np.sqrt(2.0), n_f)
+        v = np.ones_like(f)
+        for m in np.ndindex(3, 3, 3):
+            m = np.array(m) - 1
+            if not m.any():
+                continue
+            img = np.where(m == -1, -p, np.where(m == 1, 2.0 * dims - p, p))
+            L = float(np.linalg.norm(img - p))
+            if L <= 1.2 * c / fc:
+                v = v + w1 ** int(np.abs(m).sum()) * np.sinc(2.0 * f * L / c)
+        out.append(10.0 * np.log10(v.mean()))
+    return np.array(out)
+
+
+def test_local_term_is_waterhouse_near_walls_edges_and_corners():
+    dims = np.array([6.0, 5.0, 3.0])
+    for alpha in (0.0, 0.12):
+        mat = dict(MAT, absorption=np.full(7, alpha, np.float32))
+        sc = make_shoebox(tuple(dims), wall_material=mat)
+        planes, tp = extract_planes(sc, 48)
+        _n, eng, tr = _select_engine(sc, "python")
+        pts = {"centre": [3.0, 2.5, 1.5], "wall": [0.1, 2.5, 1.5], "edge": [0.1, 0.15, 1.5],
+               "corner": [0.1, 0.15, 0.2], "far corner": [5.8, 4.9, 2.85]}
+        got = {k: local_db(sc, planes, tp, tr, np.array(p), 343.0) for k, p in pts.items()}
+        for k, p in pts.items():
+            want = _box_images_db(np.array(p), dims, alpha)
+            assert np.allclose(got[k], want, atol=0.02), (alpha, k, got[k], want)
+        assert np.all(np.abs(got["centre"]) < 0.2)
+        if alpha == 0.0:
+            # rigid boundaries, 125 Hz octave, close to them: pressure doubling (+3 dB), four
+            # and eight times the energy at an edge and a corner (the far walls add a little)
+            assert 2.5 < got["wall"][0] < 3.2
+            assert 5.0 < got["edge"][0] < 6.2 and 7.5 < got["corner"][0] < 9.2
+        assert got["corner"][0] > got["edge"][0] > got["wall"][0] > 2.0
+        assert np.all(np.abs(got["wall"][5:]) < 0.1)        # gone in the high octaves
+
+
 def _cfg(**kw):
     return BakeConfig(fs=8000, n_rays=4000, seed=2, engine="python", output_layout="stereo",
                       max_time=0.6, ambisonic_order=1, normalize=False, **kw)
@@ -69,7 +117,10 @@ def test_geometrical_alone_scales_the_diffuse_echogram_only():
     off = bake(sc, SourceDef("S", SRC), ReceiverDef("R", RCV), _cfg(waterhouse=False))
     on = bake(sc, SourceDef("S", SRC), ReceiverDef("R", RCV), _cfg(waterhouse=True))
     V, S = room_air(sc, [SRC])
-    want = waterhouse_db(V, S, config_speed_of_sound(_cfg()))
+    c = config_speed_of_sound(_cfg())
+    planes, tp = extract_planes(sc, 48)
+    tr = _select_engine(sc, "python")[2]
+    want = waterhouse_db(V, S, c) + local_db(sc, planes, tp, tr, RCV, c)
     assert off.metrics["waterhouse_db"] is None
     assert np.allclose(on.metrics["waterhouse_db"], want, atol=1e-9)
     k = 10 ** (want / 10)
@@ -82,7 +133,7 @@ def test_geometrical_alone_scales_the_diffuse_echogram_only():
     e_tr = off.hist.sum(axis=1)
     dg = np.asarray(on.metrics["g_bands"]) - np.asarray(off.metrics["g_bands"])
     assert np.allclose(dg, 10 * np.log10((e_ev + k * e_tr) / (e_ev + e_tr)), atol=1e-9)
-    assert -1.66 < dg[0] < -0.3                      # 125 Hz: less than the full factor
+    assert -1.8 < dg[0] < -0.3                       # 125 Hz: less than the full factor
     assert dg[0] < dg[1] < dg[2] < 0.0
     # the delivered IR carries it: the late 125 Hz energy falls by the same factor
     from auralis.engine.rirmetrics import octave_split
@@ -123,18 +174,36 @@ def test_receiver_grid_follows_the_pairs():
     cfg = _cfg()
     off = grid_metrics(sc, SourceDef("S", SRC), pts, replace(cfg, waterhouse=False))
     on = grid_metrics(sc, SourceDef("S", SRC), pts, replace(cfg, waterhouse=True))
-    assert off["waterhouse_db"] is None and on["waterhouse_db"][0] < -1.5
+    assert off["waterhouse_db"] is None and on["waterhouse_db"].shape == (2, 7)
+    assert np.all(on["waterhouse_db"][:, 0] < -1.4)
     dg = on["G_db"] - off["G_db"]
-    assert np.all(dg[:, 0] < -0.3) and np.all(dg[:, 0] > on["waterhouse_db"][0] - 1e-9)
+    assert np.all(dg[:, 0] < -0.3) and np.all(dg[:, 0] > on["waterhouse_db"][:, 0] - 1e-9)
     assert np.allclose(on["SPL_db"] - off["SPL_db"], dg)
     assert np.all(np.isfinite(on["T30"][:, 0]))
+
+
+def test_receiver_near_a_corner_is_raised():
+    sc = _box()
+    near = np.array([0.15, 0.15, 0.2])
+    cfg = _cfg()
+    c = config_speed_of_sound(cfg)
+    planes, tp = extract_planes(sc, 48)
+    tr = _select_engine(sc, "python")[2]
+    g = receiver_gains(sc, planes, tp, tr, SRC, near, c)
+    V, S = room_air(sc, [SRC])
+    assert np.allclose(10 * np.log10(g), waterhouse_db(V, S, c)
+                       + local_db(sc, planes, tp, tr, near, c), atol=1e-12)
+    off = bake(sc, SourceDef("S", SRC), ReceiverDef("R", near), _cfg(waterhouse=False))
+    on = bake(sc, SourceDef("S", SRC), ReceiverDef("R", near), _cfg(waterhouse=True))
+    dg = np.asarray(on.metrics["g_bands"]) - np.asarray(off.metrics["g_bands"])
+    assert dg[0] > 2.0 and dg[1] > 2.0                  # several dB up, not down
 
 
 def test_static_animated_render_matches_the_corrected_bake():
     from auralis.engine import MotionConfig, fft_convolve, render_moving
     sc = _box()
     cfg = BakeConfig(n_rays=3000, engine="python", seed=11, normalize=False, max_time=0.5,
-                     fs=16000, waterhouse=True)
+                     fs=16000, waterhouse=True, late_anisotropy=False)   # not in animated renders
     src, rcv = SourceDef("s", SRC), ReceiverDef("r", RCV, forward=(-1.0, 0.0, 0.0))
     dry = np.random.default_rng(0).standard_normal(8000)
     ref = fft_convolve(dry, bake(sc, src, rcv, cfg).ir)

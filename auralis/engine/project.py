@@ -77,8 +77,32 @@ def load_obj(path: str, mat_index: dict):
     return v[f], np.asarray(tmat, dtype=np.int32)
 
 
+def apply_surface_materials(tri_mat, entries, mat_index):
+    """Per-triangle material overrides: `entries` = [{"material": manifest material name,
+    "triangles": [indices into the scene's triangles]}]. A triangle may be overridden once."""
+    tm = np.array(tri_mat, dtype=np.int32, copy=True)
+    seen = np.zeros(len(tm), dtype=bool)
+    for k, e in enumerate(entries):
+        name = e.get("material")
+        if name not in mat_index:
+            raise ValueError("surface_materials[%d]: material '%s' not in the manifest"
+                             % (k, name))
+        idx = np.asarray(e.get("triangles", []), dtype=np.int64).reshape(-1)
+        if idx.size == 0:
+            raise ValueError("surface_materials[%d]: no triangle" % k)
+        if idx.min() < 0 or idx.max() >= len(tm):
+            raise ValueError("surface_materials[%d]: triangle index out of range (0-%d)"
+                             % (k, len(tm) - 1))
+        if seen[idx].any() or len(np.unique(idx)) != len(idx):
+            raise ValueError("surface_materials[%d]: a triangle is assigned twice" % k)
+        seen[idx] = True
+        tm[idx] = mat_index[name]
+    return tm
+
+
 def build_scene(man: dict, base_dir: str):
-    """Manifest -> SceneData (geometry from 'obj' or inline 'triangles')."""
+    """Manifest -> SceneData (geometry from 'obj' or inline 'triangles', then the optional
+    per-triangle overrides of 'surface_materials')."""
     mats, names, index = build_materials(man["materials"])
     geo = man["geometry"]
     if "obj" in geo:
@@ -90,6 +114,8 @@ def build_scene(man: dict, base_dir: str):
                         dtype=np.int32)
     if tv.ndim != 3 or tv.shape[1:] != (3, 3):
         raise ValueError("triangles: expected shape (n, 3, 3)")
+    if geo.get("surface_materials"):
+        tm = apply_surface_materials(tm, geo["surface_materials"], index)
     a, s, t = mat_lib.build_tables(mats)
     sc = SceneData(tri_verts=tv, tri_mat=tm, absorption=a,
                     scattering=s, transmission=t,

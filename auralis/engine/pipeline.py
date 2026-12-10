@@ -88,8 +88,15 @@ class BakeConfig:
     # Air absorption inside each octave of the late noise (air.air_subbands): the echogram
     # carries the band centre's, and the octave of a reverberant room then decays at the pace
     # of the band centre instead of its slowest frequencies, while two synthesis bands mix at
-    # each edge. Off by default: it changes the 4-8 kHz decay of the published runs.
-    air_in_band: bool = False
+    # each edge. On by default, with air_above_8k: the two together give the measured decay
+    # per third octave above 4 kHz. False = the band-centre air only.
+    air_in_band: bool = True
+    # Air absorption above 8 kHz. The echogram's top band carries the 8 kHz air up to Nyquist
+    # and the events hold their 8 kHz amplitude above it, while ISO 9613-1 absorbs about three
+    # times more at 16 kHz. On: every frequency above the top band centre of the late noise
+    # decays at its own rate along the response time (the part of air_in_band above that
+    # centre), and every event loses the missing absorption over its path length.
+    air_above_8k: bool = True
     pressure_kpa: float = 101.325
     energy_cap: float = 1e-6         # ReverbEnergyCap
     seed: int = 1234
@@ -139,6 +146,14 @@ class BakeConfig:
     # only, so each response keeps the energy fluctuations of a Gaussian diffuse field
     # (Schroeder 1962), and with them the spread of EDT and T30 between positions.
     tail_match: str = "expected"
+    # Late field with the directional spread of the tracer, not only its mean direction: the
+    # tracer also sums the degree-4 moments of the arrival directions per bin, which give the
+    # density's harmonics of degrees 2 and 4. The binaural tail then gets the interaural
+    # coherence of that density (a field running along a hall reaches both ears alike), and the
+    # ambisonic channels of degrees 1 and 2 its covariance. W and the echogram do not change.
+    # Not used by the animated renders and the receiver maps. Needs the native tracer's
+    # moment output (aur_trace3); without it a warning is printed and the mean direction is used.
+    late_anisotropy: bool = True
     # Directional source in the wave band too: a first-order pattern of the same power,
     # two FDTD runs. An omni wave band sends about 3 dB too much of a directional
     # loudspeaker's energy into the room (QSC K8, 250-315 Hz).
@@ -203,9 +218,9 @@ class BakeConfig:
     turbulence: Optional[object] = None
     # Geometrical solver alone (no wave band): scale its diffuse echogram per octave by
     # Waterhouse's interior factor 1 / (1 + S c / (8 V f)), from the room's volume and
-    # boundary area (waterhouse.py). The direct sound and the image sources are kept. The IR,
-    # G, SPL and every echogram metric follow. Ignored when the wave band runs, and in an open
-    # scene.
+    # boundary area, and by the interference gain of the walls, edges and corners near the
+    # receiver (waterhouse.py). The direct sound and the image sources are kept. The IR, G, SPL
+    # and every echogram metric follow. Ignored when the wave band runs, and in an open scene.
     waterhouse: bool = False
     # Wave band of an ensemble (ensemble_low_bands): the direct path runs each source (twice
     # when directional), the reciprocal one each receiver probe, with a source at the probe and
@@ -232,6 +247,9 @@ class BakeResult:
     # omni components before the crossover (ambisonics + wave band only):
     # {"geo": W of the geometrical solver, "wave": centre-probe low band, "fc": Hz}
     omni_parts: Optional[dict] = None
+    # late_anisotropy: the tracer's degree-4 directional moments (n_bins, 15), with the source
+    # gain; used relative to their own energy
+    dirs4: Optional[np.ndarray] = None
 
 
 
@@ -427,6 +445,8 @@ def scene_cached(scene: SceneData, fn: Callable, **kw):
         h.update(("%s%s" % (a.dtype.str, a.shape)).encode())
         h.update(a.tobytes())
     key = (fn.__module__, fn.__qualname__, h.hexdigest(), tuple(sorted(kw.items())))
+    from .cachestats import count
+    count("scene", key in _SCENE_CACHE)
     if key in _SCENE_CACHE:
         _SCENE_CACHE.move_to_end(key)
         return _SCENE_CACHE[key]
@@ -455,6 +475,25 @@ def synthesis_seed(cfg, src, rcv) -> int:
                                   np.asarray(rcv, dtype=np.float64).ravel()]) * 1000.0)
     words = [base] + [int(v) + (1 << 40) for v in mm.astype(np.int64)]
     return int(np.random.SeedSequence(words).generate_state(1, np.uint32)[0])
+
+
+def synthesis_air_model(cfg, c: float):
+    """The air model of the synthesis (air.air_subbands, air.event_air_db_per_s), or None.
+
+    air_in_band corrects the whole late noise per twelfth octave; air_above_8k only the
+    frequencies above the top band centre, plus the events. air_in_band includes the tail part
+    of air_above_8k: with both, the tail is corrected in every band and the events above 8 kHz."""
+    in_band = bool(getattr(cfg, "air_in_band", False))
+    above = bool(getattr(cfg, "air_above_8k", False))
+    if not (in_band or above):
+        return None
+    model = dict(temperature_c=cfg.temperature_c, humidity_percent=cfg.humidity_percent,
+                 pressure_kpa=cfg.pressure_kpa, speed_of_sound=c)
+    if above:
+        model["events_above_hz"] = float(CENTERS[-1])
+        if not in_band:
+            model["tail_from_hz"] = float(CENTERS[-1])
+    return model
 
 
 def tail_match_mode(cfg) -> str:
@@ -558,6 +597,14 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
     t0 = _time.time()
     hist = np.zeros((N_BANDS, n_bins), dtype=np.float64)
     dirs = np.zeros((n_bins, 3), dtype=np.float64)
+    dirs4 = None
+    if cfg.late_anisotropy:
+        if engine_name in ("native", "cuda") and not getattr(engine, "has_moments", False):
+            print("[Auralis] WARNING: late_anisotropy needs the native library with aur_trace3 "
+                  "(libauralis 2.9, CUDA 2.11), not %s: the late field keeps its mean direction "
+                  "only. Rebuild native/ and the CUDA libs." % engine.version)
+        else:
+            dirs4 = np.zeros((n_bins, 15), dtype=np.float64)
     stats = {"rays": 0.0, "mean_bounces": 0.0, "escaped": 0.0,
              "deposits": 0.0, "diff_edges": float(n_edges),
              "diff_events": float(sum(1 for ev in events
@@ -573,6 +620,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             nr = min(per, cfg.n_rays - done)
             if nr <= 0:
                 break
+            d4 = None if dirs4 is None else np.zeros_like(dirs4)
             h, dd, st = engine.trace(
                 src, rcv, nr, n_bounce, max_time, cfg.bin_dt, n_bins,
                 c, air, spec_exclude_order=cfg.ism_order,
@@ -580,10 +628,12 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
                 n_threads=cfg.n_threads, rcv_radius=cfg.rcv_radius,
                 src_forward=(sfwd if dirv is not None else None),
                 dir_table=(dirv.table if dirv is not None else None),
-                rbs=rbs_dims)
+                rbs=rbs_dims, dirs4=d4)
             w = nr / cfg.n_rays
             hist += h * w
             dirs += dd * w
+            if d4 is not None:
+                dirs4 += d4 * w
             stats["mean_bounces"] += st["mean_bounces"] * w
             stats["escaped"] += st["escaped"]
             stats["deposits"] += st["deposits"]
@@ -604,7 +654,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             seed=cfg.seed, progress=cb, rcv_radius=cfg.rcv_radius,
             src_forward=(sfwd if dirv is not None else None),
             dir_table=(dirv.table if dirv is not None else None),
-            rbs=rbs_dims)
+            rbs=rbs_dims, dirs4=dirs4)
     timings["trace_s"] = _time.time() - t0
     stats["max_bounces"] = float(n_bounce)
     stats.update(weather_stats)
@@ -634,6 +684,8 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
     if g != 1.0:
         hist *= g * g
         dirs *= g * g
+        if dirs4 is not None:
+            dirs4 *= g * g
         for ev in events:
             ev.amps = ev.amps * g
             if getattr(ev, "turbulent", None) is not None:
@@ -641,16 +693,21 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
     wh_gains = None
     if cfg.waterhouse and not cfg.fdtd:
         from . import waterhouse as _wh
-        wh_gains = _wh.diffuse_gains(scene, src, c, rcv)
+        wh_gains = _wh.receiver_gains(scene, planes, tri_plane, tracer, src, rcv, c)
         if wh_gains is not None:
             _wh.apply(hist, dirs, wh_gains)
 
+    late_coef = None
+    if dirs4 is not None:
+        if not np.isfinite(dirs4).all():
+            raise RuntimeError("NaN/Inf in the tracer's directional moments (engine %s)"
+                               % engine_name)
+        from .late_field import moment_coefficients
+        late_coef = moment_coefficients(hist, dirs, dirs4)
     t0 = _time.time()
     syn_seed = synthesis_seed(cfg, src, rcv)
     match = tail_match_mode(cfg)
-    air_model = (dict(temperature_c=cfg.temperature_c, humidity_percent=cfg.humidity_percent,
-                      pressure_kpa=cfg.pressure_kpa, speed_of_sound=c)
-                 if cfg.air_in_band else None)
+    air_model = synthesis_air_model(cfg, c)
     if cfg.output_layout == "stereo":
         tick(0.72, "stereo loudspeaker synthesis")
         ir, info = synthesize_stereo(
@@ -676,7 +733,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
             seed=syn_seed,
             # normalization is centralized below (gain logged)
             normalize=False, adm_table=adm_table, hrtf_set=hset, match=match,
-            air_model=air_model)
+            air_model=air_model, late_coef=late_coef)
     ambi = None
     omni_parts = None
     if int(cfg.ambisonic_order) > 0:
@@ -684,7 +741,8 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
         ambi = synthesize_ambisonic(events, hist, dirs, cfg.bin_dt, cfg.fs,
                                     order=int(cfg.ambisonic_order),
                                     seed=syn_seed,
-                                    adm_table=adm_table, match=match, air_model=air_model)
+                                    adm_table=adm_table, match=match, air_model=air_model,
+                                    late_coef=late_coef)
     timings["synthesis_s"] = _time.time() - t0
     if not np.isfinite(ir).all():
         raise RuntimeError("NaN/Inf in the SYNTHESIS (events and "
@@ -917,7 +975,7 @@ def bake(scene: SceneData, source: SourceDef, receiver: ReceiverDef,
     return BakeResult(ir=ir, fs=cfg.fs, hist=hist, hist_total=hist_total,
                       dirs=dirs, events=events, metrics=metrics, stats=stats,
                       engine_used=engine_name, timings=timings, config=cfg,
-                      ir_scale=scale, ambi=ambi, omni_parts=omni_parts)
+                      ir_scale=scale, ambi=ambi, omni_parts=omni_parts, dirs4=dirs4)
 
 
 def wave_bands(fc: float) -> np.ndarray:

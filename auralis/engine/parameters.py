@@ -16,6 +16,7 @@ ISO_KEYS = ("T20", "T30", "EDT", "C50", "C80", "D50")
 #: Unit of each parameter key of pair_parameters (None: no unit).
 UNITS = {"T20": "s", "T30": "s", "EDT": "s", "C50": "dB", "C80": "dB", "D50": None,
          "Ts_ms": "ms", "G_db": "dB", "SPL_db": "dB", "STI": None, "MTI": None,
+         "STI_band": None,
          "STI_signal_db": "dB", "JLF": None, "LJ_db": "dB", "SPL_dbz": "dB(Z)",
          "SPL_dba": "dB(A)", "SPL_dbc": "dB(C)", "decay_range_db": "dB"}
 
@@ -113,18 +114,22 @@ def ir_decay_reached(omni, fs):
 
 
 def extra_metrics(res, ir, src, rcv, settings):
-    """STI (IEC 60268-16, MTF of the full-band IR, speech level at the listener from
-    G, background noise from settings['background_noise'], vocal effort from
-    settings['speech_effort']), J_LF / L_J from the geometrical solver's directional energy
-    (ISO 3382-1), overall SPL in dB Z / A / C."""
+    """STI (IEC 60268-16, MTF of the full-band IR; speech level at the listener from G and
+    the vocal effort settings['speech_effort'], or from the source's own SPL when
+    settings['sti_mode'] is "source"; background noise from settings['background_noise'])
+    with its qualification band, J_LF / L_J from the geometrical solver's directional
+    energy (ISO 3382-1), overall SPL in dB Z / A / C."""
     g = np.asarray(res.metrics["g_bands"], dtype=np.float64)
-    signal = speech.speech_levels_1m(settings.get("speech_effort", "normal")) + g - 20.0
+    signal = speech.signal_levels(settings.get("sti_mode") or "talker", g_db=g,
+                                  spl_db=res.metrics.get("spl_bands"),
+                                  effort=settings.get("speech_effort", "normal"))
     noise = speech.noise_levels(settings.get("background_noise", "none"))
     st = speech.sti(speech.mtf_from_ir(ir, res.fs), signal, noise)
     jlf, lj = lateral_metrics(res.hist, res.dirs, res.events, res.config.bin_dt,
                               src.position, rcv.position)
     spl = np.asarray(res.metrics["spl_bands"], dtype=np.float64)
-    return {"STI": clean(st["sti"]), "MTI": [clean(x) for x in st["mti"]],
+    return {"STI": clean(st["sti"]), "STI_band": speech.qualification_band(st["sti"]),
+            "MTI": [clean(x) for x in st["mti"]],
             "STI_signal_db": [clean(x) for x in signal],
             "JLF": [clean(x) for x in jlf], "LJ_db": [clean(x) for x in lj],
             "SPL_dbz": clean(db_total(spl)), "SPL_dba": clean(dba_total(spl)),
@@ -138,7 +143,7 @@ def mask_wave_only(met, fc):
     ok = [bool(x) for x in wave_bands(fc)]
     out = {}
     for k, v in met.items():
-        if k in ("STI", "SPL_dbz", "SPL_dba", "SPL_dbc"):
+        if k in ("STI", "STI_band", "SPL_dbz", "SPL_dba", "SPL_dbc"):
             out[k] = None
         elif k in ("MTI", "STI_signal_db", "JLF", "LJ_db"):
             out[k] = [None] * len(v)
@@ -162,11 +167,11 @@ def omni_ir(res):
 def pair_parameters(res, settings, src, rcv):
     """Every parameter the app reports for one baked pair (a BakeResult of bake_pair):
     ISO 3382 T20, T30, EDT (s), C50, C80 (dB), D50, Ts_ms (ms) on the omni IR in true
-    octaves; G_db and SPL_db (dB, per octave); STI, MTI, STI_signal_db; JLF, LJ_db;
+    octaves; G_db and SPL_db (dB, per octave); STI, STI_band, MTI, STI_signal_db; JLF, LJ_db;
     SPL_dbz, SPL_dba, SPL_dbc (overall dB); decay_range_db (dB reached at the end of the
     IR); by_solver (the same per solver, hybrid only) and band63 (the 63 Hz octave from the
-    wave band, when the transition is at least 125 Hz). `settings`: speech_effort and
-    background_noise (see extra_metrics)."""
+    wave band, when the transition is at least 125 Hz). `settings`: speech_effort,
+    background_noise and sti_mode (see extra_metrics)."""
     omni = omni_ir(res)
     parts = {}
     only_wave = bool(res.metrics.get("wave_only"))

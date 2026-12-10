@@ -19,8 +19,8 @@ def _reverberant_hist(seconds=3.0, alpha=0.016, V=121.5, S=186.0):
     return np.exp(-np.outer(rate, t)) * BIN, rate
 
 
-def test_default_off_and_band_split():
-    assert BakeConfig().air_in_band is False
+def test_default_on_and_band_split():
+    assert BakeConfig().air_in_band is True
     f = np.fft.rfftfreq(1 << 16, 1.0 / FS)
     masks = band_masks(f, FS)
     assert air_subbands(f, masks[0], CENTERS[0], AIR, 0.1) is None     # below 0.1 dB

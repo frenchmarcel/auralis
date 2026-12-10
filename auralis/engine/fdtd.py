@@ -106,6 +106,8 @@ def _fit_random_cached(alpha, centers, f_hi, l_max=None):
            np.asarray(centers, dtype=np.float64).tobytes(), float(f_hi),
            None if l_max is None else float(l_max))
     hit = _FIT_CACHE.get(key)
+    from .cachestats import count
+    count("wall_fit", hit is not None)
     if hit is None:
         hit = fit_admittance_random(alpha, centers, f_hi=f_hi, l_max=l_max)
         if len(_FIT_CACHE) > 512:
@@ -173,6 +175,8 @@ def cached_conformal(scene, vox, **kwargs):
     from .conformal import conformal_corrections
     key = (_geometry_key(scene), float(vox.dx), tuple(np.round(vox.origin, 12)), vox.shape,
            _air_key(vox.air), tuple(sorted(kwargs.items())))
+    from .cachestats import count
+    count("conformal", _cache_on() and key in _CONF_CACHE)
     if _cache_on() and key in _CONF_CACHE:
         return copy.deepcopy(_CONF_CACHE[key]) + (True,)
     out = conformal_corrections(scene, vox, **kwargs)
@@ -206,6 +210,8 @@ def voxelize(scene, dx: float, src_pos, margin_cells: int = 2,
     n = np.maximum(np.ceil((hi - lo) / dx).astype(int) + 1, 4)
     origin = lo
     key = (_geometry_key(scene), float(dx), tuple(np.round(origin, 12)), tuple(int(v) for v in n))
+    from .cachestats import count
+    count("voxels", key in _KEEP["vox"] or (_cache_on() and key in _VOX_CACHE))
     if _KEEP["depth"] > 0:
         # within keep_grids(), the voxel grid itself is reused (no copies: run_low_band does
         # not modify it) when the source lies in its air
@@ -2228,6 +2234,8 @@ def free_field_calibration(dx: float, c: float, pulse: np.ndarray,
     import hashlib
     key = (float(dx), float(c), int(n_steps), int(d_ref_cells), float(reg), int(order),
            hashlib.sha1(np.ascontiguousarray(pulse, dtype=np.float64).tobytes()).hexdigest())
+    from .cachestats import count
+    count("calibration", _cache_on() and key in _CAL_CACHE)
     if _cache_on() and key in _CAL_CACHE:
         C, n_fft, d_ref, band = _CAL_CACHE[key]
         return C.copy(), n_fft, d_ref, band.copy()

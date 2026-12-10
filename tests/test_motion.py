@@ -48,8 +48,9 @@ def test_static_equivalence():
     """Constant trajectories, doppler OFF, python engine: time-varying
     convolution must reproduce bake(...) + convolution EXACTLY."""
     sc = make_shoebox((8.0, 6.0, 3.0))
+    # the animated render keeps the mean direction of the late field (no late_anisotropy)
     cfg = BakeConfig(n_rays=4000, engine="python", seed=11, normalize=False,
-                     max_time=0.7, fs=48000)
+                     max_time=0.7, fs=48000, late_anisotropy=False)
     src = SourceDef("s", (2.0, 2.0, 1.5))
     rcv = ReceiverDef("r", (6.0, 4.0, 1.6), forward=(-1.0, 0.0, 0.0))
 

@@ -15,6 +15,18 @@ RECEPTION_THRESHOLD_DB = np.array([46.0, 27.0, 12.0, 6.5, 7.5, 8.0, 12.0])   # T
 # standardised male speech, octave levels relative to the A-weighted level (A.6.1)
 MALE_SPEECH_REL_DB = np.array([-2.5, 0.5, 0.0, -6.0, -12.0, -18.0, -24.0])
 VOCAL_EFFORT_DBA_1M = {"normal": 60.0, "raised": 66.0}
+#: Where the speech level at the listener comes from: a talker of the standard's spectrum at
+#: 1 m ("talker"), or the source's own level there, as for a public-address loudspeaker
+#: ("source": its sound power, gain, EQ and directivity).
+STI_MODES = ("talker", "source")
+
+#: Qualification bands of IEC 60268-16 (editions 4 and 5): (label, lowest STI of the band,
+#: nominal STI), best first. The bands are 0.04 wide from J to A, A+ is 0.76 and above, U
+#: below 0.36. qualification_band says how a value is placed.
+QUALIFICATION_BANDS = (("A+", 0.76, None), ("A", 0.72, 0.74), ("B", 0.68, 0.70),
+                       ("C", 0.64, 0.66), ("D", 0.60, 0.62), ("E", 0.56, 0.58),
+                       ("F", 0.52, 0.54), ("G", 0.48, 0.50), ("H", 0.44, 0.46),
+                       ("I", 0.40, 0.42), ("J", 0.36, 0.38), ("U", None, None))
 
 # NC curves (ANSI S12.2), octave levels 125 Hz .. 8 kHz (the 63 Hz value dropped)
 NC_CURVES = {
@@ -80,6 +92,32 @@ def sti(mtf, signal_db=None, noise_db=None):
 def speech_levels_1m(effort="normal"):
     """Octave speech levels (dB SPL at 1 m, on axis) for a vocal effort."""
     return VOCAL_EFFORT_DBA_1M[effort] + MALE_SPEECH_REL_DB
+
+
+def qualification_band(value):
+    """IEC 60268-16 qualification band ("A+" ... "J", "U") of an STI value; None for None or
+    a non-finite value. The band is that of the STI as reported, rounded half up to two
+    decimals (0.5995 is reported 0.60, band D); a value on a limit belongs to the band
+    above it."""
+    if value is None or not np.isfinite(value):
+        return None
+    v = np.floor(float(value) * 100.0 + 0.5 + 1e-9) / 100.0
+    for label, low, _nominal in QUALIFICATION_BANDS:
+        if low is None or v >= low - 1e-9:
+            return label
+    return "U"
+
+
+def signal_levels(mode, g_db=None, spl_db=None, effort="normal"):
+    """Octave speech levels at the listener (dB SPL): a talker of `effort` at 1 m moved to the
+    listener by G - 20 dB ("talker"), or the source's own SPL there ("source")."""
+    if mode not in STI_MODES:
+        raise ValueError("sti_mode must be one of %s" % ", ".join(STI_MODES))
+    if mode == "source":
+        if spl_db is None:
+            raise ValueError("sti_mode 'source' needs the SPL at the listener")
+        return np.asarray(spl_db, dtype=np.float64)
+    return speech_levels_1m(effort) + np.asarray(g_db, dtype=np.float64) - 20.0
 
 
 def noise_levels(spec):

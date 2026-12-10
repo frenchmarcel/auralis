@@ -2,6 +2,7 @@
 """Simulation modes to engine settings and manifests, shared by the app and the API."""
 from __future__ import annotations
 
+import json
 import math
 import os
 
@@ -35,7 +36,7 @@ def default_settings():
             "speech_effort": "normal", "background_noise": "none", "grid_rays": 50000,
             "stop_decay_db": None, "rbs_scattering": True, "head": "model",
             "background_recording": None, "ambisonic_order": 2, "waterhouse": None,
-            "weather": None}
+            "weather": None, "sti_mode": "talker"}
 
 
 def direction(az_deg, el_deg):
@@ -214,6 +215,11 @@ def manifest_material(m, scattering=None, perforated_spec=None):
         d["phys"] = ground_spec(float(phys["sigma"]), roughness=phys.get("roughness"),
                                 alpha_e=phys.get("alpha_e"), bosses=phys.get("bosses"))
         d["absorption"] = list(m["absorption"])
+    elif phys and phys.get("type") == "spec":
+        # the engine's own description (JCA, layered stack, resonant panel), passed as it is
+        # stored; the rays take the material's random-incidence alphas
+        d["phys"] = json.loads(json.dumps(phys["spec"]))
+        d["absorption"] = list(m["absorption"])
     elif phys and phys.get("type") == "table":
         # measured complex admittance: the wave band and the complex reflections
         # use it, the rays its random-incidence alphas
@@ -221,7 +227,12 @@ def manifest_material(m, scattering=None, perforated_spec=None):
         d["absorption"] = list(m["absorption"])
     else:
         d["absorption"] = list(m["absorption"])
-        if m.get("absorption_63") is not None:
+        if m.get("absorption_thirds"):
+            # third-octave table: the wave band follows it, as in the BRAS manifests
+            th = m["absorption_thirds"]
+            d["absorption_full"] = {"f": [float(x) for x in th["f"]],
+                                    "alpha": [float(x) for x in th["alpha"]]}
+        elif m.get("absorption_63") is not None:
             # the wave band follows the material down to 63 Hz instead of holding
             # its 125 Hz value below 125 Hz. The rays keep the 7 octaves.
             d["absorption_full"] = {"f": [BAND63_HZ] + [float(c) for c in CENTERS],
@@ -234,24 +245,41 @@ def manifest_material(m, scattering=None, perforated_spec=None):
 
 
 def build_manifest(name, settings, verts, faces, face_layer, layer_names, materials,
-                   scattering=None, open_scene=False, hrtf_path="", perforated_spec=None):
+                   scattering=None, open_scene=False, hrtf_path="", perforated_spec=None,
+                   surfaces=None):
     """Engine manifest (the format of auralis.engine.project) of a mesh and its settings.
 
     `materials`: {layer name: library material dict}; `scattering`: {layer name: override or
-    None}. One manifest material per layer. In advanced mode, `stop_decay_db` without an IR
-    length sets the length from the decay (ir_length_for_decay)."""
+    None}. One manifest material per layer. `surfaces`: optional per-surface materials,
+    [(manifest material name, library material dict, scattering override or None, triangle
+    indices into `faces`)]; each adds a material after those of the layers and an entry of
+    `geometry.surface_materials`. In advanced mode, `stop_decay_db` without an IR length sets
+    the length from the decay (ir_length_for_decay)."""
     scattering = scattering or {}
     mats = {}
     for lname in layer_names:
         mats[lname] = manifest_material(materials[lname], scattering.get(lname), perforated_spec)
+    face_mat, absorption = face_layer, [materials[n]["absorption"] for n in layer_names]
+    overrides = []
+    for sname, m, sc, tris in surfaces or []:
+        if sname in mats:
+            raise ValueError("surface material name '%s' is already used" % sname)
+        if not overrides:
+            face_mat = np.array(face_layer, dtype=np.int32, copy=True)
+        mats[sname] = manifest_material(m, sc, perforated_spec)
+        tris = [int(t) for t in np.asarray(tris).reshape(-1)]
+        face_mat[tris] = len(absorption)
+        absorption.append(m["absorption"])
+        overrides.append({"material": sname, "triangles": tris})
     eng, duration = engine_settings(settings, open_scene, hrtf_path)
     if duration is None and settings.get("mode") == "advanced" and settings.get("stop_decay_db"):
-        duration = ir_length_for_decay(verts, faces, face_layer,
-                                       [materials[n]["absorption"] for n in layer_names], None,
+        duration = ir_length_for_decay(verts, faces, face_mat, absorption, None,
                                        settings["stop_decay_db"])
     man = {"name": name, "fs": 48000, "engine": eng,
            "geometry": {"triangles": verts[faces], "tri_mat": face_layer.astype(np.int32)},
            "materials": mats}
+    if overrides:
+        man["geometry"]["surface_materials"] = overrides
     if duration:
         man["duration"] = duration
     return man
@@ -303,24 +331,43 @@ def wave_runs_of(directivity, fc):
     return 2 if np.any(d.first_order_weights()[CENTERS <= 2.0 * fc] <= 0.98) else 1
 
 
-def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu, n_probes=2):
+def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu, n_probes=2,
+                         gpus="auto", wave_time=None):
     """GPU and host memory of the wave run, from the mesh alone (no voxelization), against
     what this machine has free now. 'refusal' says why the run would skip its wave band.
-    `mesh`: (vertices, faces, ...)."""
+    `mesh`: (vertices, faces, ...).
+
+    On a GPU, 'gpu_plan' says how many GPUs the run takes (gpuplan.choose_gpu_count: the
+    fewest that hold it, then more while they pay): `gpus` is 'auto' or a count (1, 2, 4);
+    AURALIS_FDTD_GPUS, when set, fixes the GPUs instead. `wave_time` (setup s, solver s on
+    one GPU) feeds the time rule; None counts the solver alone."""
+    from . import gpuplan
     from . import memory as mem
     from .fdtd import _LAMBDA, _LAMBDA4, _fdtd_devices
     order = int(eng.get("fdtd_order", 4))
+    request = gpuplan.parse_request(gpus)
     counts = mem.mesh_counts(np.asarray(mesh[0])[np.asarray(mesh[1])], fc, c,
                              is_open=open_scene, volume_m3=volume_m3)
     lam = _LAMBDA4 if order == 4 else _LAMBDA
     n_steps = int(float(duration or 1.0) * c / (lam * counts["dx"])) + 8
-    devs = _fdtd_devices()
-    n_dev = len(set(devs)) if devs else 1
-    need = mem.wave_bytes(counts, order=order, aniso=bool(eng.get("fdtd_conformal_aniso")),
-                          dense_empty=bool(gpu), n_dev=n_dev, n_steps=n_steps,
-                          n_rec=n_probes, on_gpu=bool(gpu))
-    bud = mem.budget(bool(gpu), devs)
+
+    def need_on(n_dev):
+        return mem.wave_bytes(counts, order=order, aniso=bool(eng.get("fdtd_conformal_aniso")),
+                              dense_empty=bool(gpu), n_dev=n_dev, n_steps=n_steps,
+                              n_rec=n_probes, on_gpu=bool(gpu))
     cap = int(eng.get("fdtd_max_cells") or 0)
+    devs = _fdtd_devices()
+    plan = None
+    if gpu and not devs:
+        plan = _gpu_plan(counts, n_steps, need_on, request, wave_time, cap)
+        devs = plan.pop("_ordinals")
+    elif gpu:
+        plan = {"request": request, "fixed_by": "AURALIS_FDTD_GPUS", "n_gpus": len(set(devs)),
+                "auto_n_gpus": None, "available": None, "options": [], "devices": [],
+                "reason": "set by AURALIS_FDTD_GPUS=%s" % ",".join(str(d) for d in devs)}
+    n_dev = len(set(devs)) if devs else 1
+    need = need_on(n_dev)
+    bud = mem.budget(bool(gpu), devs)
     if cap > 0:
         why = ("%d cells, above the fixed limit of %d (AURALIS_FDTD_MAX_CELLS)"
                % (counts["n_cells"], cap)) if counts["n_cells"] > cap else ""
@@ -335,9 +382,52 @@ def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu,
             "fixed_cap": cap or None,
             "fc_fit_hz": round(mem.largest_fitting_fc(fc, need, bud, bool(gpu)))
             if why and not cap else None,
-            "refusal": why or None,
+            "refusal": why or None, "gpu_plan": plan,
             "note": "from the mesh: air of an open scene counted as the whole box (an upper "
                     "bound); model error about %d %%" % round(100 * mem.FIT_ERROR)}
+
+
+def _gpu_plan(counts, n_steps, need_on, request, wave_time, cap):
+    """The GPU choice of a wave run on this machine's visible GPUs (memory.visible_gpus), with
+    '_ordinals' the CUDA ordinals of the chosen ones (None: no GPU listed, the default one).
+    Each count takes the GPUs with the most free memory (gpuplan.gpu_env sets them)."""
+    from . import gpuplan
+    from . import memory as mem
+    gpus = mem.visible_gpus()
+    avail = len(gpus)
+    if isinstance(request, int) and request > max(avail, 1):
+        raise ValueError("%d GPUs asked for, this machine shows %d" % (request, avail))
+    setup_s, solver_s = wave_time if wave_time else (0.0, None)
+    if solver_s is None:
+        solver_s = n_steps * gpuplan.step_seconds(1, counts["n_air"])
+    fits, times, options = {}, {}, []
+    for n in [k for k in gpuplan.SPLIT_COUNTS if k <= max(avail, 1)]:
+        pick = gpuplan.best_gpus(gpus, n) if gpus else []
+        ords = [g["ordinal"] for g in pick] or None
+        need = need_on(n)
+        bud = mem.budget(True, ords)
+        fits[n] = cap > 0 or not mem.fits(need, bud, True)
+        times[n] = setup_s + solver_s / gpuplan.split_speedup(n, counts["n_air"])
+        options.append({"n": n, "gpu_gb": round(need["gpu"] / 1e9, 2),
+                        "usable_gb": None if bud["gpu"] is None else round(bud["gpu"] / 1e9, 2),
+                        "fits": bool(fits[n]), "wave_s": round(times[n], 1),
+                        "devices": [g["ordinal"] for g in pick]})
+    auto, reason = gpuplan.choose_gpu_count(fits, times)
+    if request == "auto":
+        n = auto or max(fits)
+        if auto is None:
+            reason += ": %d GPU%s, the most this machine has" % (n, "" if n == 1 else "s")
+    else:
+        n = request
+        reason = "asked for %d (automatic: %s)" % (n, auto if auto else "none fits")
+    pick = next(o for o in options if o["n"] == n)["devices"]
+    chosen = [g for g in gpus if g["ordinal"] in pick]
+    return {"request": request, "fixed_by": None, "n_gpus": n, "auto_n_gpus": auto,
+            "available": avail, "options": options, "reason": reason,
+            "devices": [{"ordinal": g["ordinal"], "index": g["index"], "uuid": g["uuid"],
+                         "name": g["name"], "free_gb": round(g["free"] / 1e9, 1),
+                         "total_gb": round(g["total"] / 1e9, 1)} for g in chosen],
+            "_ordinals": pick or None}
 
 
 def results_bytes(settings, eng, n_pairs, ir_length_s):

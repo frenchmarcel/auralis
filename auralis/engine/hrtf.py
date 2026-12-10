@@ -239,10 +239,12 @@ def late_tail_stereo(hist, dirs, bin_dt, fs, n_samples, right, base_deg,
 
 def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
                        speed_of_sound, rng, rho=None, match: str = "window",
-                       air_model=None):
+                       air_model=None, rho_bins=None):
     """Stochastic echogram (hist (NB, n_bins), dirs (n_bins, 3) toward
     arrival) rendered as a binaural tail: (left, right) of n_samples.
     rho: interaural coherence per band (default: two points in free field).
+    rho_bins: coherence per band and bin (NB, n_bins), interpolated between bin centres, in
+    place of rho (late_field.binaural_coherence); the energy match is the same.
     match: 'window' matches the energy over NOISE_NORM_BINS-bin windows, 'expected' only
     its expectation (expected_power). air_model: in-band air absorption (air.air_subbands), None = off."""
     nb, n_bins = hist.shape
@@ -269,11 +271,18 @@ def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
     ampL = np.sqrt(np.maximum(2.0 * wL_bin, 0.0))[sample_bin]
     ampR = np.sqrt(np.maximum(2.0 * wR_bin, 0.0))[sample_bin]
 
+    centers = (np.arange(n_bins) + 0.5) * spb
     outL = np.zeros(n_samples)
     outR = np.zeros(n_samples)
     for b in range(nb):
         if hist[b].max() <= 0.0:
             continue
+        if rho_bins is None:
+            rb = rho[b]
+            qb = np.sqrt(max(0.0, 1.0 - rho[b] ** 2))
+        else:
+            rb = np.interp(np.arange(n_samples), centers, rho_bins[b])
+            qb = np.sqrt(np.maximum(0.0, 1.0 - rb * rb))
         x = rng.standard_normal(n_samples)
         y = rng.standard_normal(n_samples)
         sub = (air_subbands(freqs_n, masks[b], CENTERS[b], air_model, n_samples / fs)
@@ -284,12 +293,12 @@ def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
         else:
             nl, nl_air = masked_noise(np.fft.rfft(x) * masks[b], n_samples, n_samples, fs, sub)
             ny, ny_air = masked_noise(np.fft.rfft(y) * masks[b], n_samples, n_samples, fs, sub)
-        nr = rho[b] * nl + np.sqrt(max(0.0, 1.0 - rho[b] ** 2)) * ny
+        nr = rb * nl + qb * ny
         if sub is None:
             nl_out, nr_out = nl, nr
         else:
             nl_out = nl_air
-            nr_out = rho[b] * nl_air + np.sqrt(max(0.0, 1.0 - rho[b] ** 2)) * ny_air
+            nr_out = rb * nl_air + qb * ny_air
         fac_b = float(band_energy_fraction(n_samples, fs)[b])
 
         # energy match on the mean of the two ears, the noise's energy per bin smoothed
@@ -311,7 +320,6 @@ def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
         gain = np.where(filled & (p_s > 1e-30) & (hist[b] > 0.0),
                         np.sqrt(hist[b] * fac_b / np.maximum(p_s, 1e-30)), 0.0)
         # smooth bin-to-bin gain over samples (linear interp at bin centres)
-        centers = (np.arange(n_bins) + 0.5) * spb
         g = np.interp(np.arange(n_samples), centers, gain,
                       left=gain[0] if n_bins else 0.0,
                       right=gain[-1] if n_bins else 0.0)

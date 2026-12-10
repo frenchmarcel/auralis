@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .air import air_subbands, masked_noise
+from .air import air_subbands, event_air_db_per_s, event_air_factor, masked_noise
 from .bands import CENTERS, band_masks, interp_band_gains, band_energy_fraction
 from .reflection import event_reflection_spectrum, long_event_fir, scattered_event_fir
 from .hrtf import (FIR_TAPS, NOISE_NORM_BINS, _FIR_NFFT, event_fir_pair, event_fir_stereo,
@@ -18,23 +18,37 @@ def _n_samples(n_bins, bin_dt, fs):
     return int(np.ceil(n_bins * bin_dt * fs)) + FIR_TAPS + 8
 
 
-def event_correction(ev, adm_table, freqs, fs):
+def event_correction(ev, adm_table, freqs, fs, air_rate=None):
     """Reflection correction of an event: (band amplitudes for its short FIR, spectrum on
     the short FIR grid or None, long FIR and centre or None).
 
     An exact event (spherical-wave reflection, diffracted path with its complex UTD
     coefficient, or the direct sound beside them) moves its whole spectrum to the long FIR:
-    its short FIR is then flat and carries only the direction (head, panning)."""
+    its short FIR is then flat and carries only the direction (head, panning).
+    air_rate: air.event_air_db_per_s on freqs (the air above the top band centre over the
+    event's path), applied on the short FIR grid; None = off."""
     amps = np.asarray(ev.amps, dtype=np.float64)
     bounces = getattr(ev, "bounces", None)
+    air = event_air_factor(air_rate, ev.time)
     if getattr(ev, "exact", False):
-        return (np.ones_like(amps), None,
+        return (np.ones_like(amps), air,
                 long_event_fir(amps, bounces if adm_table is not None else None,
                                adm_table, fs, wedge=getattr(ev, "wedge", None),
                                spectrum=getattr(ev, "spectrum", None)))
     if adm_table is None or not bounces:
-        return amps, None, None
-    return amps, event_reflection_spectrum(freqs, bounces, adm_table), None
+        return amps, air, None
+    spec = event_reflection_spectrum(freqs, bounces, adm_table)
+    return amps, (spec if air is None else spec * air), None
+
+
+def air_fir(air_rate, t: float, fs):
+    """Linear-phase FIR (FIR_TAPS, centre FIR_TAPS // 2) of the event air factor at time t,
+    for the parts placed without a short FIR of their own; None when air_rate is None."""
+    if air_rate is None:
+        return None
+    center = FIR_TAPS // 2
+    h = np.fft.irfft(event_air_factor(air_rate, t), _FIR_NFFT)
+    return np.roll(h, center)[:FIR_TAPS] * np.hanning(FIR_TAPS)
 
 
 def scattered_part(ev, adm_table, fs, seed):
@@ -87,10 +101,12 @@ def synthesize_binaural(events, hist, dirs, bin_dt, fs, speed_of_sound,
                         forward=(0.0, 1.0, 0.0), up=(0.0, 0.0, 1.0),
                         seed: int = 0, normalize: bool = True,
                         adm_table=None, hrtf_set=None, match: str = "window",
-                        air_model=None):
+                        air_model=None, late_coef=None):
     """Full binaural impulse response; returns (ir (n, 2), info). With
     normalize, peak at 0.985 and info['scale'] = applied factor. match: energy match of
-    the late noise (hrtf.expected_power)."""
+    the late noise (hrtf.expected_power). late_coef: the late field's directional density per
+    bin (late_field.moment_coefficients); its interaural coherence then follows the density
+    instead of the diffuse field's."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     L = np.zeros(n)
@@ -104,11 +120,12 @@ def synthesize_binaural(events, hist, dirs, bin_dt, fs, speed_of_sound,
              np.asarray(right, dtype=np.float64))
 
     _fir_freqs = np.fft.rfftfreq(_FIR_NFFT, 1.0 / fs)
+    air_rate = event_air_db_per_s(_fir_freqs, air_model)
     sgn = _event_signs(events, seed)
     for ie, ev in enumerate(events):
         if float(np.max(ev.amps)) <= 0.0:
             continue
-        amps, spec, extra = event_correction(ev, adm_table, _fir_freqs, fs)
+        amps, spec, extra = event_correction(ev, adm_table, _fir_freqs, fs, air_rate)
         firL, firR, dL, dR = event_fir_pair(amps, ev.direction, right,
                                             fs, speed_of_sound,
                                             n_taps=n_taps_ev, spec_mul=spec,
@@ -121,15 +138,23 @@ def synthesize_binaural(events, hist, dirs, bin_dt, fs, speed_of_sound,
         if sc is not None:
             uL, uR, dL, dR = event_fir_pair(np.ones_like(amps), ev.direction, right, fs,
                                             speed_of_sound, n_taps=n_taps_ev,
+                                            spec_mul=event_air_factor(air_rate, ev.time),
                                             hrtf_set=hrtf_set, basis=basis)
             place_fir(L, np.convolve(uL, sc[0]), (ev.time + dL) * fs - center - sc[1])
             place_fir(R, np.convolve(uR, sc[0]), (ev.time + dR) * fs - center - sc[1])
 
     rng = np.random.default_rng(seed)
+    rho = None if hrtf_set is None else hrtf_set.band_coherence()
+    rho_bins = None
+    if late_coef is not None:
+        from .hrtf import interaural_coherence
+        from .late_field import binaural_coherence
+        rho_bins = binaural_coherence(late_coef, basis,
+                                      interaural_coherence(speed_of_sound) if rho is None
+                                      else rho, hrtf_set, speed_of_sound)
     tL, tR = late_tail_binaural(hist, dirs, bin_dt, fs, n, right,
-                                speed_of_sound, rng,
-                                rho=None if hrtf_set is None else hrtf_set.band_coherence(),
-                                match=match, air_model=air_model)
+                                speed_of_sound, rng, rho=rho,
+                                match=match, air_model=air_model, rho_bins=rho_bins)
     if hrtf_set is not None:
         # the events carry the full measured HRTFs; the diffuse tail gets the
         # set's diffuse-field colour and coherence
@@ -162,12 +187,13 @@ def synthesize_stereo(events, hist, dirs, bin_dt, fs, speed_of_sound,
     _f, _u, right = receiver_basis(forward, up)
     center = FIR_TAPS // 2
     _fir_freqs = np.fft.rfftfreq(_FIR_NFFT, 1.0 / fs)
+    air_rate = event_air_db_per_s(_fir_freqs, air_model)
 
     sgn = _event_signs(events, seed)
     for ie, ev in enumerate(events):
         if float(np.max(ev.amps)) <= 0.0:
             continue
-        amps, spec, extra = event_correction(ev, adm_table, _fir_freqs, fs)
+        amps, spec, extra = event_correction(ev, adm_table, _fir_freqs, fs, air_rate)
         fl, fr, _dl, _dr = event_fir_stereo(amps, ev.direction, right,
                                             fs, base_deg,
                                             spec_mul=spec)
@@ -178,7 +204,8 @@ def synthesize_stereo(events, hist, dirs, bin_dt, fs, speed_of_sound,
         sc = scattered_part(ev, adm_table, fs, seed)
         if sc is not None:
             ul, ur, _dl, _dr = event_fir_stereo(np.ones_like(amps), ev.direction, right, fs,
-                                                base_deg)
+                                                base_deg,
+                                                spec_mul=event_air_factor(air_rate, ev.time))
             place_fir(L, np.convolve(ul, sc[0]), ev.time * fs - center - sc[1])
             place_fir(R, np.convolve(ur, sc[0]), ev.time * fs - center - sc[1])
 
@@ -202,19 +229,21 @@ def synthesize_mono(events, hist, bin_dt, fs, seed: int = 0,
                     adm_table=None, match: str = "window", air_model=None):
     """Omnidirectional IR (no head model). Handy for tests and metrics. match: energy match
     of the late noise (hrtf.expected_power). air_model: in-band air absorption of the late
-    noise (air.air_subbands), None = off."""
+    noise (air.air_subbands) and, with its events_above_hz, of the events above the top band
+    centre (air.event_air_db_per_s); None = off."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     out = np.zeros(n)
     center = FIR_TAPS // 2
     freqs = np.fft.rfftfreq(_FIR_NFFT, 1.0 / fs)
     win = np.hanning(FIR_TAPS)
+    air_rate = event_air_db_per_s(freqs, air_model)
 
     sgn = _event_signs(events, seed)
     for ie, ev in enumerate(events):
         if float(np.max(ev.amps)) <= 0.0:
             continue
-        amps, spec, extra = event_correction(ev, adm_table, freqs, fs)
+        amps, spec, extra = event_correction(ev, adm_table, freqs, fs, air_rate)
         mag = interp_band_gains(freqs, amps)
         if spec is not None:
             mag = mag * spec
@@ -223,7 +252,11 @@ def synthesize_mono(events, hist, bin_dt, fs, seed: int = 0,
         place_fir(out, sgn[ie] * h, ev.time * fs - center - c2)
         sc = scattered_part(ev, adm_table, fs, seed)
         if sc is not None:
-            place_fir(out, sc[0], ev.time * fs - sc[1])
+            ha = air_fir(air_rate, ev.time, fs)
+            if ha is None:
+                place_fir(out, sc[0], ev.time * fs - sc[1])
+            else:
+                place_fir(out, np.convolve(ha, sc[0]), ev.time * fs - center - sc[1])
 
     rng = np.random.default_rng(seed)
     freqs_n = np.fft.rfftfreq(n, 1.0 / fs)
@@ -321,7 +354,7 @@ def _sh_degree(n_ch):
 
 def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
                          seed: int = 0, adm_table=None, match: str = "window",
-                         air_model=None):
+                         air_model=None, late_coef=None):
     """Ambisonic IR (n, (order+1)^2), ACN / SN3D, world axes.
 
     Events: their mono band FIR times the harmonics of their arrival direction.
@@ -330,7 +363,13 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     The rest is isotropic (each degree-l channel carries 1/(2l+1) of W's energy).
     W is energy-matched to the echogram over 41-bin windows (match 'window'), or in
     expectation only (match 'expected', hrtf.expected_power).
-    air_model: in-band air absorption of the late noise (air.air_subbands), None = off."""
+    air_model: in-band air absorption of the late noise (air.air_subbands) and, with its
+    events_above_hz, of the events above the top band centre (air.event_air_db_per_s);
+    None = off.
+    late_coef: the late field's directional density per bin (late_field.moment_coefficients).
+    W is then unchanged, and the channels of degrees 1 and 2 get the covariance of that
+    density, with W and between themselves (late_field.ambisonic_covariance); higher degrees
+    keep the plane wave plus isotropic rest."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     n_ch = (order + 1) ** 2
@@ -338,11 +377,12 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     center = FIR_TAPS // 2
     freqs = np.fft.rfftfreq(_FIR_NFFT, 1.0 / fs)
     win = np.hanning(FIR_TAPS)
+    air_rate = event_air_db_per_s(freqs, air_model)
     sgn = _event_signs(events, seed)
     for ie, ev in enumerate(events):
         if float(np.max(ev.amps)) <= 0.0:
             continue
-        amps, spec, extra = event_correction(ev, adm_table, freqs, fs)
+        amps, spec, extra = event_correction(ev, adm_table, freqs, fs, air_rate)
         mag = interp_band_gains(freqs, amps)
         if spec is not None:
             mag = mag * spec
@@ -350,6 +390,10 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
         h, c2 = lengthen(np.roll(h, center)[:FIR_TAPS] * win, extra)
         y = sh_sn3d(ev.direction, order)[0]
         sc = scattered_part(ev, adm_table, fs, seed)
+        if sc is not None:
+            ha = air_fir(air_rate, ev.time, fs)
+            if ha is not None:
+                sc = (np.convolve(ha, sc[0]), sc[1] + center)
         for ch in range(n_ch):
             if y[ch] != 0.0:
                 place_fir(out[:, ch], sgn[ie] * y[ch] * h, ev.time * fs - center - c2)
@@ -364,6 +408,11 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
     sd = np.sqrt(1.0 - a_bin)[sample_bin]
     y_pw = sh_sn3d(unit, order)[sample_bin]                       # (n, n_ch)
     diff_gain = 1.0 / np.sqrt(2.0 * _sh_degree(n_ch) + 1.0)
+    n_aniso = 0
+    if late_coef is not None and n_ch > 1:
+        from .late_field import ambisonic_covariance, conditional_mix
+        mix_b, mix_l = conditional_mix(ambisonic_covariance(late_coef, min(order, 2)))
+        n_aniso = mix_b.shape[1]                  # channels 1 .. n_aniso
     rng = np.random.default_rng(seed)
     # above order 2, degrees 0-2 are drawn exactly as at order 2 and each higher degree
     # from a stream of its own: W (so the room parameters) and the lower degrees do not
@@ -425,7 +474,14 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
         g = np.interp(np.arange(n), centers, gain,
                       left=gain[0] if n_bins else 0.0,
                       right=gain[-1] if n_bins else 0.0)
-        out[:, 0] += g * (w if sub is None else w_out)
-        for ch in range(1, n_ch):
+        w_used = w if sub is None else w_out
+        out[:, 0] += g * w_used
+        # the band noises have the power of W: the mix keeps the covariance relative to W
+        for ch in range(1, n_aniso + 1):
+            acc = mix_b[sample_bin, ch - 1] * w_used
+            for j in range(n_aniso):
+                acc += mix_l[sample_bin, ch - 1, j] * noises[j + 2]
+            out[:, ch] += g * acc
+        for ch in range(n_aniso + 1, n_ch):
             out[:, ch] += g * (sa * n_p * y_pw[:, ch] + sd * noises[ch + 1] * diff_gain[ch])
     return out
