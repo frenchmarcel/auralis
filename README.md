@@ -17,9 +17,10 @@ The results are checked against real measurements.
 
 **Documentation: [auralis.readthedocs.io](https://auralis.readthedocs.io)**
 
-<p align="center">
-  <img src="docs/images/example-paris.jpg" alt="The Auralis web app showing a Paris street in 3D, with its sources" width="900">
-</p>
+https://github.com/user-attachments/assets/4221f0a3-0ed5-4bc7-96c5-0cf7b4e9dc60
+
+*Mozart, Symphony No. 40, in the Musikverein, Vienna, rendered by Auralis in binaural: listen with headphones.
+Model and anechoic orchestra recordings: Odeon A/S (recordings from the Technical University of Denmark).*
 
 ## Install
 
