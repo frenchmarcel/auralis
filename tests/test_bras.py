@@ -341,20 +341,20 @@ def test_hybrid_box_c50():
     r = dist / c - float((dist / c).min())
     e50 = float(E[r < 0.05].sum()); et = float(E.sum())
     C50_th = 10 * np.log10(e50 / (et - e50))
-    for order, tol in ((1, 0.7), (2, 0.7)):
-        # the seam is a property of the mean response: the tail noise of the published
-        # default is one realisation, whose C50 moves by about 0.7 dB from draw to draw
+    for order, tol in ((1, 0.5), (2, 0.5)):
+        # the seam is a property of the echogram (image sources + rays), so C50 is read there:
+        # the synthesized response is one noise realisation whose C50 moves by up to 1 dB
+        # from draw to draw, while the echogram's moves by 0.03 dB. The native and Python tracers
+        # land 0.33 and 0.22 dB above the lattice
         cfg = BC(normalize=False, max_time=1.2, n_rays=120000,
                  ism_order=order, seed=7, n_threads=1, fs=44100,
-                 temperature_c=20.0, humidity_percent=50.0,
-                 diffraction=False, tail_seed="fixed", tail_match="window")
+                 temperature_c=20.0, humidity_percent=50.0, diffraction=False)
         res = bake(scene, SourceDef(name="s", position=S),
                    ReceiverDef(name="r", position=R), cfg)
-        m = rm.band_metrics(res.ir.mean(axis=1), res.fs)
-        d = abs(m["C50"][3] - C50_th)
+        c50 = res.metrics["per_band"]["1k"]["C50"]
+        d = abs(c50 - C50_th)
         check("hybrid seam ism%d: C50(1k) %.2f vs lattice %.2f "
-              "(|d| %.2f <= %.1f)" % (order, m["C50"][3], C50_th, d,
-                                      tol), d <= tol)
+              "(|d| %.2f <= %.1f)" % (order, c50, C50_th, d, tol), d <= tol)
 
 
 def test_bench_roundtrip():
