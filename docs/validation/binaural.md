@@ -40,7 +40,7 @@ manifest, materials, air and engine settings as the omni benchmark (see
   differences between the speakers and between the ears are simulated, not set.
 
 Nothing is fitted to the binaural measurements. The only exception is a
-secondary, clearly labelled line for CR2, explained in
+secondary, labelled line for CR2, explained in
 [the CR2 binaural session](#the-cr2-binaural-session).
 
 As a geometry check, the arrival times of LS3 to LS6 relative to LS7 match
@@ -224,28 +224,32 @@ The binaural quantities do not change. Only the decay-related ones do.
 
 ## What does not match
 
-- **The late field of large halls is too diffuse.** Auralis gives the late
-  field of the geometrical solver the diffuse-field coherence of the head, at
-  every time. In CR4 the measured late field is more coherent: IACC 0.46 at
-  1 kHz from 80 to 200 ms, 0.23 from 200 to 500 ms and 0.11 after 500 ms. The
-  simulation gives 0.06 to 0.09 at all times. In a long hall heard from the
-  axis, much of the late sound comes from the front, the back and the ceiling,
-  which reach both ears alike. The geometrical solver keeps only the mean
-  direction of the late energy, which is near zero for such a field. A fix
-  needs the spread of the directions per time step, not only their mean.
+- **The late field of large halls is too diffuse.** In CR4 the measured late
+  field is coherent: IACC 0.46 at 1 kHz from 80 to 200 ms, 0.23 from 200 to
+  500 ms and 0.11 after 500 ms. The tables above give 0.06 to 0.09 at all
+  times. The engine now gives the late field the spread of its arrival
+  directions, not only their mean (`late_anisotropy`, on by default). It
+  raises IACC_L in CR4 from 0.57 to 0.63 at 250 Hz and from 0.12 to 0.16 at
+  500 Hz, and the late coherence at 400-630 Hz from 0.02-0.10 to 0.11-0.19
+  (measured 0.17-0.46). At 1 kHz and above it changes nothing: the late field
+  of the ray tracer is close to isotropic in all three rooms, so no
+  bookkeeping of its directions can give 0.46. The cause is not found.
 - **Early IACC is too low between 500 Hz and 2 kHz** (CR2 at 1 kHz: 0.14
-  against 0.36). The same cause applies to the early stochastic part. In the
+  against 0.36). The early stochastic part is too diffuse as well. In the
   measurements, the box and chair under each speaker add a strong reflection
   right after the direct sound. The model does not have them.
-- **Too bright above 8 kHz.** The geometrical solver uses the air absorption
-  of the 8 kHz band up to 22 kHz. At 16 kHz, air absorbs about 3 times more
-  than at 8 kHz. The simulated T30 is 30 to 78 % too long at 12.5 kHz and 70 to
-  165 % too long at 16 kHz. Applying the ISO 9613-1 absorption above 8 kHz along
-  the response time brings these errors to within 15 % at 10 to 12.5 kHz in all
-  three rooms (CR4 at 16 kHz: +30 %). The direct sound is also 1 to 11 dB too
-  strong at 12.5 and 16 kHz, more at the right ear. That part comes from the
-  transducer chain (HRTF set, microphones, loudspeaker above 10 kHz) and is not
-  resolved.
+- **Too bright above 8 kHz.** In the tables above, the geometrical solver used
+  the air absorption of the 8 kHz band up to 22 kHz, while air absorbs about
+  3 times more at 16 kHz than at 8 kHz. The simulated T30 was 30 to 78 % too
+  long at 12.5 kHz and 70 to 165 % too long at 16 kHz. With the ISO 9613-1
+  absorption of every frequency (`air_above_8k` and `air_in_band`, on by
+  default), the T30 per ear at 10 / 12.5 / 16 kHz is within +5 / +4 / +2 % in
+  CR2, −8 / −14 / −15 % in CR3 and +12 / +4 / +28 % in CR4. The full-response
+  spectrum at 16 kHz goes from +9.5 to +5.8 dB (CR2), +6.6 to +2.4 dB (CR3)
+  and +10.5 to +7.0 dB (CR4). The direct sound is still 1 to 11 dB too strong
+  at 12.5 and 16 kHz, more at the right ear. That part comes from the
+  transducer chain (HRTF set, microphones, loudspeaker above 10 kHz) and is
+  not resolved.
 - **Direct ILD above 8 kHz.** The errors are largest at 8 and 12.5 kHz (up to
   9 dB in CR4). These bands hold the notches of the pinna, which move with
   small changes of elevation. The HRTF is interpolated between measured
@@ -258,25 +262,24 @@ The binaural quantities do not change. Only the decay-related ones do.
   measurement is 0.8. This band sits between two octave bands of the
   geometrical solver. The cause is not found.
 
-## Fixed in the engine
+## Late field of binaural responses
 
-This comparison found a defect in the late field of binaural responses.
+Two details of the binaural late field matter for these results.
 
-- The noise of each octave band was matched to the echogram in every 1 ms bin.
-  At low frequencies, 1 ms is shorter than one period, so the match flattened
-  the envelope of the noise. The ears got different envelopes. In a test with a
-  target coherence of 0.9 in the 125 Hz band, the tail gave 0.67. The noise
-  energy is now smoothed over 41 bins before the match, as the Ambisonics
-  synthesis already did. The tail then gives 0.88.
-- The lateral balance of the late field used the mean direction of each 1 ms
-  bin, scaled to unit length. In a diffuse field this mean is noise, so the
-  balance jumped from bin to bin. It now uses the smoothed mean direction,
-  weighted by how directional the field is.
+- The noise of each octave band is matched to the echogram after its energy is
+  smoothed over 41 bins of 1 ms, as in the Ambisonics synthesis. At low
+  frequencies, 1 ms is shorter than one period. A match in every bin flattens
+  the envelope of the noise, and the ears get different envelopes. In a test
+  with a target coherence of 0.9 in the 125 Hz band, the tail gives 0.67 with
+  a match per bin and 0.88 with the smoothing.
+- The lateral balance of the late field uses the smoothed mean direction,
+  weighted by how directional the field is. The mean direction of a single bin,
+  scaled to unit length, is noise in a diffuse field and jumps from bin to bin.
 
-Effect on the 15 pairs: the late coherence at 200 to 315 Hz in CR3 and CR4
-rose from 0.14-0.49 to 0.38-0.67 (measured: 0.62-0.85). IACC_L within one JND
-went from 53 % to 62 %. The omnidirectional responses do not change, so the
-published omni results are not affected.
+Against a match per bin and the raw mean direction, the late coherence at 200
+to 315 Hz in CR3 and CR4 rises from 0.14-0.49 to 0.38-0.67 (measured:
+0.62-0.85), and IACC_L within one JND from 53 % to 62 %. The omnidirectional
+responses do not depend on either detail, so the omni results are the same.
 
 ## Reproduce
 

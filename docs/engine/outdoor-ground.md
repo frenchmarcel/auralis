@@ -260,7 +260,7 @@ octaves from 63 to 630 Hz, the largest deviations are:
 
 With a point source, the engine's paths over the screen 1 m thick are within
 0.5 dB of the exact solution from 63 to 250 Hz. With the receiver 8 m along the
-screen, they are within 0.8 dB. Without the 1/sin β, they were 2.6 to 4.1 dB
+screen, they are within 0.8 dB. Without the 1/sin β, they are 2.6 to 4.1 dB
 too low there.
 
 `tools/screen_ground_check.py` compares the same paths with the wave solver: a
@@ -274,8 +274,8 @@ where the wave solver is converged:
 | Thick screen, 1 m | 0.9 dB | 1.4 dB |
 | Two screens, 3 m apart | 4.9 dB (mean 1.5) | 2.4 dB (mean 1.0) |
 
-Without these paths, nothing at all reached the receiver behind a thick screen
-or two screens. Two screens close together come out 1 to 2 dB low at low
+Without these paths, nothing reaches the receiver behind a thick screen or two
+screens. Two screens close together come out 1 to 2 dB low at low
 frequencies: the sound also goes back and forth between the two tops, and that
 needs more orders. Over the five cases of two screens above, the bounce on the
 ground between them lowers the mean error from 1.6 to 1.5 dB and the worst from

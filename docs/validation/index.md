@@ -11,8 +11,7 @@ and measured material data for a set of scenes. Its data is free (CC BY-SA
   and documents. They are never tuned to get closer to the measured responses.
 - **Report the strict reading too.** When a metric can be read in a kind way
   and a strict way, both are published.
-- **Keep negative results.** What does not work is written down in the
-  project history.
+- **Keep negative results.** What does not help is reported too.
 
 ## Rooms (CR scenes)
 
@@ -51,9 +50,9 @@ What is known about the remaining errors:
 - **CR1:** the coupling between the two rooms is right when the grid resolves
   it. The low end of the reverberant room is too long, for the same reason as
   CR3 and CR4. The decay of the laboratory is too slow because the BRAS model
-  puts its equipment boxes 1 to 7 cm from the walls: 12 % of the laboratory's
-  surface sits in these narrow gaps, where rays rarely go, while the BRAS
-  absorption was fitted with Eyring's formula over the whole area. Details:
+  puts its equipment boxes 1 to 7 cm from the walls. 12 % of the laboratory's
+  surface sits in these narrow gaps, where rays rarely go. The BRAS absorption
+  was fitted with Eyring's formula over the whole area. Details:
   `BRAS/CR1/README.md`.
 
 ## Scenes with one object (RS scenes)
@@ -73,8 +72,8 @@ and raw.
 The loudspeaker of these scenes is a Genelec 8020. Below its 3 kHz crossover
 only its woofer radiates, so the wave solver puts the source at the woofer.
 The position comes from the maker's drawing: 44 mm below the BRAS reference
-point. Before this change, the scores were 0.890 (RS7),
-0.836 (RS6) and, for RS5, 0.71 in raw insertion loss (0.76 now).
+point. With the source at the reference point, the scores are 0.890 (RS7),
+0.836 (RS6) and, for RS5, 0.71 in raw insertion loss (0.76 at the woofer).
 
 ## Reflection from a plane (RS1)
 
@@ -87,19 +86,20 @@ states.
 | Rigid against absorbing | 0.825 |
 | Rigid against diffuser | 0.826 |
 
-These numbers use the anisotropic wall correction, as the other open scenes,
-on a converged grid. Two input errors held the diffuser at 0.263 before:
+These numbers use the anisotropic wall correction, like the other open scenes,
+on a converged grid. Two input details decide the diffuser score. With them
+wrong, it drops to 0.263:
 
 - In the diffuser state, BRAS raised every loudspeaker and microphone by
   240 mm, the height of the slats. Its diagrams and model show it, and the
   measured reflection arrives at the time the raised geometry predicts. The
-  SOFA files mix up the heights of the three states, and we had kept the heights
-  of the rigid floor.
+  SOFA files mix up the heights of the three states and give those of the rigid
+  floor.
 - The source is the woofer of the loudspeaker, 44 mm below the BRAS reference
   point, as in RS5 to RS7. The loudspeakers of RS1 are tilted, so this changes
   the path difference between the direct sound and the reflection by about 2 cm.
 
-Both fixes come from the BRAS description and the maker's drawing, not from the
+Both come from the BRAS description and the maker's drawing, not from the
 measured responses. Details: `BRAS/RS1/README.md`.
 
 ## Exact references for the geometrical solver

@@ -1,7 +1,7 @@
 # Parametric studies
 
 A parametric study runs one simulation many times. Each time, one parameter
-takes another value. You then see how a room parameter, like T30 or C50,
+takes another value. You then see how an acoustic parameter, like T30 or C50,
 changes with it. Two parameters make a grid: every value of the first with
 every value of the second.
 
@@ -45,7 +45,7 @@ name) and choose **Parametric study…**.
 Each value makes a copy of the simulation, called a variant. The variants
 appear in the project like any other simulation. They run in the queue, one
 after the other. Auralis checks every variant before it creates any. If one
-variant cannot run, for example because a receiver leaves the room, nothing
+variant cannot run, for example because a receiver leaves the model, nothing
 is created and the dialog says why.
 
 The study page opens. It shows the chosen parameter against the varied value,
@@ -124,8 +124,8 @@ Variants share the geometry, so Auralis computes some things only once:
   the free-field calibration are reused when the cell size does not change.
   That is every study except one of the transition frequency.
 - When only positions change, all variants run as **one** simulation with
-  every position. The geometrical solver then runs each pair once, as before,
-  but the wave solver runs once per source for all receivers, or once per
+  every position. The geometrical solver then runs each pair once, but the
+  wave solver runs once per source for all receivers, or once per
   receiver by reciprocity, instead of once per variant. Pass
   `batch_positions=False` to run each variant on its own. In survey mode, the
   results are identical either way.
@@ -190,8 +190,8 @@ T30 at 250 Hz for the three flow resistivities.
 A thin absorber only works at high frequencies. At 12.5 mm, T30 is 1.4 s at
 125 and 250 Hz, and 0.4 to 0.6 s above 2 kHz. The bass needs thickness: at
 100 mm T30 is 0.4 to 0.6 s in every band. From 100 mm on, the flow resistivity
-matters little. Above 1 kHz, T30 stays near 0.5 s once the ceiling absorbs most of the
-sound: the rest of the decay is the sound that travels between the hard walls
+matters little. Above 1 kHz, T30 stays near 0.5 s once the ceiling absorbs
+most of the sound: the rest of the decay is the sound that travels between the hard walls
 and the carpet. The small steps of a few hundredths of a second in that range
 are the spread of the estimate, not an effect of the thickness.
 

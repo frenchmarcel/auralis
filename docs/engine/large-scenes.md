@@ -17,7 +17,7 @@ run starts. See [GPU memory](#gpu-memory) below.
 Before each wave run, Auralis counts the cells of the grid and estimates the
 memory the run needs. It compares this with the memory that is free right
 now, on the GPU and on the host. If the run does not fit, it is refused with
-a clear message. The message gives the transition frequency that would fit.
+a message that gives the transition frequency that would fit.
 When the transition is automatic, Auralis lowers it to that value and says
 so in the log.
 
@@ -96,8 +96,8 @@ Example: a 200 m street at 1 kHz on four B200 GPUs.
 | Total time | 1 h 13 | 1 h 12 |
 | GPU memory | 433 GiB over four GPUs | 294 GiB over four GPUs |
 
-With the older layout, the street at 7 degrees would need about 1 TB of GPU
-memory.
+With the table layout below, the street at 7 degrees would need about 1 TB
+of GPU memory.
 
 ### Memory of a slab on its GPU
 
@@ -105,8 +105,8 @@ Each slab keeps a compact layout on its GPU by default. The neighbours of a
 cell are read from an index map of the slab box (4 bytes per box cell),
 not from tables of twelve neighbours (48 bytes per air cell). With the
 fourth-order wall closure, the cells next to a wall read their mirror cells
-from the same map. Only the cells
-next to walls, layers or openings keep their own coefficients. The other
+from the same map. Only the cells next to walls, layers or openings keep their
+own coefficients. The other
 cells share one row and store a 4-byte row number. The kernels read the same
 numbers in the same order, so the result is identical, bit for bit.
 
@@ -123,16 +123,8 @@ Measured on the test street, turned 7 degrees from the grid axes:
 
 The measured GPU peak follows: 131 GiB against 46 GiB for the street at
 500 Hz (1.6 billion air cells). The run is also a little faster (20.4 ms per
-step against 22.0 ms at 500 Hz). `AURALIS_FDTD_SLAB_LAYOUT=tables` keeps the older layout.
-
-The grid is prepared on the CPU before the solver starts. This covers the
-voxels, the conformal correction and the solver tables. Most of it runs on
-all CPU threads. `AURALIS_GRID_THREADS` sets the number of threads. To time
-the preparation alone on the test street, run:
-
-```bash
-AURALIS_FDTD_GRID_TIMING=1 python3 tools/street_bench.py --aniso --prep-only
-```
+step against 22.0 ms at 500 Hz). `AURALIS_FDTD_SLAB_LAYOUT=tables` selects the
+table layout.
 
 The grid is prepared on the CPU before the solver starts. This covers the
 voxels, the conformal correction and the solver tables. Most of it runs on
@@ -176,7 +168,7 @@ CPU architecture. A typical command looks like this:
 srun --jobid=<job> --overlap -n 1 -c 48 bash my_run.sh
 ```
 
-To check that a new GPU library is correct on several GPUs, run:
+To check a GPU library on several GPUs, run:
 
 ```bash
 python3 tools/split_check.py 0,1 0,1,2,3

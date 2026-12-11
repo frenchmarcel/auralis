@@ -19,8 +19,9 @@ Ambisonics output, the wave band feeds the omnidirectional channel W.
 
 In automatic mode, Auralis takes the highest transition frequency that the
 compute budget allows, up to 1 kHz. The budget is 40 billion cell updates by
-default. The transition never goes below the Schroeder frequency of the room. Below that frequency the
-modes are separate, and only a wave solver gets them right.
+default. In a room, the transition never goes below the Schroeder frequency.
+Below that frequency the modes are separate, and only a wave solver gets them
+right.
 
 You can also set fc yourself in Advanced mode.
 
@@ -34,8 +35,8 @@ run they come from two places:
   echogram that the high-pass lets through.
 - Above, the energy comes from the echogram.
 
-This matters. Far from the walls, the low-frequency energy of a room is lower
-than the ray model says for the same decay (the Waterhouse effect, see
+Far from the walls, the low-frequency energy of a room is lower than the ray
+model says for the same decay (the Waterhouse effect, see
 {doc}`geometrical-solver`). The wave band includes it. In a bare
 6 × 5 × 3 m box, its reverberant energy at 125 Hz was 1.2 to 1.9 dB below
 that of the rays for the same decay, against 1.7 dB from the formula. A bare

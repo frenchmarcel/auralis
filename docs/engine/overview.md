@@ -7,13 +7,13 @@ Auralis computes impulse responses with two solvers and joins them.
 ## Why two solvers
 
 Geometrical acoustics treats sound as rays. This is accurate when the
-wavelength is small compared with the room and its surfaces. At low
-frequencies it is not. Sound bends around objects, rooms have separate modes,
+wavelength is small compared with the surfaces and distances of the scene. At low
+frequencies it is not. Sound bends around objects, rooms have separate modes
 and waves interfere. A ray model misses all of this.
 
 A wave solver gets these effects right, but its cost grows with the fourth
 power of the frequency. Solving the whole audible range with waves is not
-practical for a room.
+practical for a room or a street.
 
 So Auralis uses each method where it works:
 
@@ -46,7 +46,7 @@ So Auralis uses each method where it works:
 
 Both solvers run on NVIDIA GPUs with CUDA. They also run on the CPU with a C++
 library, and in pure Python as a last resort. The engine always says which one
-it uses. If it has to fall back to slower code, it prints a clear message.
+it uses. If it has to fall back to slower code, it prints a message.
 
 ## Design rules
 

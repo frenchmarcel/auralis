@@ -13,8 +13,8 @@ effects that matter outdoors:
 
 `auralis.engine.turbulence` models the three. The bake uses the first two
 through `BakeConfig.turbulence`. The third is a time series for renders.
-Everything is off by default, and the results without it are bit-identical to
-the engine before it.
+Everything is off by default. With it off, the results are bit-identical to
+an engine without the turbulence code.
 
 ## Describing the turbulence
 
@@ -194,7 +194,7 @@ y = tb.render_fluctuating(dry, res.fs, events, adm, fl, tail=tail)
 **Animated renders.** `motion.render_moving` rebuilds the events of each hop. The
 same series would plug in there: each event, keyed by its kind and its planes,
 reads its delay and the common gain at the time of the hop, and the direct path
-adds its delay to its variable delay line. This is not wired yet.
+adds its delay to its variable delay line. This is not wired in.
 
 ## Validation
 
@@ -253,7 +253,7 @@ ground class D, and plays 20 s of pink noise and a 90 Hz hum through it: still,
 with ⟨μ²⟩ = 10⁻⁶ and with 10⁻⁵ (1 m scale, eddies drifting at 2 m/s). The travel
 times wander by 48 and 150 μs. Against the still render, in 250 ms windows, the
 octave levels wander by 2.4 to 6 dB and 5.3 to 6.9 dB (standard deviation). The
-second case is saturated. Nobody has listened to these renders yet.
+second case is saturated. No listening test has been run on these renders.
 
 ### Closed forms and limits
 
@@ -264,7 +264,8 @@ integral length and the structure parameter of the von Karman field, Eqs. 10.17 
 or ⟨μ²⟩ = 0). The floor is linear in the structure parameters, follows k^(1/3)
 without air, is reciprocal within 3 %, and in the bake equals the standalone
 integral. With the option off, bakes of a room, of an open ground with a facade
-and of a screen on a ground are bit-identical to the code before it.
+and of a screen on a ground are bit-identical to bakes without the turbulence
+code.
 
 ### The shadow floor
 

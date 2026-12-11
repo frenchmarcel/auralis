@@ -81,14 +81,14 @@ Acoustics*, 2001).
   `pe.transfer_function` loops over frequencies and returns the complex
   pressure at one receiver.
 
-Two corrections made the solver accurate over many steps:
+Two details keep the solver accurate over many steps:
 
 - The FFT period adapts to the ground. Over a nearly rigid ground, the
   reflected wave carries a slowly decaying tail. A period too short makes it
-  wrap around. The class G ground at 100 Hz had 0.9 dB of error before this.
+  wrap around. Without this, the class G ground at 100 Hz has 0.9 dB of error.
 - The transforms over height get an end correction. The field obeys the ground
   condition at z = 0, so the error term of the trapezoidal rule is known. Without
-  it, the error grew with the number of steps (0.8 dB at 200 m with 0.5 m steps
+  it, the error grows with the number of steps (0.8 dB at 200 m with 0.5 m steps
   at 100 Hz, 0.03 dB with it).
 
 ```python
@@ -181,7 +181,7 @@ ground that of the benchmark.
 | Upward (shadow zone) | 100 Hz | 0.44 dB rms | 0.38 dB rms |
 
 In upward refraction the rms is taken where the level is above −80 dB re 1 m.
-This test chose the default phase screen.
+This comparison sets the default phase screen.
 
 ### The 1995 benchmark cases
 
@@ -307,7 +307,8 @@ over one octave around `pe_hz`, whose two halves sum to one. The parabolic
 equation is solved on a frequency grid fine enough for the spread of the
 arrivals, and uses the full profile. It also fills the shadow zone. It is skipped,
 with a message, when an obstacle cuts the straight line from the source to the
-receiver. It costs about 2 s per pair at 100 m, 5 s at 250 m and 10 s at 500 m on the test node.
+receiver. It costs about 2 s per pair at 100 m, 5 s at 250 m and 10 s at
+500 m on the test machine.
 
 **What stays straight.** Facades, screens, reflections of higher order, the
 scattered energy of the ray tracer, the wave band, receiver grids and animated
@@ -318,8 +319,8 @@ renders. Each of the last three says so when a weather is set.
 `tools/outdoor_weather_bake_check.py` reproduces every number here.
 
 - **Weather off.** Binaural, stereo and ambisonic bakes of a room, of an open
-  ground with a facade and of a screen on a ground are bit-identical to the code
-  before this option. A room with a weather set is bit-identical too.
+  ground with a facade and of a screen on a ground are bit-identical to bakes
+  without the weather code. A room with a weather set is bit-identical too.
 - **Zero gradient.** Against the straight open-scene bake: largest difference
   1.9e-12 of the peak, same levels.
 - **Against the standalone solvers.** Ground class D, source at 2 m, receiver at
@@ -339,9 +340,9 @@ renders. Each of the last three says so when a weather is set.
   | 3 | −0.02, 0.25 | +0.27, 0.40 | +0.38, 0.68 |
   | 4 | +0.11, 0.23 | +0.41, 0.54 | +0.12, 0.25 |
 
-  These match the standalone results above within a few tenths of a dB. At 10 Hz
-  the event filters are not checked below 40 Hz, which costs about 0.15 dB. Case 3 at
-  1 kHz goes through the rays, which are 1.6 dB high next to the shadow boundary.
+  These match the standalone results above within a few tenths of a dB. At
+  10 Hz the event filters are not checked below 40 Hz, which costs about
+  0.15 dB. Case 3 at 1 kHz goes through the rays, which are 1.6 dB high next to the shadow boundary.
   At 100 Hz and longer ranges the bake follows the standalone parabolic equation
   (case 3 at 500 m: +1.0 dB, case 4 from 0.5 to 2 km: within ±1.2 dB). Beyond
   800 m, case 3 falls below the lowest level of the figure, so it cannot be read.

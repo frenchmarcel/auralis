@@ -1,10 +1,11 @@
 # AGENTS.md
 
-Notes for coding assistants that work on Auralis or use it. Humans are welcome too.
+Notes for coding assistants that work on Auralis or use it.
 
 ## What Auralis is
 
-Auralis simulates the sound of a room and renders it for listening. It is a hybrid engine:
+Auralis simulates the sound of a room or an open scene (a street, outdoor ground, weather) and
+renders it for listening. It is a hybrid engine:
 
 - a wave solver (FDTD) below a transition frequency, for modes, interference and diffraction,
 - image sources and ray tracing above it,
@@ -49,7 +50,7 @@ AURALIS_GPU=0 python -m pytest tests -q -m "not slow"
 ```
 
 - `AURALIS_GPU=0` turns every GPU path off. Tests must pass without a GPU.
-- Tests must pass without the local data folders. A test that needs one skips with a clear
+- Tests must pass without the local data folders. A test that needs one skips with a
   reason (see `tests/test_bras_data_checks.py`).
 - `pytest tests` runs everything, slow tests included (about 20 minutes on 4 cores).
 - The web app tests import `webapp.server.app`, which opens the store named by
@@ -93,7 +94,7 @@ Local data folders are not in the repository: `data_bras/` (BRAS measurements), 
 1. **Never fit to the measurements.** Materials and settings come from source data (BRAS
    material files, data sheets, physical models), never from the curves a test compares
    against. A good score reached by tuning on the target has no value.
-2. **Loud fallbacks.** A fallback prints a clear warning. A silent fallback hides bugs.
+2. **Loud fallbacks.** A fallback prints a warning. A silent fallback hides bugs.
 3. **Bit for bit.** A refactor of the engine or the app must give identical arrays and dicts.
    Prove it with a test that compares the old and new paths exactly. The published BRAS
    numbers must not move.
@@ -136,7 +137,6 @@ transition, rays above), `advanced` (every setting as given). Small fast runs fo
 Command line:
 
 ```bash
-auralis info
 auralis materials carpet
 auralis check model.obj
 auralis estimate BRAS/CR2/cr2_dodecahedron_fitted31_dir_omni.json --mode survey

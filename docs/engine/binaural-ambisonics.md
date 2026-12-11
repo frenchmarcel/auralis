@@ -26,22 +26,21 @@ Ambisonics describes the sound field around the listener with spherical
 harmonics. Auralis uses the ACN channel order and SN3D normalisation (the
 AmbiX convention).
 
-- The engine supports orders 1 to 5. Order N has (N + 1)² channels: 4, 9, 16, 25
-  or 36.
-- The app lets you choose the order in the simulation settings. Order 2 (9 channels)
-  is the default.
+- The engine supports orders 1 to 5. Order N has (N + 1)² channels: 4, 9,
+  16, 25 or 36.
+- The app sets the order in the simulation settings. Order 2 (9 channels) is
+  the default.
 - The x axis points to the front, y to the left and z up.
 
 The late reverberation of each channel is shaped noise. The noise of degrees 0 to 2
 is drawn the same way at every order from 2 up, and each higher degree has its own
 random stream. So the omni channel W does not change with the order, and neither do
-the room parameters computed on it. A response of order N is exactly the first
+the parameters computed on it. A response of order N is exactly the first
 (N + 1)² channels of a response of a higher order. The app never synthesises below
 order 2, so its order 1 is the first 4 channels of order 2.
 
-The big advantage of Ambisonics is head tracking. To follow a head turn, the
-field is rotated with a matrix on its harmonics. No acoustic computation runs
-again.
+Ambisonics makes head tracking cheap. To follow a head turn, the field is
+rotated with a matrix on its harmonics. No acoustic computation runs again.
 
 ## The binaural decoder
 
@@ -50,11 +49,11 @@ loudspeakers on a sphere and gives each one the HRTF of its direction.
 
 Two decoder designs are available:
 
-- **Dual-band** (the engine's default). Below 700 Hz, mode matching keeps the exact phase.
-  Above, the max-rE weights give a better energy distribution. A diffuse-field
+- **Dual-band** (the engine's default). Below 700 Hz, mode matching keeps the
+  exact phase. Above, the max-rE weights give a better energy distribution. A diffuse-field
   equaliser keeps the timbre.
-- **MagLS** (the app's default for listening). Above N c / (2πa), where N is the order and a the head
-  radius, a low order cannot follow the phase between the ears. MagLS then
+- **MagLS** (the app's default for listening). Above N c / (2πa), where N is
+  the order and a the head radius, a low order cannot follow the phase between the ears. MagLS then
   fits only the magnitude of the HRTFs. Below the cutoff it is the same as
   the dual-band decoder.
 

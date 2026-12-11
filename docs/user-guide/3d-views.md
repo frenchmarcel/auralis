@@ -51,7 +51,8 @@ page shows it. It is display only: the material stays the one you assigned.
 
 When the geometry has a visual model (a `.glb` file, see {doc}`models`), the
 Results page and the Auralizer show it too. **Model** shows or hides it. Under
-the model, the room surfaces are hidden in the realistic and shaded looks.
+it, the surfaces of the acoustic model are hidden in the realistic and shaded
+looks.
 
 ## Particles
 
@@ -77,7 +78,7 @@ sets the density of the points.
 
 ## Through walls
 
-With an opaque look (realistic or shaded), the room hides what lies behind its
+With an opaque look (realistic or shaded), the model hides what lies behind its
 surfaces. **Through walls** keeps it visible: rays and paths behind a surface
 are drawn dashed and faint, and hit points seen from behind their surface are
 faint. With the ghosted look, nothing is hidden, so the option changes nothing.

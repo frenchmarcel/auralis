@@ -26,8 +26,8 @@ pair = results["talker", "listener"]
 print(pair["T30"])
 ```
 
-The rest of this page explains each step. The code samples follow each other:
-later samples use the names defined earlier.
+The code samples below follow each other. Later samples use the names
+defined earlier.
 
 ## Rooms
 
@@ -194,8 +194,8 @@ Other keywords:
 - The settings of the web app, with the same meaning: `ism_order`, `n_rays`,
   `solvers`, `conformal`, `diffraction`, `rbs_scattering`, `waterhouse`,
   `weather`, `spherical_reflection`, `speech_effort`, `background_noise`,
-  `sti_mode` and `stop_decay_db`. See {doc}`../user-guide/simulation-settings`. As in the app,
-  some of them apply in the advanced mode only. Auralis prints a warning when
+  `sti_mode` and `stop_decay_db`. See {doc}`../user-guide/simulation-settings`.
+  As in the app, some of them apply in the advanced mode only. Auralis prints a warning when
   it ignores one.
 - Any field of `auralis.engine.BakeConfig`, for example `seed=7`. It overrides
   what the mode chose. `engine={"n_rays": 5000}` always wins, even over a
@@ -215,7 +215,7 @@ results = sim.run()
 
 `estimate` returns a rough run time in seconds (`total_s`, `pairs_s`,
 `wave_s`), the transition frequency and the memory of the wave solver. It is
-fast, but rough: the time of the wave solver on a CPU is the least sure.
+fast but rough. The time of the wave solver on a CPU is the least sure part.
 `estimate(gpus=2)` gives the memory and time on 2 GPUs, and the default
 `gpus="auto"` the automatic choice, in `memory["gpu_plan"]`. To split a run
 over several GPUs, set `AURALIS_FDTD_GPUS` (for example `0,1`) before the run,

@@ -59,7 +59,7 @@ A plain voxel grid turns every wall into a staircase. Its walls sit up to one
 cell away from the real ones, and its areas are wrong for slanted surfaces.
 
 The **conformal correction** fixes this. Cells cut by a wall get their true
-air volume and their true face areas. Auralis has two forms:
+air volume and their true face areas. There are two forms:
 
 - The **default form** gives the cut cells their true volume. It is the
   default for closed rooms.
@@ -88,21 +88,21 @@ reads the air cell at the mirror position instead.
 - The scheme is stable with the same time step. Its operator is symmetric, so
   the source and the receiver can be swapped, also with the conformal
   correction.
-- An absorbing wall keeps its filter on the first cell, as before. Its
-  accuracy is the same as with the default.
+- An absorbing wall keeps its filter on the first cell. Its accuracy is the
+  same as with the default.
 - Only the absorbing layer of open scenes, the cells that touch it and the
   cells of openings smaller than a cell stay at second order.
 
 The closure is on by default with the anisotropic correction and with the
-staircase: open scenes and the RS1, RS5, RS6 and RS7 benches use it. It stays
+staircase. Open scenes and the RS1, RS5, RS6 and RS7 benches use it. It stays
 off with the default correction of closed rooms. There, its exact walls and the
 slow layer of that correction together lengthen the decay of a plain box with
-little absorption: T20 at 1.36 times the staircase, where the converged scheme
-gives 1.02 and the second-order layers 1.08. `fdtd_wall_order4` forces it on or
-off. The native and GPU solvers run it (libauralis 2.8 and the CUDA library 2.9
-or later). An older library falls back to the
-slow Python solver, with a warning. The walls are fitted on the reflection the
-closure gives, as with the default.
+little absorption. T20 comes out at 1.36 times the staircase, where the
+converged scheme gives 1.02 and the second-order layers 1.08.
+`fdtd_wall_order4` forces it on or off. The native and GPU solvers run it
+(libauralis 2.8 and the CUDA library 2.9 or later). An older library falls
+back to the slow Python solver, with a warning. The walls are fitted on the
+reflection the closure gives, as with the default.
 
 ## Walls
 

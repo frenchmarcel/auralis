@@ -11,16 +11,15 @@ fc⁴.
 This page checks two things in two BRAS rooms:
 
 - Does a higher transition give results closer to the measurements?
-- Is the joint between the two bands seamless?
+- Does the joint between the two bands leave a mark?
 
 ## Setup
 
 - **Rooms.** CR1 with the door open at 30.4° (a reverberation chamber coupled
-  to a laboratory) and CR2 (a seminar room). Each room uses its published
-  configuration: the same manifest, materials, air and engine settings as in
-  {doc}`index`. That includes a lossless wave band and the late tail settings
-  of those numbers (`wave_air = False`, `tail_seed = "fixed"`,
-  `tail_match = "window"`). The parameters come from the omnidirectional
+  to a laboratory) and CR2 (a seminar room). Each room uses the manifest,
+  materials and air of {doc}`index`. The wave band is lossless and the late
+  tail uses `tail_seed = "fixed"` and `tail_match = "window"`
+  (`wave_air = False`). The parameters come from the omnidirectional
   response.
 - **Transitions.** 250 Hz, automatic, 710 Hz and 1 kHz. The automatic rule
   takes fc from a budget of cell updates, the volume and the length of the
@@ -64,8 +63,7 @@ Two metrics are given:
 | 710 Hz | 1.30 JND | 57 % | 8.7 % | 7.3 % | 6.6 % | −0.39 dB |
 | 1 kHz | 1.31 JND | 55 % | 8.8 % | 6.5 % | 6.1 % | −0.24 dB |
 
-The automatic rows are the published configuration, run again with the same
-code as the other rows. CR1 gives 3.00 JND here and 3.01 JND in {doc}`index`.
+The automatic rows were run again with the same code as the other rows.
 
 ```{figure} ../figures/transition/sweep_cr1_cr2.png
 :alt: Mean error in JND and error of the microphone mean against the transition frequency, for CR1 and CR2
@@ -160,7 +158,7 @@ higher cost. Where the coupling of rooms through a small opening matters, a
 finer grid helps. You can get one with a larger `fdtd_ppw` or a higher
 transition in Advanced mode.
 
-## Is the joint seamless?
+## Does the joint leave a mark?
 
 To test the joint, CR2 was run once more with the wave solver alone up to
 2 kHz (`wave_only`, 69.5 million air cells, step 1.27 cm). Each hybrid run is

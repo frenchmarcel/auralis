@@ -104,7 +104,8 @@ auralis app
 
 Your browser opens <http://127.0.0.1:8765>. A short guided tour starts on the
 first visit. Open the **Meeting room** example first: it runs in a few
-seconds, even without a GPU. The next page, {doc}`web-app`, walks through a first project.
+seconds, even without a GPU. The next page, {doc}`web-app`, walks through a
+first project.
 
 ## Next steps
 

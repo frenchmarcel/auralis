@@ -120,8 +120,8 @@ The mean is taken this way:
   pairs share one source of one simulation, "Mean of 5 pairs" otherwise.
 
 The mean row is in the CSV and clipboard exports of the tables and charts. A
-comparison that averages receivers itself (Ctrl-click in the 3D view) still
-averages levels on energy, as before.
+comparison that averages receivers itself (Ctrl-click in the 3D view)
+averages levels on energy.
 
 ## Source EQ
 
@@ -189,8 +189,7 @@ surface are left out and listed.
 :width: 100%
 
 C80 at 1 kHz over a listening plane 1.2 m above the floor of the seminar room,
-averaged over its two sources. The panel on the
-right gives the statistics, a target and the distribution over the area.
+averaged over its two sources. The panel on the right gives the statistics, a target and the distribution over the area.
 ```
 
 ## Modal maps and wave field
@@ -221,7 +220,7 @@ and level. The polar plot shows where it comes from. The 3D view draws the
 paths, coloured by reflection order.
 ```
 
-With an opaque look (realistic or shaded), the room hides the paths behind its
+With an opaque look (realistic or shaded), the model hides the paths behind its
 surfaces. **Through walls** keeps them visible, dashed and faint. With the
 ghosted look, every path is always visible.
 

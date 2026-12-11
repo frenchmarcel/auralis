@@ -49,9 +49,6 @@ A surface of the room keeps its material for the life of the geometry. A
 surface of an object follows the object when you move it, and loses its own
 material when you delete the object.
 
-A simulation without surface materials gives exactly the same results as
-before.
-
 ## Libraries
 
 | Library | Content | Licence |

@@ -33,8 +33,8 @@ auralis info --json
 
 It prints the version of Auralis, Python and NumPy, the native CPU library and
 its version, the CUDA library, whether a GPU answers, and which optional parts
-are installed. Without the native CPU library, Auralis still works in pure
-Python, but slowly.
+are installed. Without the native CPU library, Auralis runs in pure Python,
+but slowly.
 
 ## run
 
@@ -253,7 +253,7 @@ auralis app
 
 It starts the local web app and opens it in your browser. The options after
 `app` go to the app launcher: `--port N`, `--no-browser` and `--rebuild`.
-`bash webapp/start.sh` still works too.
+`bash webapp/start.sh` starts the app too.
 See {doc}`../getting-started/web-app`.
 
 ## mcp

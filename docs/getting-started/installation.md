@@ -7,7 +7,7 @@ Auralis has three parts:
 
 1. The **engine**, the Python package `auralis`. It needs NumPy and SciPy.
 2. The **native libraries**, in C++ and CUDA. They make the engine much faster.
-   They are optional, but you will want them.
+   They are optional, but recommended.
 3. The **web app**, a local server and a browser interface. It lives in the
    `webapp/` folder of the repository.
 
@@ -83,7 +83,7 @@ with npm. Then your browser opens <http://127.0.0.1:8765>. Useful options:
 | `--no-browser` | Do not open the browser |
 | `--rebuild` | Build the interface again |
 
-The script `bash webapp/start.sh` still works. It creates its own environment
+The script `bash webapp/start.sh` also starts the app. It creates its own environment
 in `webapp/.venv`.
 
 ## Optional parts
@@ -135,7 +135,7 @@ pip install -e ".[app]"
 
 ## Build the libraries by hand
 
-Developers can still build the libraries with the scripts in `native/`:
+You can also build the libraries with the scripts in `native/`:
 
 ```bash
 bash native/build.sh

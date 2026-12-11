@@ -41,9 +41,8 @@ results with the measurements in {doc}`../validation/index`.
 
 The examples have a version number. When a new version adds examples, the
 app adds only the new ones to your existing project. It does not change or
-delete what you already have. Version 7 removed the furnished living room and
-the synthetic streets. A project that already has them keeps them. Version 8
-added the meeting room.
+delete what you already have. Examples that are no longer shipped, such as a
+furnished living room and synthetic streets, stay in a project that has them.
 
 ## Credits
 
@@ -51,6 +50,6 @@ added the meeting room.
 - The Paris street uses OpenStreetMap data (© OpenStreetMap contributors,
   ODbL).
 - The real recordings come from Freesound. They are in the public domain
-  (CC0). Their authors are still credited in each render.
+  (CC0). Their authors are credited in each render.
 - Renders with the FABIAN head credit TU Berlin (CC BY 4.0).
 - Furniture models and textures come from Poly Haven (CC0).

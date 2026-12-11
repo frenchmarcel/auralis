@@ -23,8 +23,8 @@ saved with the set-up.
 
 The **Sounds** list of the mixer holds every sound. Drag a sound:
 
-- onto a source strip, to give it to that source;
-- onto a source marker of the map, to give it to that source;
+- onto a source strip, to give it to that source,
+- onto a source marker of the map, to give it to that source,
 - onto **All sources**, which shows while you drag, to give it to every source.
 
 The **All** button of a sound gives it to every source in one click. Each strip
@@ -32,7 +32,7 @@ also keeps its own drop-down list. **Filter** narrows the list by name.
 
 ### The map
 
-The map shows the room like the editor does: realistic textures, cut-away,
+The map shows the model like the editor does: realistic textures, cut-away,
 and the visual model if the geometry has one. It starts as a plan view from
 above. **3D** lets you orbit around the model, and **Iso** shows it at three
 quarters. See {doc}`3d-views`. Click a receiver to listen from it.
@@ -123,8 +123,8 @@ new gains do not need a new render. Change the gains, the mutes or the master ga
 the mixer, then click **Remix with the mixer's gains** under the render. The remix takes
 a few seconds. It gets its own player and download link, and the next remix replaces it.
 
-A new sound for a source, or a source that was not in the render, still needs a new
-render. The button says so. Renders made with older versions of the app kept no tracks.
+A new sound for a source, or a source that was not in the render, needs a new
+render. The button says so. A render stored without its tracks cannot be remixed.
 
 ### Background noise
 

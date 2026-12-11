@@ -43,8 +43,8 @@ listener head and the speech level for the STI are set here too.
 
 In automatic mode, Auralis takes the highest transition frequency that a
 compute budget allows, up to 1 kHz. The budget keeps the run time and the
-memory reasonable. The transition never goes below the Schroeder frequency of
-the room, where the room modes start to overlap.
+memory reasonable. In a room, the transition never goes below the Schroeder
+frequency, where the room modes start to overlap.
 
 The grid step of the wave solver is about c / (13.5 fc). Twice the transition
 frequency means eight times more cells and twice as many time steps. The
@@ -67,7 +67,7 @@ A higher order keeps the cues between the ears up to higher frequencies. Head
 tracking then sounds closer to the fixed head. It also makes the files larger and
 each pair longer to compute. The Run dialog shows the disk space of the results.
 
-The room parameters do not depend on the order. They come from the omni channel,
+The acoustic parameters do not depend on the order. They come from the omni channel,
 which is the same at every order. Changing the order marks the results stale.
 
 ## Weather
@@ -103,8 +103,8 @@ studies and modal analysis.
 Before a run, the app shows an estimate. It is based on measured costs of the
 solvers on your machine. It also shows the GPU and host memory of the wave
 solver, against what is free. If the wave solver would not fit, the dialog
-says why and which transition frequency would fit. Only one run uses the GPU at a time. Other runs wait
-in a queue. A run that stops in the middle resumes from the sources it already
+says why and which transition frequency would fit. Only one run uses the GPU
+at a time. Other runs wait in a queue. A run that stops in the middle resumes from the sources it already
 finished.
 
 Most of the time of a source and receiver pair is CPU work: the synthesis of
@@ -156,7 +156,8 @@ shows the choice and the reason. You can pick 1, 2 or 4 instead. The estimate
 and the memory follow your choice.
 
 A split costs some time at every step, to exchange the edges of the slabs. It
-pays off only on large grids. Measured on B200 GPUs, the solver time of one wave run:
+pays off only on large grids. Measured on B200 GPUs, the solver time of one
+wave run:
 
 | Air cells | 1 GPU | 2 GPUs | 4 GPUs |
 |---|---|---|---|

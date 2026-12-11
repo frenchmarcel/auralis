@@ -161,7 +161,7 @@ change the results.
 ### Offset from a surface
 
 Press **From surface…**, set the offset, and press **Pick surfaces**. Each
-click on a room surface adds a point. The direction can be:
+click on a surface adds a point. The direction can be:
 
 - **Normal**: along the normal of the surface. In a closed room, the point
   goes inside.
@@ -171,7 +171,7 @@ click on a room surface adds a point. The direction can be:
 
 ### Corner: offset from several surfaces
 
-Press **Corner…** and click up to three room surfaces. Then set the distance
+Press **Corner…** and click up to three surfaces. Then set the distance
 from each one in the panel. For example, click two walls and the floor, and
 type 0.5 m, 0.5 m and 1.2 m. The point is then 0.5 m from each wall and
 1.2 m above the floor. A faint marker shows it in the 3D view.

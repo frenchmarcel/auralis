@@ -134,5 +134,5 @@ print(perforated)
 `kind` is `"perforated"` (round holes of diameter `size_mm`), `"slotted"`
 (slots of width `size_mm`) or `"mpp"` (micro-perforated). `t_mm` is the sheet
 thickness, `open_pct` the open area in %, and `plenum_mm` the depth behind it,
-with an optional wool layer. These panel models are not yet validated on
+with an optional wool layer. These panel models have not been validated on
 measurements.

@@ -1,7 +1,7 @@
 # Loading models
 
-`auralis.io` reads room models from files. It is the same reader as the import
-of the web app. Every format gives a `Model`: triangles in metres with Z up,
+`auralis.io` reads models of rooms and open scenes from files. It is the same
+reader as the import of the web app. Every format gives a `Model`: triangles in metres with Z up,
 each on a named layer. You then assign one material per layer.
 
 ## Load a model
@@ -21,8 +21,8 @@ extension:
 - `unit` is the unit of the coordinates in the file: `"m"`, `"cm"` or `"mm"`.
 - `up_axis` is `"z"` or `"y"`. A Y-up model is turned to Z-up.
 
-Auralis never guesses these two values. A wrong unit gives a room 100 times too
-big or too small, and a wrong axis puts the floor on a wall. Check the bounding
+Auralis never guesses these two values. A wrong unit gives a model 100 times
+too big or too small, and a wrong axis puts the floor on a wall. Check the bounding
 box after loading:
 
 ```python

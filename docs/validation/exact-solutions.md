@@ -5,9 +5,9 @@ checks the solvers themselves. Each case is a problem with an exact or
 analytic solution. The engine solves the same problem, and the page gives the
 difference.
 
-A good result here does not prove that a room simulation is right. The input
-data (materials, geometry, source) matter as much. But a solver that fails on
-these cases cannot be trusted in a room. The cases cover the wave solver, the
+A good result here does not prove that the simulation of a real room or street
+is right. The input data (materials, geometry, source) matter as much. But a
+solver that fails on these cases cannot be trusted on a real scene. The cases cover the wave solver, the
 geometrical solver and the joint between them.
 
 All numbers and figures on this page come from one script:
@@ -507,9 +507,9 @@ What this shows:
   then goes too far, by 0.5 to 2.0 dB at 125 Hz. In the rooms with moved
   corners or furniture, it stays within about 1 dB. This is why the correction is an
   option and not the default.
-- An earlier run with two or three sources found the bare box at −0.3 dB
-  alone. With eight sources it is +0.5 ± 0.3 dB: with few sources, the power a
-  source radiates in a room at 125 Hz moves the mean by a decibel.
+- With two or three sources, the bare box gives −0.3 dB alone. With eight
+  sources it gives +0.5 ± 0.3 dB. With few sources, the power a source
+  radiates in a room at 125 Hz moves the mean by a decibel.
 
 ## References
 

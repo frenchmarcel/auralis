@@ -43,7 +43,7 @@
 
 **Impulse response (IR)**
 : What a receiver records after a very short sound at the source. It holds the
-  whole acoustic effect of the room between the two points.
+  whole acoustic effect of the room or open space between the two points.
 
 **Insertion loss**
 : The difference between a response with an object and the response without

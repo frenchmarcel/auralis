@@ -21,7 +21,7 @@ When you import a file, you give two things:
 - the **unit**: metres, centimetres or millimetres,
 - the **up axis**: Z (the default) or Y. A Y-up file is turned to Z-up.
 
-The app never guesses these values. A wrong unit gives a room 100 times too
+The app never guesses these values. A wrong unit gives a model 100 times too
 big or too small, and a wrong axis puts the floor on a wall.
 
 Some formats need extra notes:
@@ -54,8 +54,8 @@ or choose **Generate a room** at the top of the import dialog. The shapes are:
 
 Type the dimensions in metres. The 3D view and the volume follow as you type.
 **Layers** sets how the surfaces are grouped. There are three choices: floor,
-ceiling and walls, or one layer per wall, or one layer for everything. Then click **Generate and check**.
-The room goes through the same check as an imported model. It is always
+ceiling and walls, or one layer per wall, or one layer for everything. Then
+click **Generate and check**. The room goes through the same check as an imported model. It is always
 closed, so both solvers can run.
 
 The same generator is in Python and on the command line. See

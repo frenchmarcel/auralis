@@ -1,11 +1,12 @@
 # Auralis
 
-Auralis is a room acoustics engine. It simulates how sound travels in a room
-or a street, and it lets you listen to the result.
+Auralis is an engine for room and outdoor acoustics. It simulates how sound
+travels in a room, in a street or over open ground, and it lets you listen to
+the result.
 
 You give Auralis a 3D model, materials, sources and listeners. Auralis
 computes impulse responses for every source and listener pair. From these
-responses it gives room acoustic parameters (reverberation time, clarity,
+responses it gives acoustic parameters (reverberation time, clarity,
 strength, speech intelligibility) and binaural sound for headphones.
 
 ![Auralis engine overview](figures/engine_overview.svg)
@@ -16,7 +17,7 @@ Sound behaves like a wave at low frequencies and more like rays at high
 frequencies. Auralis uses one solver for each case.
 
 - Below a transition frequency, a **wave-based solver** (FDTD) solves the
-  wave equation on a grid. It captures room modes, interference and
+  wave equation on a grid. It captures modes, interference and
   diffraction.
 - Above it, a **geometrical acoustics solver** follows reflections with image
   sources and rays. It is fast and it covers the whole audible range.
@@ -26,16 +27,20 @@ hybrid impulse response.
 
 ## What you can do with it
 
-- Import a room model (OBJ, Odeon, DXF, Rhino, IFC, SketchUp).
+- Import a model of a room or an open scene (OBJ, Odeon, DXF, Rhino, IFC,
+  SketchUp).
 - Assign materials from built-in libraries or your own data.
 - Place sources with real directivities, and listeners with a measured head.
+- Outdoors, add the ground impedance, wind and temperature profiles, and
+  turbulence.
 - Run the simulation on a GPU or on the CPU.
 - Read ISO 3382 parameters, STI, maps and curves.
 - Listen with head tracking, or render moving sources with the Doppler effect.
 - Script everything in Python, or from the `auralis` command.
 
-Auralis is checked against the BRAS database of room acoustic measurements.
-See {doc}`validation/index`.
+Auralis is checked against the BRAS database of room acoustic measurements,
+and against exact solutions and outdoor benchmark cases. See
+{doc}`validation/index`.
 
 ```{figure} images/example-paris.jpg
 :alt: The Auralis web app showing a Paris street in 3D, with its sources

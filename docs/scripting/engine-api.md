@@ -115,7 +115,7 @@ results = {r.name: bake(scene, source, r, config, low_band=low[r.name])
            for r in receivers}
 ```
 
-## Room acoustic parameters
+## ISO 3382 parameters
 
 The web app computes the ISO 3382 parameters on the omni response, in true
 octave bands. Do the same in a script:

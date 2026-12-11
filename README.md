@@ -11,34 +11,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licence"></a>
 </p>
 
-Auralis simulates the sound of a room and lets you listen to it. It joins a
-wave solver for the low frequencies and ray tracing for the high ones, and it
-is checked against real measurements.
+Auralis simulates how a room or an outdoor scene sounds, and lets you listen
+to it. A wave solver handles the low frequencies and ray tracing the high ones.
+The results are checked against real measurements.
 
 **Documentation: [auralis.readthedocs.io](https://auralis.readthedocs.io)**
 
 <p align="center">
   <img src="docs/images/example-paris.jpg" alt="The Auralis web app showing a Paris street in 3D, with its sources" width="900">
 </p>
-
-## Features
-
-- **Hybrid engine.** Below a transition frequency, a wave solver (FDTD)
-  captures room modes, interference and diffraction. Above it, image sources
-  and ray tracing cover the rest of the audible range. A crossover joins the
-  two into one impulse response.
-- **Listen.** Binaural responses with a measured head, Ambisonics up to order
-  5, head tracking, and moving sources with the Doppler effect.
-- **Measure.** ISO 3382 parameters in true octave bands (T20, T30, EDT, C50,
-  C80, D50, Ts, G), STI, lateral parameters, maps and decay curves.
-- **Models.** OBJ, Odeon, DXF, Rhino, IFC and SketchUp files, with a geometry
-  check.
-- **Materials.** Built-in libraries, porous and perforated absorbers from their
-  physical data, and outdoor grounds.
-- **Three ways to work.** A Python API, an `auralis` command and a local web
-  app.
-- **GPU or CPU.** The solvers run on NVIDIA GPUs, on several GPUs for large
-  scenes, or on the CPU. Any fallback prints a warning.
 
 ## Install
 
@@ -90,19 +71,8 @@ auralis app
 Your browser opens <http://127.0.0.1:8765>. A guided tour starts on the first
 visit, and the Meeting room example runs in a few seconds, even without a GPU.
 
-**AI assistants:** `auralis mcp --root FOLDER` lets Claude or another MCP
-client build rooms, run simulations and read the results
-([setup](https://auralis.readthedocs.io/en/latest/scripting/mcp.html)).
-
-**Tutorials:** the notebooks in [`examples/notebooks/`](examples/notebooks)
-run on a CPU in a few minutes (`pip install -e ".[notebooks]"`):
-
-| Notebook | What it shows |
-|---|---|
-| [01_first_room](examples/notebooks/01_first_room.ipynb) | A room, materials, a run, parameters, plots, listening, save and load |
-| [02_bras_seminar_room](examples/notebooks/02_bras_seminar_room.ipynb) | A real room model against its measured reverberation time |
-| [03_materials_and_wave_solver](examples/notebooks/03_materials_and_wave_solver.ipynb) | A porous absorber, and the wave solver against the rays at low frequency |
-| [04_impulse_response_parameters](examples/notebooks/04_impulse_response_parameters.ipynb) | The parameters of any impulse response |
+The tutorial notebooks in [`examples/notebooks/`](examples/notebooks) run on a
+CPU in a few minutes.
 
 ## Validated on BRAS
 
@@ -128,29 +98,6 @@ measurement from 160 Hz to 2 kHz. The
 gives every result, the known errors and the commands to reproduce them. Each
 scene also has a README next to its harness, for example
 [BRAS/CR2/README.md](BRAS/CR2/README.md).
-
-## How it works
-
-![Auralis engine overview: a wave-based FDTD solver and a geometrical-acoustics solver joined by a crossover at the transition frequency](figures/engine_overview.svg)
-
-The wave solver runs on a grid, on one or several GPUs, or on the CPU. The
-geometrical solver traces rays on the GPU or with native CPU code. On a single
-RTX 2000 Ada (70 W):
-
-- Ray tracer: **×25** faster than the multithreaded CPU engine
-  (400 k rays × 200 bounces in 80 ms).
-- FDTD: **≈ 2 Gcell/s** sustained. A full 10-pair CR2 run with a 600 Hz
-  wave band takes **13 minutes** (an hour on the CPU).
-
-See [how the engine works](https://auralis.readthedocs.io/en/latest/engine/overview.html).
-
-## Documentation
-
-- [Your first simulation in 5 minutes](https://auralis.readthedocs.io/en/latest/getting-started/quickstart.html)
-- [The web app](https://auralis.readthedocs.io/en/latest/getting-started/web-app.html)
-- [Python API](https://auralis.readthedocs.io/en/latest/scripting/python-api.html)
-  and [command line](https://auralis.readthedocs.io/en/latest/scripting/cli.html)
-- [Validation](https://auralis.readthedocs.io/en/latest/validation/index.html)
 
 ## Licences and credits
 

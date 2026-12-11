@@ -125,5 +125,4 @@ On the first start, the app builds an **Examples** project. It holds a small
 meeting room, concert halls, the BRAS rooms of TU Berlin and a Paris street
 with real recordings. The meeting room runs in a few seconds, even without a
 GPU, so open it first. The concert halls need local data (see
-{doc}`../user-guide/examples`). The examples are a good way to see what each
-feature does.
+{doc}`../user-guide/examples`).

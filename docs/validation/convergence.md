@@ -98,7 +98,7 @@ second-order scheme would be up to 1.4 % slow at 1.5 fc, along the axes.
 
 **Setup.** A rigid box of 4 × 3 × 2.5 m, made of triangles. It is aligned with
 the grid or turned by 30° about the vertical. The wave band runs as in the
-engine at four grid steps: 16.9, 8.5 and 4.2 cm (transitions of 150, 300 and
+engine at three grid steps: 16.9, 8.5 and 4.2 cm (transitions of 150, 300 and
 600 Hz). The first two axial modes (42.9 and 57.2 Hz) are measured one at a
 time, with the source on the nodal planes of the other low modes. The third
 axial mode is left out: on the coarse grids the default correction moves it

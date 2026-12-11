@@ -135,7 +135,7 @@ notification with the current stage. Otherwise, the assistant calls
 
 `survey` mode runs on a CPU in seconds to minutes. `default` mode adds the wave
 solver. It is much faster on a GPU. Ask the assistant to call `estimate_run`
-first for a large room.
+first for a large model.
 
 `run_simulation` also runs an engine manifest of the working folder (see
 {doc}`manifests`), with `manifest` instead of `room`. Mode `manifest` keeps the
@@ -155,9 +155,9 @@ engine settings of the file, as the BRAS benchmark does. Mode `survey` or
   a log.
 
 **Licensed materials.** What a tool returns goes to the assistant, and so to
-its provider. The local Odeon library is licensed for local research use. It
-is therefore off by default. `--local-materials` turns it on: check first that
-your licence allows it.
+its provider. The local Odeon library is licensed for local research use, so
+it is off by default. `--local-materials` turns it on. Check first that your
+licence allows it.
 
 ## An example session
 
