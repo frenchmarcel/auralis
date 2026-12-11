@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS6 (geometric/UTD path) - diffraction around a finite MDF body
-(0.72 x 4.14 x 0.72, official BRAS OBJ) on a rigid floor; 9 pairs,
-per-pair windowed TF against the measurement (Pearson)."""
+"""RS6 with UTD: diffraction around a finite MDF body on a rigid floor.
+Body 0.72 x 4.14 x 0.72 m, 9 pairs, per-pair windowed TF against the measurement (Pearson)."""
 import argparse
 import json
 import os
@@ -23,9 +21,9 @@ from auralis.engine.ir_synthesis import synthesize_mono   # noqa: E402
 
 TEMP_C, HUMID = 19.9, 40.1          # BRAS Documentation.pdf, RS6 -> c ~ 343.4
 FLOOR_HALF = 12.0
-# diffracting body - official BRAS OBJ (data_bras/obj/.../RS6_RIR.obj):
-# x 5.1364..5.8564, y 0.9144..5.0554, z 0..0.7201 -> length 4.14 CONFIRMED
-# (the "2640" dimension of the diagram is refuted), center x 5.4964 (not 5.5).
+# Diffracting body from the official BRAS OBJ (data_bras/obj/.../RS6_RIR.obj):
+# x 5.1364..5.8564, y 0.9144..5.0554, z 0..0.7201. The length is 4.14 m, not
+# the "2640" of the diagram, and the center is at x 5.4964 (not 5.5).
 BODY_C = (5.4964, 2.9849)           # center (x, y)
 BODY_DX, BODY_LY, BODY_H = 0.72, 4.141, 0.72  # x depth, y length, z height
 
@@ -58,22 +56,20 @@ def build_scene():
          yc - BODY_LY / 2, yc + BODY_LY / 2, 0.0, BODY_H, 1)
     tv = np.asarray(tv, np.float32)
     tm = np.asarray(mats, np.int32)
-    # MEASURED MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
+    # measured MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
     # descriptions/_csv/initial_estimates/mat_MDF12mm_plane_00deg.csv,
     # bands via bras_material.py)
     absn = np.array([[0, 0, 0, 0, 0, 0, 0],
                      [0.027, 0.031, 0.037, 0.043, 0.053, 0.072, 0.061]],
                     np.float32)
     z2 = np.zeros((2, 7), np.float32)
-    # TRANSMISSION through the body (18 HOLLOW MDF12 blocks): the BRAS
-    # doc asks for it explicitly - "sound transmission can be
-    # approximated based on the density of the wood". Mass law on the
-    # MEASURED m''=8.908 kg/m2 (mat_MDF12mm_plane sheet), field
-    # incidence (TL_normal - 5 dB): tau = 10^(-TL/10). Derived from the
-    # data, never tuned. Deep in the shadow the transmitted part (-13 dB
-    # at 125 Hz) can DOMINATE the diffracted one (-25/-35 dB): omitting
-    # it distorts the envelope. RS6_NOTRANS=1 restores the opaque
-    # body (A/B).
+    # Transmission through the body (18 hollow MDF12 blocks). The BRAS
+    # documentation asks for it: "sound transmission can be approximated
+    # based on the density of the wood". Mass law on the measured
+    # m''=8.908 kg/m2 (mat_MDF12mm_plane sheet), field incidence
+    # (TL_normal - 5 dB), tau = 10^(-TL/10). Deep in the shadow the
+    # transmitted part (-13 dB at 125 Hz) can dominate the diffracted
+    # one (-25/-35 dB). RS6_NOTRANS=1 makes the body opaque.
     trans = z2.copy()
     if os.environ.get("RS6_NOTRANS", "0") == "0":
         trans[1] = [0.0445, 0.0111, 0.0028, 0.0007, 0.00017, 4e-5, 1e-5]

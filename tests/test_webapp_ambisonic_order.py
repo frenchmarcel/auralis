@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ambisonic order 1-5 in the web app: the setting, the files written by a run against the
-engine's own synthesis, the mix and the zip at 36 channels, the estimate, and the browser's
-harmonics and rotation (TypeScript, run by Node) against the engine's."""
+"""Ambisonic orders 1-5 in the app: run files, mix and zip, and the browser's rotation (Node)."""
 
 import io
 import json

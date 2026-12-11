@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""JND summary of a room bench report (report.csv of bras_bench): mean |d|/JND over T30
-(5 %), C50 (1 dB), Ts (10 ms) and level (1 dB), and the share within 1 JND, per metric
-and per octave. Usage: bras_jnd.py report.csv [report2.csv ...]"""
+"""JND summary of a room bench report.csv, per metric and per octave.
+
+Mean |d|/JND over T30 (5 %), C50 (1 dB), Ts (10 ms) and level (1 dB), and the share within
+1 JND. Usage: bras_jnd.py report.csv [report2.csv ...]"""
 import csv
 import sys
 

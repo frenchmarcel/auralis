@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Convert the measured Genelec 8020c directivity (BRAS mps CSV) into a
-`Directivity` JSON table: Q_b(theta) per octave (azimuth mean), Q_b(0)=1.
-
+"""Converts the measured Genelec 8020c directivity (BRAS MPS CSV) into a Directivity JSON table.
+Q_b(theta) per octave, azimuth mean, Q_b(0) = 1.
 Usage: make_genelec_directivity.py <Genelec...mps...csv> [output.json]
 """
 import json
@@ -30,7 +28,6 @@ def main():
                  "response flat within +/-1 dB, hence not reapplied",
          "n_theta": nT, "table": tbl.tolist()}
     json.dump(d, open(out, "w"))
-    # diagnostic: off-axis roll-off per octave
     print("wrote %s  (table %dx%d)" % (out, len(OCT), nT))
     print("Off-axis roll-off (dB rel. on-axis), theta in degrees:")
     print("  theta:   " + "".join("%8d" % t for t in (0, 15, 30, 45, 90)))

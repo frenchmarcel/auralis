@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Validation figures (Treble style) from the console output of a BRAS
-bench: one panel per metric, octaves on the x axis, measurement +/-1 JND
-against simulation. Usage: plot.py report.txt -o out/validation.png"""
+"""Validation figure of a room bench report: one panel per metric, measurement +/-1 JND against simulation.
+Usage: plot.py report.txt -o out/validation.png"""
 from __future__ import annotations
 
 import argparse
@@ -98,9 +96,8 @@ def main(argv=None):
     if not present:
         sys.exit("pairs found but no 'ref' column: the report has no "
                  "measurements (pairs without reference_wav?)")
-    # Grid: one panel per metric. The legend takes an EXTRA slot only
-    # when the natural grid leaves one free; otherwise it sits inside
-    # the first panel (the case of a 2x2 selection).
+    # The legend takes a slot of its own only when the grid leaves one free. Otherwise it
+    # sits inside the first panel (a 2x2 selection).
     nm = len(present)
     if nm == 4:
         ncols, nrows = 2, 2

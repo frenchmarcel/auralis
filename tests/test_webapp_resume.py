@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Jobs left in flight by a server stop: queued again by the real server (marked failed by
-a mere import), and a simulation resumes after the sources it had finished."""
+"""Jobs left in flight by a server stop: requeued, and resumed after the finished sources."""
 
 import json
 import os

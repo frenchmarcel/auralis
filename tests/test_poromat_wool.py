@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wool flow resistivity from the bulk density: the laws reproduce the material data they
-were checked on, and say when they extrapolate."""
+"""Wool flow resistivity from bulk density against published data, with extrapolation notes."""
 
 import os
 import sys

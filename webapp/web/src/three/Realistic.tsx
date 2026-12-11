@@ -31,7 +31,7 @@ export function useViewLook(): ViewLookContext | null {
   return useContext(LookContext);
 }
 
-// ---------- textures ----------
+// Textures
 
 interface LoadedSet {
   diff: THREE.Texture;
@@ -123,7 +123,7 @@ function useTextureSet(info: TextureSetInfo | undefined, onWarning?: (msg: strin
   return set;
 }
 
-// ---------- surface material (world-space triplanar mapping: imported meshes have no UVs) ----------
+// Surface material: world-space triplanar mapping, since imported meshes have no UVs.
 
 const VERT_DECL = 'varying vec3 vAurWorld;\n';
 const FRAG_DECL = `varying vec3 vAurWorld;
@@ -211,7 +211,7 @@ interface SurfaceUniforms {
   aurRoughMap: { value: THREE.Texture | null };
 }
 
-/** Material of a room surface: PBR, flat-shaded, textures projected in world space (no UVs needed). */
+/** Material of a geometry surface: PBR, flat-shaded, textures projected in world space (no UVs needed). */
 function createSurfaceMaterial(spec: SurfaceSpec, set: LoadedSet | null): THREE.MeshStandardMaterial {
   const opacity = spec.opacity ?? 1;
   const m = new THREE.MeshStandardMaterial({
@@ -259,7 +259,7 @@ function createSurfaceMaterial(spec: SurfaceSpec, set: LoadedSet | null): THREE.
   return m;
 }
 
-/** Room surface look: texture by material kind, a light tint of the layer colour, selection on top. */
+/** Surface look: texture by material kind, a light tint of the layer colour, selection on top. */
 export function SurfaceMaterial({
   kind,
   layerColor,
@@ -295,7 +295,7 @@ export function SurfaceMaterial({
   return <primitive object={material} attach="material" />;
 }
 
-// ---------- lighting ----------
+// Lighting
 
 const envCache = new WeakMap<THREE.WebGLRenderer, Map<string, Promise<THREE.Texture>>>();
 
@@ -532,7 +532,7 @@ function PostEffects({ radius, ao, bloom }: { radius: number; ao: boolean; bloom
   return null;
 }
 
-// ---------- cut-away ----------
+// Cut-away
 
 /** Turns on per-material clipping (off by default in three). */
 export function LocalClipping() {

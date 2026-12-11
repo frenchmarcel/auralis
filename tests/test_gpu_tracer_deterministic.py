@@ -56,7 +56,7 @@ def _trace(eng, sc, n_rays, seed=11, directional=True):
 def test_gpu_tracer_is_bit_identical_run_to_run():
     sc = _scene()
     eng = _engine("gpu", sc)
-    # 200 k rays: with float atomics, two such calls differed by ~1e-7 relative
+    # 200 k rays: with float atomics two such calls would differ by ~1e-7 relative
     runs = [_trace(eng, sc, 200_000) for _ in range(3)]
     h0, d0, s0 = runs[0]
     assert h0.max() > 0 and np.isfinite(h0).all() and np.isfinite(d0).all()

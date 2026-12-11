@@ -5,7 +5,7 @@ import { NumField, ProgressBar, Segmented, Spinner, StatusBadge, Toggle } from '
 import { fmtDate, fmtDuration, fmtNum } from '../lib/format';
 import { RemixBox } from './auralizer/RemixBox';
 
-/** Render time per second of audio and per source, as a multiple of real time (API.md, measured on CR2 and the Musikverein; tune here). */
+/** Render time per second of audio and per source, as a multiple of real time (measured on CR2 and the Musikverein). */
 export const MOTION_COST_X_REALTIME_PER_SOURCE_GPU = 2.5;
 export const MOTION_COST_X_REALTIME_PER_SOURCE_CPU = 7;
 

@@ -42,8 +42,9 @@ class Source:
     position: (x, y, z) in metres. name: shown in the results (default S1, S2 ...).
     directivity: None or "omni", a preset name (auralis.engine.DIRECTIVITY_NAMES) or an
     auralis.engine.Directivity. forward: front axis, or azimuth_deg / elevation_deg (degrees,
-    azimuth counter-clockwise from +X); default +X, as in the app. gain_db: level offset in dB.
-    spl_1m: level at 1 m on axis in dB SPL (sets SPL, not G)."""
+    azimuth counter-clockwise from +X). The default is +X, as in the app. gain_db: level
+    offset in dB. spl_1m: level at 1 m on axis in dB SPL (sets SPL, not G). position_low:
+    optional separate position of the source in the wave solver."""
 
     def __init__(self, position, name=None, directivity=None, forward=None, gain_db=0.0,
                  spl_1m=94.0, azimuth_deg=None, elevation_deg=None, position_low=None):
@@ -79,8 +80,8 @@ class Receiver:
     """A listener: binaural, ambisonic and omni responses at one point.
 
     position: (x, y, z) in metres. name: default R1, R2 ... forward: look direction, or
-    azimuth_deg / elevation_deg; default +X, as in the app. head: "model" (spherical head
-    model), "fabian" (measured, when installed) or the path of a head .npz; None takes the
+    azimuth_deg / elevation_deg. The default is +X, as in the app. head: "model" (spherical head
+    model), "fabian" (measured, when installed) or the path of a head .npz. None takes the
     simulation's head."""
 
     def __init__(self, position, name=None, forward=None, head=None, azimuth_deg=None,
@@ -170,7 +171,8 @@ def _choose_engine(cfg):
 
 
 class Simulation:
-    """A simulation: a room, sources, receivers and settings, run pair by pair.
+    """A simulation: a Room (room or open scene), sources, receivers and settings, run pair
+    by pair.
 
     mode: "survey" (geometrical solver only), "default" (hybrid: wave solver below an
     automatic transition, image sources and rays above) or "advanced" (every setting as
@@ -180,9 +182,9 @@ class Simulation:
     the default head of the receivers. pairs: [(source name, receiver name), ...] to run only
     those (default: every pair).
 
-    Other keywords: an app setting (ism_order, n_rays, solvers, conformal, diffraction,
+    Other keywords are app settings (ism_order, n_rays, solvers, conformal, diffraction,
     rbs_scattering, waterhouse, weather, spherical_reflection, speech_effort,
-    background_noise, stop_decay_db) with the app's meaning; or any other
+    background_noise, stop_decay_db) with the app's meaning, or any other
     auralis.engine.BakeConfig field, which overrides what the mode chose (for example seed,
     engine, fdtd_max_cells). `engine` is a dict of such overrides that always wins, also for
     the names an app setting shares (for example engine={"n_rays": 5000} in survey mode)."""
@@ -248,14 +250,14 @@ class Simulation:
         """survey, default, advanced, or "manifest" (an engine manifest's own settings)."""
         return "manifest" if self._raw is not None else self.settings["mode"]
 
-    # -- construction from files ---------------------------------------------
+    # Construction from files
     @classmethod
     def from_manifest(cls, manifest, mode=None, base_dir=None, **kwargs):
         """A simulation from an engine manifest (JSON path or dict; see the manifest docs).
 
         Pairs come from "pairs" (positions, with labels "SRC-RCV"), or from "sources" and
         "receivers" lists. Without `mode` the manifest's own engine settings run as they are
-        (the benchmark's rule); with a mode, the app's settings of that mode run, with the
+        (the benchmark's rule). With a mode, the app's settings of that mode run, with the
         manifest's air (temperature_c, humidity_percent) and, in advanced mode, its duration."""
         man, base = _load_manifest(manifest, base_dir)
         room = Room.from_manifest(man, base)
@@ -328,7 +330,7 @@ class Simulation:
                     "library": library, "manifest": man, "closure": st.load_closure(gid)}
         return sim
 
-    # -- engine settings -----------------------------------------------------
+    # Engine settings
     def _open(self):
         if self._app is not None:
             return bool(self.open_scene)
@@ -382,8 +384,8 @@ class Simulation:
 
     @property
     def config(self):
-        """The auralis.engine.BakeConfig this simulation runs with (a fresh copy: changing it
-        changes nothing; use engine= overrides)."""
+        """The auralis.engine.BakeConfig this simulation runs with. It is a fresh copy:
+        change the settings with engine= overrides, not through this object."""
         return self._config_of(self.manifest())
 
     def _pairs(self):
@@ -398,13 +400,13 @@ class Simulation:
             return int(cfg.ambisonic_order)
         return presets.ambisonic_order(self.settings)
 
-    # -- estimate ------------------------------------------------------------
+    # Estimate
     def estimate(self, gpu=None, gpus="auto"):
         """Rough run time and wave-solver size before a run: {"pairs_s", "wave_s", "total_s"
         (s), "transition_hz", "ir_length_s", "wave_runs" (direct, reciprocal, path),
         "memory" (cells, GPU and host GB, refusal, gpu_plan), "n_pairs"}. gpu: None = this
         machine. gpus: 'auto' or 1, 2, 4, the GPU count of the wave runs (the fewest GPUs that
-        hold them, then more while they pay); AURALIS_FDTD_GPUS, when set, fixes them.
+        hold them, then more while they pay). AURALIS_FDTD_GPUS, when set, fixes them.
 
         Rough and fast (about a second): fixed unit costs times the run's size, memory from
         the mesh alone (no voxelization). The wave solver's CPU time is the least sure: it has
@@ -461,7 +463,7 @@ class Simulation:
                           "; the wave solver's CPU time has come out about ten times too long"))
         return out
 
-    # -- run -----------------------------------------------------------------
+    # Run
     def run(self, progress=True, keep_bake_results=False):
         """Run every pair and return the Results.
 
@@ -577,7 +579,7 @@ class Simulation:
                 "duration_s": round(time.time() - t_start, 1)}
         return Results(pairs, meta)
 
-    # -- parametric study ----------------------------------------------------
+    # Parametric study
     def sweep(self, *vary, progress=True, batch_positions=True, name=None):
         """Run a parametric study of this simulation and return its StudyResults: one or two
         auralis.Vary (two make a grid of every combination). See auralis.Study."""

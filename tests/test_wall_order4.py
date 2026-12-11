@@ -158,9 +158,9 @@ def test_operator_is_symmetric_and_conserves_energy(kind):
 
 @pytest.mark.parametrize("kind,alpha", [("stair", 0.0), ("stair", 0.1), ("aniso", 0.1)])
 def test_reciprocity_near_walls(kind, alpha):
-    """Source and receiver two to four cells from the walls of a room with an
-    obstacle: S -> R = R -> S. Their cells carry no wall damping: a soft source added after
-    the division by phi + Gamma would be (phi + Gamma) / phi too strong there."""
+    """S -> R = R -> S with both two to four cells from the walls of a room with an obstacle.
+    Their cells carry no wall damping, which would make a soft source (phi + Gamma) / phi too
+    strong."""
     sc, R = _scene(30.0)
     S, Rc = R @ np.array([0.6, 0.62, 0.55]), R @ np.array([3.42, 2.4, 1.95])
     g, _ = _grid(sc, R, 0.17, kind, gamma=F.gamma_from_alpha(np.full(1, alpha)))
@@ -296,7 +296,7 @@ def test_native_backends_equal_the_python_reference(kind, monkeypatch):
 
 
 def test_mask_values_and_version_guard():
-    """A library before the closure would read mask 2 as constant order 4: python instead."""
+    """A library without the closure would read mask 2 as constant order 4: Python runs instead."""
     assert not F.wall4_supported("auralis-native 2.7.0")
     assert not F.wall4_supported("auralis-cuda 2.8.2")
     assert F.wall4_supported("auralis-native 2.8.0") and F.wall4_supported("auralis-cuda 2.9.0")
@@ -349,8 +349,8 @@ def test_the_discrete_wall_model_is_the_grid_s_own(closure):
 
 
 def test_rigid_closure_runs_on_the_native_kernels():
-    """Rigid faces and unit volumes: a table change only (mask 1), the order-4 kernels run it
-    as before; with an absorbing floor the mask-2 cells run natively too."""
+    """Rigid faces and unit volumes are a table change only (mask 1) for the order-4 kernels;
+    with an absorbing floor the mask-2 cells run natively too."""
     from auralis.engine import native as nat
     if not nat.find_library():
         pytest.skip("no native library")

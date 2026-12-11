@@ -82,9 +82,8 @@ def test_expected_match_keeps_the_energy_on_average():
 
 
 def test_expected_match_restores_the_decay_fluctuations():
-    """With independent seeds, the window match scatters the EDT about half as much as a
-    Gaussian field (Schroeder 1962). In a 1 kHz octave at T = 1.2 s, the
-    scatter of a 10 dB decay is a few percent."""
+    """With independent seeds the window match scatters the EDT about half as much as a
+    Gaussian field (Schroeder 1962): a few percent in a 1 kHz octave at T = 1.2 s."""
     ev, hist, dirs = _scene()
 
     def edt_1k(match, seed):

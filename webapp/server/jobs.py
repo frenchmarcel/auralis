@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Job queue: one simulation subprocess at a time (the GPU is exclusive),
-progress parsed from the runner's '@@{json}' lines."""
+"""Job queue: one runner subprocess at a time, since the GPU is exclusive."""
 from __future__ import annotations
 
 import collections
@@ -39,10 +38,11 @@ class JobManager:
         self._resubmit(pending)
 
     def _recover(self, resume):
-        """A previous server stopped with jobs in flight: their simulations and renders
-        would stay locked as queued/running forever. With `resume` (the real server,
-        `python -m webapp.server`), they are queued again, loudly: a simulation keeps the
-        sources it had finished (runner checkpoint), a task starts over. Otherwise (an
+        """Handle the jobs a stopped server left in flight, which would otherwise stay
+        queued or running forever.
+
+        With `resume` (`python -m webapp.server`) they are queued again, loudly: a simulation
+        keeps the sources it had finished (runner checkpoint), a task starts over. Otherwise (an
         import of the app, a test) they are marked failed, loudly."""
         sims, tasks = [], []
         for m in self.store._list("simulations"):
@@ -82,7 +82,7 @@ class JobManager:
             self.submit_task(m, kind, r)["log"].append(
                 "[Auralis] restarted after a server restart (from the beginning)")
 
-    # -- engine probe, in a subprocess: the server never opens a CUDA context
+    # The engine probe runs in a subprocess: the server never opens a CUDA context.
     def _probe(self):
         code = ("import json,sys; sys.path.insert(0, %r); from auralis.engine import "
                 "gpu_available, native_available; print(json.dumps([native_available(), "
@@ -103,7 +103,6 @@ class JobManager:
     def health(self):
         return {"native": self.native, "gpu": self.gpu, "version": "0.1"}
 
-    # -- public API ---------------------------------------------------------
     def submit(self, sim, gpus="auto"):
         """Queue a run of `sim`; `gpus` ('auto' or 1, 2, 4) is the GPU count of its wave runs,
         chosen again by the runner when it starts (the free memory may have changed)."""
@@ -166,7 +165,6 @@ class JobManager:
                 threading.Timer(5.0, lambda: p.poll() is None and p.kill()).start()
         return j
 
-    # -- worker ---------------------------------------------------------------
     def _set_sim(self, job, status, **extra):
         if job.get("kind") in RUNNERS and job["kind"] != "simulation":
             try:

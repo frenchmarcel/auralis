@@ -1,13 +1,4 @@
-"""Turbulence checks: the book's coherence figure, the time series, the bake, the shadow floor.
-
-Parts (--part): "figure" (Fig. 10.14 of Predicting Outdoor Sound: the ground effect of a 600 m
-path in turbulence), "ensemble" (the time series against the coherence factor), "bake" (the
-coherence through the whole bake, in third octaves), "floor" (the scattered floor behind a
-screen and in upward refraction), "identity" (bakes saved for a comparison between two
-checkouts: --root picks the engine, --out the file; "compare" reads two such files),
-"demo" (a fluctuating render of a static pair, written as WAV files to --out).
-Usage: python tools/turbulence_check.py --part figure
-"""
+"""Turbulence checks: the book's coherence figure, the time series, the bake, the shadow floor."""
 import argparse
 import json
 import os
@@ -71,6 +62,7 @@ def two_path_level(f, hs, hr, d, beta, T):
 
 
 def part_figure():
+    """Fig. 10.14 of Predicting Outdoor Sound: the ground effect of a 600 m path in turbulence."""
     from auralis.engine import turbulence as tb
     ref = json.load(open(FIG))
     g = ref["geometry"]
@@ -136,6 +128,7 @@ def part_figure():
 
 
 def part_ensemble():
+    """The time series against the coherence factor."""
     from auralis.engine import turbulence as tb
     hs, hr, d = 1.8, 1.5, 600.0
     src, rcv = np.array([0.0, 0.0, hs]), np.array([d, 0.0, hr])
@@ -171,6 +164,7 @@ def third_octaves(ir, fc):
 
 
 def part_bake():
+    """The coherence through the whole bake, in third octaves."""
     from auralis.engine import turbulence as tb
     from auralis.engine.air import air_attenuation_db_per_m
     from auralis.engine.bands import interp_band_gains
@@ -219,6 +213,7 @@ def part_bake():
 
 
 def part_floor():
+    """The scattered floor behind a screen and in upward refraction."""
     from auralis.engine import turbulence as tb
     from auralis.engine.air import air_attenuation_db_per_m
     a = air_attenuation_db_per_m(temperature_c=20.0, humidity_percent=70.0)
@@ -312,11 +307,13 @@ def identity_bakes():
 
 
 def part_identity(path):
+    """Save the identity bakes to path, to compare two checkouts (--root picks the engine)."""
     np.savez(path, **identity_bakes())
     print("saved %s from %s" % (path, ROOT))
 
 
 def part_compare(a, b):
+    """Compare two files written by part_identity."""
     A, B = np.load(a), np.load(b)
     for k in sorted(A.files):
         same = A[k].shape == B[k].shape and np.array_equal(A[k], B[k])
@@ -335,6 +332,7 @@ def write_wav(path, x, fs):
 
 
 def part_demo(out_dir):
+    """A fluctuating render of a static pair, written as WAV files to out_dir."""
     from auralis.engine import turbulence as tb
     from auralis.engine.ir_synthesis import synthesize_mono
     os.makedirs(out_dir, exist_ok=True)

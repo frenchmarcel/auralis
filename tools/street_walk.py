@@ -1,8 +1,4 @@
-"""A walk along a synthetic street while cars pass, rendered binaurally with the wave band
-animated (sources and listener both moving, the grid kept on the GPUs between runs): run
-count, timing per stage, and the WAV.
-python tools/street_walk.py [--fc 250] [--walk 20] [--length 200] [--out walk.wav]
-Multi-GPU: AURALIS_FDTD_GPUS=0,1,2,3."""
+"""A walk along a synthetic street while cars pass, rendered binaurally with an animated wave band."""
 import argparse
 import os
 import sys
@@ -37,6 +33,8 @@ def engine_noise(dur, fs, f0, seed):
 
 
 def main():
+    """Print the run count and the time per stage, and write the WAV. The grid stays on the GPUs
+    between runs; AURALIS_FDTD_GPUS=0,1,2,3 splits it over several."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fc", type=float, default=250.0, help="crossover (Hz)")
     ap.add_argument("--walk", type=float, default=20.0, help="walk duration (s)")

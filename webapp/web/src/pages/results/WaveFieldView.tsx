@@ -36,7 +36,7 @@ const DEFAULT_SPEED = 0.01;
 const MAX_TRACES = 4;
 /** Diverging ramp around 0: negative blue, positive red, silence dark (distinct from the grey of left-out points). */
 export const FIELD_RAMP = ['#9ec5f4', '#3987e5', '#1c5cab', '#25282c', '#a83a3b', '#e34948', '#f2a09d'];
-/** Default gain: the full scale is the largest pressure of the animation (next to the source), so the room's field needs some. */
+/** Default gain: the full scale is the largest pressure of the animation (next to the source), so the field away from it needs some. */
 const DEFAULT_GAIN = 4;
 /** Points of a suggested ear-height plane (enough for the field, cheap enough for the wave solver). */
 const EAR_PLANE_POINTS = 600;

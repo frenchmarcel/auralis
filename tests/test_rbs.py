@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Reflection-based scattering (Christensen & Rindel 2005): formulas, surface
-dimensions, image-source weighting, and the native path with nothing to add."""
+"""Size-dependent scattering (Christensen and Rindel 2005): formulas, surface sizes, images."""
 
 import os
 import sys

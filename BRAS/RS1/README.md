@@ -33,7 +33,7 @@ diffuser (Treble publishes 0.81, probably for LS2-MP1, the pair of its figures).
 
 ### The two position fixes
 
-The old diffuser score (0.263) came from wrong input data, not from the slat
+The earlier diffuser score (0.263) came from wrong input data, not from the slat
 physics. Both fixes come from the BRAS scene description and the loudspeaker
 maker's drawing. Nothing is fitted to the measured responses.
 
@@ -43,13 +43,13 @@ maker's drawing. Nothing is fitted to the measured responses.
    Absorbing state they are raised by 20 mm, the thickness of the absorber. The
    SOFA files permute the receiver heights between the three states (Rigid
    carries the Diffuse heights, Absorbing the Rigid ones, Diffuse the Absorbing
-   ones), so they cannot be trusted here. We had kept the Rigid heights in every
-   state. The transducers were then 0.24 m too close to the slats. The measured
+   ones), so they cannot be trusted here. The earlier runs kept the Rigid heights
+   in every state. The transducers were then 0.24 m too close to the slats. The measured
    responses confirm the lift: in the Diffuse state the first reflection arrives
    at 2.365 / 3.512 / 3.712 ms for LS1-MP1 / LS2-MP1 / LS2-MP4, against 2.340 /
    3.459 / 3.615 ms predicted with the lift and 1.685 / 2.646 / 2.791 ms without
    it. `bras_simple.fix_scene1_positions` applies the lift (`--no-lift` replays
-   the old geometry). With the lift alone, the diffuser scores 0.649.
+   the earlier geometry). With the lift alone, the diffuser scores 0.649.
 2. **The source point.** The BRAS source point is the acoustic axis between
    the two drivers of the Genelec 8020. Below its 3 kHz crossover only the
    woofer radiates, 44 mm lower along the loudspeaker axis. The scenes RS5-RS7
@@ -86,17 +86,17 @@ Checked and left out:
 
 ## Why the grid changed
 
-The configuration published until 2026-12-01 put the low tier at fc 800. Its
-2 kHz tier fell back to a factor-2 subgrid. Finer grids gave other results:
+The earlier published configuration put the low tier at fc 800. Its 2 kHz
+tier fell back to a factor-2 subgrid. Finer grids gave other results:
 
 - **Setting A**: low tier fc 1600, high tier fc 2000, factor-3 subgrid
   (`AURALIS_SUBGRID_MAX=4000`).
-- **Setting B (converged, now published)**: low tier fc 1600, high tier fc
+- **Setting B (converged, published)**: low tier fc 1600, high tier fc
   4000, still judged from 160 Hz to 2 kHz.
 
 | Correction | A: absorbing / diffuse | B: absorbing / diffuse | Diffuse low tier, fc 800 → 1600 |
 |---|---|---|---|
-| default (published until 2026-12-01: 0.658 / 0.511) | 0.550 / 0.257 | 0.539 / 0.222 | 0.73 → 0.18 |
+| default (earlier published configuration: 0.658 / 0.511) | 0.550 / 0.257 | 0.539 / 0.222 | 0.73 → 0.18 |
 | anisotropic | 0.701 / 0.328 | 0.629 / 0.264 | 0.60 → 0.16 |
 | staircase (conformal off) | 0.797 / 0.294 | 0.682 / 0.228 | 0.11 → 0.05 (0.055 at fc 2400) |
 
@@ -127,7 +127,7 @@ python3 <repo>/BRAS/RS1/run.py --out out_rs1 --quick    # one pair, checks the c
    It sets `AURALIS_FDTD_CONFORMAL_ANISO=1` and `AURALIS_SUBGRID_MAX=100000`,
    and calls `rs1_reflection.py` with `--two-tier --lf-fc 1600 --fc 4000
    --fmax 2000 --max-cells 2000000000 --margin 1.3 --src-dz -0.044`. A large GPU is needed
-   (about 15 min on one B200). Each run is a subprocess with an npz cache, so
+   (about 15 min on one large GPU). Each run is a subprocess with an npz cache, so
    the same command resumes after a crash. Output: `out_rs1/report.txt` and
    `report.csv` (Pearson and RMS per difference, pair and tier, as for CR2),
    plus the `TF_*` and `DIFF_*` figures (shared `bras_style`).

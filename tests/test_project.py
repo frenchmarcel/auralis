@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Manifest -> scene layer shared by the BRAS harnesses and the web app:
-OBJ layers, noisy material 0 fallback, and a single code path."""
+"""Manifest to scene, shared by the BRAS harnesses and the app: OBJ layers, material fallback."""
 
 import json
 import os

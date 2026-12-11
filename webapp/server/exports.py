@@ -20,8 +20,7 @@ SINGLE = [("STI", "STI"), ("STI_band", "STI band (IEC 60268-16)"), ("SPL_dbz", "
 
 
 def _single(metrics, key):
-    """A single number of a pair; the STI band is derived from the STI for runs that
-    predate it."""
+    """A single number of a pair. Results stored without the STI band get it from the STI."""
     if key == "STI_band" and metrics.get(key) is None:
         from auralis.engine.speech import qualification_band
         return qualification_band(metrics.get("STI"))

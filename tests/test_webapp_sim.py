@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Web app simulation rules for non-closed models: the wave solver only for a
-DECLARED open scene, conformal correction forced off there, free-field positions."""
+"""Simulation rules of the app: open scenes, material manifests, statistical estimates."""
 
 import os
 import sys

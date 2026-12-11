@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Standalone demo of moving sources: a flyby through the club.
-Writes to motion_out/ the dry signal, the animated binaural render and
-a duo (flyby + static pad on stage).
-"""
+"""Moving-source demo: a flyby through the club, rendered binaurally into motion_out/."""
 
 import os
 import sys
@@ -25,8 +22,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 
 def engine_like(duration):
-    """Engine-like sound: a clear fundamental (obvious Doppler) plus
-    2-7 kHz high content, which makes the panning audible."""
+    """Engine-like sound: a clear fundamental for the Doppler shift, 2-7 kHz content for the panning."""
     t = np.arange(int(duration * FS)) / FS
     f0 = 165.0
     x = np.zeros_like(t)
@@ -55,14 +51,12 @@ def main():
     dry = engine_like(dur)
     write_wav(os.path.join(OUT, "flyby_dry.wav"), dry, FS)
 
-    # Listener at the centre, facing the stage (+X, as in the static demo)
+    # facing the stage (+X), as in the static demo
     listener = ReceiverDef("listener", np.array([3.5, 4.0, 1.7]),
                            forward=(1.0, 0.0, 0.0))
 
-    # The source crosses the room (12 x 8) along Y, 0.8 m in front of the
-    # listener (x = 4.3): round trip y = 0.6 -> 7.4 -> 0.6 in 6 s
-    # (~4.5 m/s). The speaker KEEPS FACING THE LISTENER throughout: the
-    # trajectory also carries the front-axis animation (33 nodes).
+    # A round trip along y, 0.8 m in front of the listener (~4.5 m/s). The
+    # trajectory also carries the front axis, so the speaker keeps facing the listener.
     times = np.linspace(0.0, dur, 33)
     yy = np.interp(times, [0.0, dur * 0.5, dur], [0.6, 7.4, 0.6])
     way = np.stack([np.full_like(yy, 4.3), yy, np.full_like(yy, 1.5)],
@@ -93,7 +87,7 @@ def main():
           % (info["engine_used"], info["n_keys"], info["n_hops"],
              time.time() - t0))
 
-    # Two simultaneous sources: the flyby + a static pad on stage
+    # two sources at once: the flyby and a static voice on stage
     pad = make_test_signal(FS, "speechish", duration=dur, seed=11)
     pad = 0.5 * pad / np.abs(pad).max()
     stage = SourceDef("scene_pa", (10.0, 4.0, 2.2), gain_db=-4.0,

@@ -24,7 +24,7 @@ INSTALL_HINT = 'pip install -e ".[app]"   (from the root of the Auralis checkout
 
 
 class LaunchError(RuntimeError):
-    """A step of the launch failed; the message says what to do."""
+    """A step of the launch failed. The message says what to do."""
 
 
 def _is_checkout(root: str) -> bool:

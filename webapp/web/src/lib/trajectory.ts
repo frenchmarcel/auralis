@@ -96,9 +96,11 @@ function heldTable(item: Movable, path: Path): HeldTable {
 }
 
 /**
- * Unit front axis at time t (port of trajectory.py forward_at): fixed = azimuth /
- * elevation; follow = horizontal heading from p(t + 0.25) - p(t - 0.25), held when
- * stationary, elevation kept; target = towards the target's position at t.
+ * Unit front axis at time t (port of trajectory.py forward_at).
+ * - fixed: azimuth and elevation.
+ * - follow: horizontal heading from p(t + 0.25) - p(t - 0.25), held when stationary,
+ *   elevation kept.
+ * - target: towards the target's position at t.
  */
 export function forwardAt(item: Movable, t: number, byId: Map<string, Movable>): Vec3 {
   const fixed = dirFromAzEl(item.azimuth_deg ?? 0, item.elevation_deg ?? 0);

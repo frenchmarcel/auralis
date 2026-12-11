@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Wave band sources: point sources near walls and vibrating surfaces against closed forms."""
 import os
 import sys
 

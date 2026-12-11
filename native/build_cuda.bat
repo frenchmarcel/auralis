@@ -1,9 +1,8 @@
 @echo off
-rem Build the Auralis CUDA kernel on Windows.
+rem Build the Auralis CUDA library on Windows.
 rem
-rem Requirements: CUDA Toolkit (>= 12.0 for Ada / RTX 2000 Ada) + Visual
-rem Studio. Run this script from an "x64 Native Tools Command Prompt"
-rem (nvcc needs cl.exe).
+rem Requires the CUDA Toolkit (>= 11.8 for Ada cards) and Visual Studio.
+rem Run it from an "x64 Native Tools Command Prompt": nvcc needs cl.exe.
 rem
 rem   build_cuda.bat            -> auralis_cuda.dll (GPU)
 rem   set AUR_CUDA_ARCH=sm_86 & build_cuda.bat   to force the architecture

@@ -295,7 +295,7 @@ export interface LayerStyle {
   hovered?: boolean;
   /** Not rendered and not pickable (eye toggled off). */
   hidden?: boolean;
-  /** normal; invisible = not drawn but still pickable; overlay = translucent over a visual model. */
+  /** normal, invisible (not drawn but still pickable) or overlay (translucent over a visual model). */
   display?: 'normal' | 'invisible' | 'overlay';
   /** Default true. */
   pickable?: boolean;

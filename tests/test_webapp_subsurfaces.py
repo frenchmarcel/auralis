@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Sub-surfaces of the layer list: smooth patches cover every triangle once, split at
-sharp edges and at the source OBJ's groups, and object layers list their instances."""
+"""Sub-surfaces of the layer list: smooth patches, OBJ groups, object instances."""
 
 import os
 import sys

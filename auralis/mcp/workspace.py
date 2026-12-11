@@ -31,7 +31,7 @@ DOCS_URL = "https://auralis.readthedocs.io"
 
 
 class ToolError(ValueError):
-    """A refused or failed tool call; the message is meant for the assistant."""
+    """A refused or failed tool call. Its message is meant for the assistant."""
 
 
 def _read_json(path, default=None):
@@ -123,8 +123,9 @@ class Workspace:
     """Auralis tools that read and write only inside `root`.
 
     Rooms are JSON files in root/rooms, runs are folders in root/runs. local_materials: also
-    offer the local, licensed libraries (Odeon) to the assistant; off by default, because
-    what a tool returns leaves the machine for the assistant's provider."""
+    offer the local, licensed libraries (Odeon) to the assistant. Off by default, because
+    what a tool returns leaves the machine for the assistant's provider. python: the
+    interpreter of the runs (default: this one)."""
 
     def __init__(self, root, local_materials=False, python=None):
         real = os.path.realpath(os.fspath(root))
@@ -136,7 +137,7 @@ class Workspace:
         self._procs = {}
         self._gpu = None
 
-    # -- sandbox ---------------------------------------------------------------
+    # Sandbox
     def path(self, rel, must_exist=False):
         """Real absolute path of `rel` (relative to the root, or absolute inside it).
         Anything that resolves outside the root, symbolic links included, is refused."""
@@ -194,7 +195,7 @@ class Workspace:
         env["PYTHONUNBUFFERED"] = "1"
         return env
 
-    # -- information -----------------------------------------------------------
+    # Information
     def server_info(self) -> Dict[str, Any]:
         """Version, working directory, native libraries, GPU, the run modes and the options
         a room accepts (directivities, heads, dry signals). Call it first."""
@@ -244,7 +245,7 @@ class Workspace:
             return {"pages": doc_pages(), "online": DOCS_URL}
         return {"page": page, "text": doc_text(page)}
 
-    # -- models ----------------------------------------------------------------
+    # Models
     def _model(self, path, unit, up_axis):
         from ..io import load_model
         p = self.path(path, must_exist=True)
@@ -256,7 +257,7 @@ class Workspace:
     def load_model(self, path: str, unit: str = "m", up_axis: str = "z") -> Dict[str, Any]:
         """Read a room model (OBJ, Odeon .Par, DXF, 3DM, IFC, SketchUp) from the working
         directory: its layers (one material each) with their areas, bounding box, closure and
-        volume. unit: m, cm or mm; up_axis: z or y. check_model gives the full geometry check."""
+        volume. unit: m, cm or mm. up_axis: z or y. check_model gives the full geometry check."""
         m = self._model(path, unit, up_axis)
         lo, hi = m.bounds
         areas = m.area_by_layer()
@@ -291,7 +292,7 @@ class Workspace:
                 "n_findings": len(shown), "blocking": c["blocking"],
                 "notes": list(m.notes) + list(c.get("notes", []))}
 
-    # -- materials -------------------------------------------------------------
+    # Materials
     def _library(self):
         try:
             from .. import materials as lib
@@ -369,7 +370,7 @@ class Workspace:
                         "values], 'scattering': s} or {'porous': {'sigma': ..., "
                         "'thickness_mm': ..., 'air_gap_mm': ...}}" % layer)
 
-    # -- rooms -----------------------------------------------------------------
+    # Rooms
     def build_room(self, name: str, shoebox: Optional[List[float]] = None,
                    model: Optional[str] = None, unit: str = "m", up_axis: str = "z",
                    split_walls: bool = False, materials: Any = None,
@@ -382,11 +383,11 @@ class Workspace:
 
         Geometry: shoebox [x, y, z] in metres (layers floor, ceiling, walls; with split_walls
         wall_x0, wall_x1, wall_y0, wall_y1), or model: a model file in the working directory.
-        materials: {layer: material} or one material for every layer; a material is a library
+        materials: {layer: material} or one material for every layer. A material is a library
         id or name (search_materials), {"absorption": [7 values 125 Hz-8 kHz], "scattering":
         0.1}, or {"porous": {"sigma": Pa s/m2, "thickness_mm": ..., "air_gap_mm": ...}}.
         sources: [{"name", "position": [x, y, z], "directivity", "azimuth_deg",
-        "elevation_deg", "gain_db"}]; receivers: [{"name", "position", "azimuth_deg",
+        "elevation_deg", "gain_db"}]. receivers: [{"name", "position", "azimuth_deg",
         "elevation_deg", "head": "model" or "fabian"}]. Z is up, azimuth 0 is +X."""
         if (shoebox is None) == (model is None):
             raise ToolError("give either shoebox [x, y, z] or model (a file path)")
@@ -405,8 +406,8 @@ class Workspace:
                     receivers: Optional[List[Dict[str, Any]]] = None,
                     temperature_c: Optional[float] = None,
                     humidity_percent: Optional[float] = None) -> Dict[str, Any]:
-        """Change a room: materials are merged layer by layer; sources or receivers, when
-        given, replace the lists; the air changes when given. Same formats as build_room."""
+        """Change a room. Materials are merged layer by layer. Sources or receivers, when
+        given, replace the lists. The air changes when given. Same formats as build_room."""
         spec = self._load_room(name)
         if temperature_c is not None:
             spec["air"]["temperature_c"] = float(temperature_c)
@@ -582,7 +583,7 @@ class Workspace:
         return self.build_room(name, model=self.rel(obj), materials=materials, sources=sources,
                                receivers=receivers)
 
-    # -- runs ------------------------------------------------------------------
+    # Runs
     def _file_settings(self, engine, where):
         """Engine settings that name a file must point inside the root (the run's working
         directory); they come back as absolute paths."""
@@ -667,11 +668,11 @@ class Workspace:
                        pairs: Optional[List[List[str]]] = None, wait: bool = False,
                        timeout_s: float = 600.0) -> Dict[str, Any]:
         """Start a simulation of a room (or a manifest file) in a separate process and return
-        its run id at once. mode: survey (rays only) or default (wave solver + rays); with a
+        its run id at once. mode: survey (rays only) or default (wave solver + rays). With a
         manifest, "manifest" runs its own engine settings unchanged (the benchmark's rule). pairs:
         [[source, receiver], ...] to run only those. engine: advanced overrides of
         auralis.engine.BakeConfig fields, for example {"n_rays": 5000}. wait: block until
-        the run ends (or timeout_s). One run at a time; follow it with run_status, then read
+        the run ends (or timeout_s). One run at a time. Follow it with run_status, then read
         get_results."""
         job = self._job(room, manifest, mode, engine, pairs)
         self._simulation(job)                       # refuse a bad run before starting it
@@ -768,7 +769,7 @@ class Workspace:
         _write_json(sfile, cur)
         return self.run_status(job_id)
 
-    # -- results ---------------------------------------------------------------
+    # Results
     def _results_doc(self, job_id):
         d = self._run_dir(job_id)
         doc = _read_json(os.path.join(d, "results", "results.json"))
@@ -792,8 +793,8 @@ class Workspace:
                     source: Optional[str] = None, receiver: Optional[str] = None
                     ) -> Dict[str, Any]:
         """Room-acoustic parameters of a finished run, per source-receiver pair: ISO 3382
-        values per octave band 125 Hz to 8 kHz (T20, T30, EDT in s; C50, C80, G_db, SPL_db
-        in dB; D50; Ts_ms in ms), STI and overall levels (one value each), and the WAV files
+        values per octave band 125 Hz to 8 kHz (T20, T30, EDT in s, C50, C80, G_db, SPL_db
+        in dB, D50, Ts_ms in ms), STI and overall levels (one value each), and the WAV files
         of the responses. parameters: only these keys (default: all)."""
         from ..engine.parameters import OCTAVE_LABELS, UNITS
         d, doc = self._results_doc(job_id)

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Head probes of the wave band: layout, interaural level, second-order encoding."""
 import numpy as np
 
 from auralis.engine.fdtd import wave_dx

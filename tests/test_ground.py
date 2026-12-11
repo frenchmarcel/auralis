@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Outdoor ground: the Faddeeva function, the spherical-wave reflection coefficient, the
-ground classes, and the engine's ground effect against the analytic solution."""
+"""Outdoor ground: Faddeeva function, spherical-wave reflection, ground classes, ground effect."""
 
 import math
 import os
@@ -377,9 +376,8 @@ def test_rough_ground_matches_nord2000_in_octaves():
 
 @pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_a_ground_through_the_absorbing_layer_stays_stable():
-    """A domain box cuts a large ground: it runs into the CPML, whose cells next to it get the
-    layer's damping as a volume loss. The response stays stable and nearly all its energy is
-    the direct sound and the ground reflection."""
+    """A domain box cuts a large ground, which runs into the CPML: the response stays stable and
+    nearly all its energy is the direct sound and the ground reflection."""
     from auralis.engine.fdtd import run_low_band
     tv = np.array([[[-1e3, -1e3, 0.0], [1e3, -1e3, 0.0], [1e3, 1e3, 0.0]],
                    [[-1e3, -1e3, 0.0], [1e3, 1e3, 0.0], [-1e3, 1e3, 0.0]]])
@@ -396,10 +394,8 @@ def test_a_ground_through_the_absorbing_layer_stays_stable():
 
 
 def _ground_grid(box=True, npml=10):
-    """FdtdGrid of a rigid ground at the run_low_band step for 150 Hz, default conformal
-    correction (volume spread over the layers next to the ground). box: a ground larger than
-    the domain box, which runs through the absorbing layer. Otherwise a 3 m plate whose
-    spread volume reaches the CPML tables while no solid enters the layer."""
+    """FdtdGrid of a rigid ground at the 150 Hz step, default correction. box: a ground through
+    the absorbing layer; otherwise a 3 m plate whose spread volume reaches the CPML tables."""
     from auralis.engine import fdtd as F
     from auralis.engine.conformal import conformal_corrections
     h = 1e3 if box else 1.5
@@ -425,9 +421,9 @@ def _table_cells(g):
 
 
 def test_the_default_correction_is_stable_with_a_ground_through_the_layer():
-    """The CPML tables add their stretching terms in unit-volume form. A spread conformal
-    volume phi > 1 in them leaves (1 - 1/phi) of the Laplacian with the wrong sign deep in the
-    layer, and the field grew by 1e40 in 800 steps. The table cells keep a unit volume."""
+    """The CPML tables add their stretching terms in unit-volume form: a spread volume phi > 1
+    there leaves (1 - 1/phi) of the Laplacian with the wrong sign and the field blows up. The
+    table cells keep a unit volume."""
     from auralis.engine import fdtd as F
     g, phi, src = _ground_grid()
     n = 600
@@ -451,8 +447,8 @@ def test_the_cpml_volumes_are_untouched_without_a_solid_in_the_layer():
 
 
 def test_a_ground_through_the_layer_is_the_same_on_every_backend(monkeypatch):
-    """The fix lives in the per-cell volumes: the native grid builder gives the same arrays,
-    and the native and CUDA-emulation solvers follow the Python reference."""
+    """Ground through the CPML: the native grid builder gives the same arrays, and the native
+    and CUDA-emulation solvers follow the Python reference."""
     from auralis.engine import fdtd as F
     from auralis.engine import gridnative
     from auralis.engine import native as nat
@@ -486,9 +482,9 @@ def test_a_ground_through_the_layer_is_the_same_on_every_backend(monkeypatch):
 
 
 def test_a_domain_box_uses_the_anisotropic_correction(monkeypatch):
-    """Outdoors the default correction slows the waves that graze the ground and moves the
-    ground dip (5 m over class D: up to 10 dB off, against 0.2 dB): a domain box takes the
-    anisotropic one. AURALIS_FDTD_CONFORMAL_ANISO=0 keeps the default one, which is stable."""
+    """Outdoors the default correction moves the ground dip (5 m over class D: up to 10 dB off,
+    against 0.2 dB), so a domain box takes the anisotropic one, unless
+    AURALIS_FDTD_CONFORMAL_ANISO=0."""
     from auralis.engine import conformal as cf
     from auralis.engine.fdtd import run_low_band
     seen = []

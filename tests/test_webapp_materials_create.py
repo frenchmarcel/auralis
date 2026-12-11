@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Creating materials: the engine's physical models, alpha files in octaves or third octaves,
-unique names, and no deleting a material a simulation still uses."""
+"""Creating materials: physical models, alpha files, unique names, deletes refused when in use."""
 
 import json
 import os
@@ -53,7 +52,7 @@ def _cr2_thirds(name="mat_CR2_floor"):
     return m["absorption_full"]["f"], m["absorption_full"]["alpha"], m["absorption"]
 
 
-# -- physical models -----------------------------------------------------------------------------
+# Physical models
 def test_clean_spec_accepts_the_engine_forms_and_says_what_is_wrong():
     assert clean_spec(JCA)["phi"] == 0.97
     assert clean_spec(PANEL) == {"panel": {"m": 12.0, "cavity_mm": 100.0, "q": 3.0,
@@ -98,7 +97,7 @@ def test_physical_material_travels_unchanged_to_the_engine(appmod):
         appmod.physical_preview({})
 
 
-# -- alpha files ---------------------------------------------------------------------------------
+# Alpha files
 def test_parse_octaves_in_the_usual_layouts():
     pairs = parse_alpha_text("Frequency;alpha\n125;0,10\n250;0,20\n500;0,30\n1000;0,40\n"
                              "2000;0,50\n4000;0,60\n8000;0,70\n")
@@ -154,7 +153,7 @@ def test_material_from_third_octaves(appmod):
                                        "\n8000 0.7"})["absorption"][0] == 0.1
 
 
-# -- the BRAS room materials as a library --------------------------------------------------------
+# The BRAS room materials as a library
 BRAS_TABLE = os.path.join(ROOT, "BRAS", "materials", "bras_rooms_materials.json")
 
 
@@ -185,7 +184,7 @@ def test_bras_room_library_matches_the_bench():
     assert all(m["library"] != "bras_rooms" for m in libmod.builtin_materials(local=False))
 
 
-# -- hygiene -------------------------------------------------------------------------------------
+# Hygiene
 def test_material_names_are_unique(appmod):
     appmod.create_material({"name": "Wool", "absorption": [0.2] * 7})
     for name in ("wool", "  WOOL ", "Wool"):

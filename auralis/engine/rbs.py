@@ -30,7 +30,7 @@ def combine(s_d, s_s):
 
 
 def weight_image_sources(events, scene, dims, band_hz, c, src, rcv):
-    """Scale each image source by sqrt(prod_k (1 - s_r,k)) per band: its SPECULAR share
+    """Scale each image source by sqrt(prod_k (1 - s_r,k)) per band: its specular share
     after every reflection. s_r comes from that reflection's surface, its incidence
     (incoming leg vs the triangle normal) and its image distances (path length before
     it, and after it to the receiver). The rays carry the scattered share, so no

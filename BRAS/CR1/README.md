@@ -68,8 +68,8 @@ removes the source markers and the loudspeaker bodies. The areas then match the 
 (`mat_CR1.txt`): absorber 12.70, concrete 150.41, painted concrete 179.58, tables and equipment
 36.15 m².
 
-The ray bounce limit now follows the IR length (`pipeline.effective_max_bounces`). The old fixed
-limit of 200 reflections cut the chamber's tail (T30 2.8 s against 4.3 s measured).
+The ray bounce limit follows the IR length (`pipeline.effective_max_bounces`). A fixed limit of
+200 reflections cut the chamber's tail (T30 2.8 s against 4.3 s measured).
 
 ## Reproduce
 

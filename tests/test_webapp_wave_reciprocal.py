@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The runner takes the reciprocal wave band for an ensemble (many directional sources, one
-listener) and gets the parameters of the direct path, one or two runs per source."""
+"""Reciprocal wave band in the runner: the parameters of the direct path for an ensemble."""
 
 import dataclasses
 import json

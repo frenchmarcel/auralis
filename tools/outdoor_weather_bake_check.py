@@ -1,10 +1,4 @@
-"""Weather refraction in the bake against the standalone solvers and the 1995 benchmark curves.
-
-Parts (--part): "zero" (a zero gradient against the straight open-scene bake), "levels" (the
-bake's level against range and frequency, against the standalone parabolic equation and curved
-rays), "benchmark" (against the digitised curves of the 1995 benchmark paper).
-Usage: python tools/outdoor_weather_bake_check.py [--part all|zero|levels|benchmark]
-"""
+"""Weather refraction in the bake against the standalone solvers and the 1995 benchmark curves."""
 import argparse
 import json
 import os
@@ -86,6 +80,7 @@ def band_air(f, temperature_c=20.0, humidity=70.0):
 
 
 def part_zero():
+    """A zero gradient against the straight open-scene bake."""
     print("== zero gradient against the straight open-scene bake ==")
     gd = ground_spec("D")
 
@@ -127,6 +122,7 @@ def _standalone(r, zs, zr, prof, beta, f, air):
 
 
 def part_levels():
+    """The bake's level against range and frequency, against the parabolic equation and curved rays."""
     print("== bake level re 1 m against the standalone solvers (bake - standalone, dB) ==")
     gd = ground_spec("D")
     scene = flat_scene(gd, 3000.0)
@@ -160,6 +156,7 @@ def part_levels():
 
 
 def part_benchmark():
+    """The bake against the digitised curves of the 1995 benchmark paper."""
     print("== bake against the 1995 benchmark curves (bake - reference, dB) ==")
     with open(REF) as fh:
         ref = json.load(fh)

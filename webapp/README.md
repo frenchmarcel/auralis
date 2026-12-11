@@ -1,8 +1,9 @@
 # Auralis web app
 
-A local room acoustics app: import a model, assign materials, place sources
-and receivers, run the engine (GPU), read the results and listen. A Python
-server on this machine drives the engine. The interface runs in the browser.
+A local app for room and outdoor acoustics. Import a model, assign
+materials, place sources and receivers, run the engine (GPU), read the
+results and listen. A Python server on this machine drives the engine. The
+interface runs in the browser.
 User guide: `docs/getting-started/web-app.md`.
 
 ## Start
@@ -11,8 +12,9 @@ User guide: `docs/getting-started/web-app.md`.
 bash webapp/start.sh
 ```
 
-The first run creates `webapp/.venv` on top of the `python310` env (numpy
-is shared, `python310` is not changed) and builds the interface. Then the
+The first run creates `webapp/.venv` on top of `python3`, or of the Python
+given in `AURALIS_PYTHON`. It sees the packages of that Python (numpy is
+shared) and does not change them. It also builds the interface. Then the
 server starts and opens http://127.0.0.1:8765. `REBUILD=1 bash webapp/start.sh`
 rebuilds the interface.
 
@@ -27,6 +29,8 @@ cd webapp/web && npm run dev                      # UI on :5173, proxies /api
 
 On the first start, the app builds an **Examples** project:
 
+- a small furnished meeting room that runs in a few seconds, even without a
+  GPU,
 - three concert halls with the materials of the Odeon models: Mozart in the
   Musikverein, Mahler in Gothenburg, Bruckner at the Royal Festival Hall
   (they need the local Odeon data, `data_odeon/`),
@@ -35,8 +39,10 @@ On the first start, the app builds an **Examples** project:
 - a Paris street with real recordings and two finished renders
   (map: OpenStreetMap, ODbL. Recordings: Freesound, CC0).
 
-The halls and the BRAS rooms are computed in the background (seconds to
-minutes each). Open one, go to the Auralizer and listen, or "Render to WAV".
+The meeting room, the halls and the BRAS rooms are computed in the
+background (seconds to minutes each). Without a GPU, only the light runs
+start on their own. Open one, go to the Auralizer and listen, or "Render to
+WAV".
 Details: `docs/user-guide/examples.md`.
 
 ## What it does
@@ -70,8 +76,8 @@ The user guide (`docs/user-guide/`) describes each feature.
 
 `start.sh` installs these into `webapp/.venv` only: fastapi, uvicorn,
 python-multipart, openpyxl (xlsx), ezdxf (DXF), rhino3dm (3DM), ifcopenshell
-(IFC, LGPL, used as a library), h5py (SOFA). The CUDA kernels need nvcc. If your system nvcc is too old, see
-`docs/getting-started/installation.md`.
+(IFC, LGPL, used as a library), h5py (SOFA). The CUDA kernels need nvcc. If
+your system nvcc is too old, see `docs/getting-started/installation.md`.
 
 ## Where things are
 
@@ -113,7 +119,7 @@ with soft shadows and ambient occlusion (N8AO). Closed rooms are cut at
 `start.sh` runs these downloads the first time:
 
 - `python -m webapp.server.fetch_assets`: models into `assets/visual/`, then
-  measures them,
+  measures them.
 - `python -m webapp.server.fetch_textures`: CC0 textures and HDRIs from Poly
   Haven into `assets/textures/` (~41 MB), with credits in `index.json`.
 

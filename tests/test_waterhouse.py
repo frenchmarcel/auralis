@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Waterhouse correction near walls, edges and corners: formula, bake, grids, app setting."""
 from dataclasses import replace
 
 import numpy as np

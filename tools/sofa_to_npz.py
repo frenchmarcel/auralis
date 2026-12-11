@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Convert a SOFA HRTF file (SimpleFreeFieldHRIR) to the Auralis .npz
-format. Run it ONCE per HRTF set.
-
-Usage:
-    python3 tools/sofa_to_npz.py measured.sofa hrtf_subject.npz
-    python3 tools/sofa_to_npz.py measured.sofa out.npz --taps 256 --dfeq
-"""
+"""Convert a SOFA HRTF set (SimpleFreeFieldHRIR) to the engine's .npz format, once per set."""
 import argparse
 import sys
 

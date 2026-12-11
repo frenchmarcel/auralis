@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IFC import (skipped without IfcOpenShell): building elements per class/material, and
-an IfcSpace as a closed acoustic volume labelled by the nearest elements."""
+"""IFC import: elements per class and material, and IfcSpace volumes (needs IfcOpenShell)."""
 
 import os
 import sys

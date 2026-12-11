@@ -23,8 +23,8 @@ export const dbToGain = (db: number) => Math.pow(10, db / 20);
 /**
  * Per source: AudioBufferSourceNode -> GainNode -> ConvolverNode (binaural IR of
  * the current receiver, no normalisation) -> crossfade gain -> master -> output.
- * A receiver switch builds a new convolver chain and crossfades over 50 ms;
- * so does a switch of IR set (A/B/C comparison), keeping the strips as they are.
+ * A receiver switch builds a second convolver chain and crossfades over 50 ms.
+ * A switch of IR set (A/B/C comparison) does the same and keeps the strips as they are.
  * A parallel "dry" path bypasses the convolvers for the unconvolved preview.
  */
 export class AuralEngine {

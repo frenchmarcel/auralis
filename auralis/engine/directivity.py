@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Source directivity: per-band ENERGY gain Q_b(theta), axisymmetric
-about the front axis, normalised to Q_b(0) = 1. Stored as a
-(N_BANDS x n_samples) table over theta in [0, pi], linearly interpolated."""
+"""Source directivity: axisymmetric energy gain per band, with analytic presets."""
 
 from __future__ import annotations
 
@@ -15,7 +13,10 @@ DEFAULT_SAMPLES = 64
 
 
 class Directivity:
-    """Energy table (N_BANDS, S) over uniform theta in [0, pi]."""
+    """Energy gain Q_b(theta) per band, axisymmetric about the front axis.
+
+    table is (N_BANDS, S) over a uniform theta grid in [0, pi], linearly interpolated. The
+    presets are normalised to Q_b(0) = 1. A 1-D table serves every band."""
 
     def __init__(self, table: np.ndarray, name: str = "custom"):
         t = np.asarray(table, dtype=np.float64)
@@ -34,7 +35,7 @@ class Directivity:
         return bool(np.allclose(self.table, 1.0))
 
     def energy(self, cos_theta) -> np.ndarray:
-        """Q_b for one or more cos(theta). Returns (..., N_BANDS)."""
+        """Q_b for one or more cos(theta), as (..., N_BANDS)."""
         ct = np.clip(np.asarray(cos_theta, dtype=np.float64), -1.0, 1.0)
         u = np.arccos(ct) / np.pi * (self.n_samples - 1)
         i0 = np.clip(u.astype(np.int64), 0, self.n_samples - 2)
@@ -48,8 +49,9 @@ class Directivity:
         return np.sqrt(self.energy(cos_theta))
 
     def mean_q(self) -> np.ndarray:
-        """Spherical mean of Q per band, (1/2) int Q(theta) sin(theta)
-        dtheta: total power relative to an omni of same on-axis level."""
+        """Spherical mean of Q per band, (1/2) int Q(theta) sin(theta) dtheta.
+
+        This is the radiated power relative to an omni source of the same on-axis level."""
         th = np.linspace(0.0, np.pi, 721)
         q = self.energy(np.cos(th))              # (721, NB)
         _trapz = getattr(np, 'trapezoid', None) or np.trapz
@@ -60,11 +62,11 @@ class Directivity:
         return 10.0 * np.log10(1.0 / np.maximum(self.mean_q(), 1e-9))
 
     def first_order_weights(self) -> np.ndarray:
-        """Per band a of the pressure pattern a + (1 - a) cos(theta) of the same power.
+        """Per band, the a of the pattern a + (1 - a) cos(theta) with the same power.
 
-        Same radiated power for the same on-axis level: a in [0.25, 1], from omni
-        through cardioid (0.5) to hypercardioid (DI 6 dB). The wave band uses it,
-        since the power sets the reverberant field."""
+        Same radiated power for the same on-axis level, with a in [0.25, 1]: from omni through
+        cardioid (0.5) to hypercardioid (DI 6 dB). The wave band uses it because the power sets
+        the reverberant field."""
         p = np.clip(self.mean_q(), 0.25, 1.0)        # a^2 + (1 - a)^2 / 3 = p
         return (1.0 + np.sqrt(12.0 * p - 3.0)) / 4.0
 
@@ -72,24 +74,23 @@ class Directivity:
 def from_function(fn: Callable[[np.ndarray, float], np.ndarray],
                   name: str = "custom",
                   n_samples: int = DEFAULT_SAMPLES) -> Directivity:
-    """fn(theta_array, band_center_hz) -> energy Q(theta) for that band."""
+    """Directivity from fn(theta_array, band_center_hz), the energy Q(theta) of each band."""
     th = np.linspace(0.0, np.pi, n_samples)
     rows = [np.asarray(fn(th, float(fc)), dtype=np.float64)
             for fc in CENTERS]
     return Directivity(np.stack(rows), name)
 
 
-# ---------------------------------------------------------------------------
-# Analytic families
-# ---------------------------------------------------------------------------
+# Analytic families.
 
 def omni() -> Directivity:
     return Directivity(np.ones((N_BANDS, 2)), "omni")
 
 
 def cardioid_family(a: float, name: str) -> Directivity:
-    """Amplitude (1-a) + a cos(theta); energy = its square (includes the
-    rear lobe of the super/hyper-cardioid)."""
+    """Amplitude pattern (1 - a) + a cos(theta).
+
+    The energy is its square, which keeps the rear lobe of the super- and hypercardioid."""
     def q(th, _fc):
         v = (1.0 - a) + a * np.cos(th)
         return v * v
@@ -102,8 +103,8 @@ def figure8() -> Directivity:
 
 def cone(inner_deg: float, outer_deg: float,
          outer_gain_db: float = -18.0) -> Directivity:
-    """Game-engine style cone: full level up to inner, cosine ramp down to
-    outer, then constant gain outer_gain_db (energy)."""
+    """Cone as in game engines: full level up to inner, a cosine ramp down to outer, then
+    the constant energy gain outer_gain_db."""
     inner = np.radians(max(0.0, min(inner_deg, 179.9)))
     outer = np.radians(np.clip(outer_deg, inner_deg + 1e-3, 180.0))
     g = 10.0 ** (outer_gain_db / 10.0)
@@ -121,8 +122,8 @@ def _beam(th, sigma_rad, floor):
 
 
 def speaker_2way() -> Directivity:
-    """Typical 2-way loudspeaker: near omni at 125 Hz, beam narrowing with
-    frequency (DI ~ 2 dB -> ~9 dB)."""
+    """Typical 2-way loudspeaker: near omni at 125 Hz, narrowing with frequency (DI about
+    2 dB up to about 9 dB)."""
     sigma_deg = {125: 170.0, 250: 140.0, 500: 105.0, 1000: 78.0,
                  2000: 58.0, 4000: 44.0, 8000: 34.0}
     floor = {125: 0.60, 250: 0.42, 500: 0.26, 1000: 0.15,
@@ -148,8 +149,8 @@ def horn() -> Directivity:
 
 
 def voice() -> Directivity:
-    """Human voice (mouth facing front): gentle at low frequency, ~8 dB DI
-    at 8 kHz, attenuated rear (from average speech measurements)."""
+    """Human voice, mouth facing front: broad at low frequency, DI about 8 dB at 8 kHz,
+    weaker to the rear (from average speech measurements)."""
     sigma_deg = {125: 175.0, 250: 160.0, 500: 130.0, 1000: 100.0,
                  2000: 78.0, 4000: 62.0, 8000: 52.0}
     floor = {125: 0.70, 250: 0.55, 500: 0.38, 1000: 0.24,
@@ -176,6 +177,7 @@ DIRECTIVITY_NAMES = list(DIRECTIVITY_PRESETS.keys())
 
 
 def get_directivity(name: str) -> Directivity:
+    """Preset directivity by name (see DIRECTIVITY_NAMES)."""
     try:
         return DIRECTIVITY_PRESETS[name]()
     except KeyError:
@@ -184,7 +186,7 @@ def get_directivity(name: str) -> Directivity:
 
 
 def as_directivity(x: Union[None, str, Directivity]) -> Optional[Directivity]:
-    """None / 'omni' / omni Directivity -> None (fast path)."""
+    """Directivity from a name or an object, or None for an omni source (the fast path)."""
     if x is None:
         return None
     if isinstance(x, str):

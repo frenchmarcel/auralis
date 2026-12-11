@@ -268,7 +268,7 @@ def _cmd_model(name, rest):
 
 def _parser():
     p = argparse.ArgumentParser(
-        prog="auralis", description="Auralis: hybrid wave and ray room acoustics.")
+        prog="auralis", description="Auralis: hybrid wave and ray acoustics of rooms and outdoor scenes.")
     p.add_argument("--version", action="store_true", help="print the version and exit")
     sub = p.add_subparsers(dest="command", metavar="COMMAND")
     modes = ("survey", "default", "advanced")

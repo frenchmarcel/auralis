@@ -1,5 +1,5 @@
 @echo off
-rem Build the Auralis native kernel on Windows.
+rem Build libauralis on Windows.
 rem Option 1: "x64 Native Tools Command Prompt for VS", then build.bat
 rem Option 2: cmake -S . -B build && cmake --build build --config Release
 setlocal

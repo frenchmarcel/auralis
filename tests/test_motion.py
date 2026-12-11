@@ -45,8 +45,8 @@ def test_trajectory():
 
 
 def test_static_equivalence():
-    """Constant trajectories, doppler OFF, python engine: time-varying
-    convolution must reproduce bake(...) + convolution EXACTLY."""
+    """Constant trajectories, no Doppler, Python engine: the time-varying convolution equals
+    bake() followed by a plain convolution."""
     sc = make_shoebox((8.0, 6.0, 3.0))
     # the animated render keeps the mean direction of the late field (no late_anisotropy)
     cfg = BakeConfig(n_rays=4000, engine="python", seed=11, normalize=False,
@@ -174,8 +174,8 @@ def test_pan_and_mix():
 
 
 def test_itd_sign():
-    """The near ear must get the direct sound FIRST: L/R lag from cross
-    correlation, compared with the Woodworth ITD."""
+    """The near ear gets the direct sound first: the L/R lag from cross-correlation against
+    the Woodworth ITD."""
     from auralis.engine.hrtf import itd_seconds, receiver_basis
     tri = np.array([[[-500.0, -500.0, -200.0],
                      [500.0, -500.0, -200.0],

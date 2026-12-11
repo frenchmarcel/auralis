@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Verification suites: dispersion of the schemes and rigid box eigenfrequencies."""
 import os
 import sys
 

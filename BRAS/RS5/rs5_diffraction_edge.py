@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS5 edge diffraction: 25 mm MDF screen (h=2.066 m) over a rigid
-floor, 16 source-mic pairs, full-wave FDTD. Single condition, so the
-score is a Pearson over 160-2000 Hz on the per-pair windowed TF.
+"""RS5 edge diffraction by a 25 mm MDF screen (h = 2.066 m) on a rigid floor, full-wave FDTD.
+16 source-mic pairs. With a single condition, the score is a Pearson over 160-2000 Hz on the
+per-pair windowed TF.
 """
 import argparse
 import os
@@ -15,16 +14,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(
 import bras_simple as B                                  # noqa: E402
 from auralis.engine.fdtd import run_low_band             # noqa: E402
 
-# --- scene 05 constants (scene5_RIR.png diagram + SOFA) -------------
-# c: same hemi-anechoic chamber as scene 01 (T ~20 C); the SOFA does
-# not carry the temperature -> explicit ASSUMPTION, tunable with --c
-# if Documentation.pdf gives a better value.
+# Scene 05 constants (scene5_RIR.png diagram and SOFA).
+# c: same hemi-anechoic chamber as scene 01 (T ~20 C). The SOFA does
+# not carry the temperature, so this is an assumption, set with --c.
 C_SCENE5 = 343.6
 X_WALL = 5.487        # edge at x=5.487 (bottom-front center (5487,2985,0) mm)
 H_WALL = 2.066        # 2066 mm
 E_WALL = 0.025        # 25 mm (mat_MDF25mmB_plane)
 Y_CENTER = 2.985      # screen center in y (plane of the sources/mics)
-SCREEN_W = 4.75       # ACTUAL screen width (4750 mm on the drawing)
+SCREEN_W = 4.75       # real screen width (4750 mm on the drawing)
 
 # Genelec 8020 (sources of RS5, RS6 and RS7): below its 3 kHz crossover only the woofer radiates.
 # The maker's dimensioned drawing (8020D) puts the woofer centre 44 mm below the BRAS reference
@@ -54,7 +52,7 @@ def wave_source_position(src, forward, env, tag):
     return pos, dz
 
 
-# ------------------------------------------------------------- SOFA
+# SOFA reading
 def load_sofa5(scene_dir):
     """Measured positions and IRs (single condition). Returns a
     dict 'LSi-MPj' -> (src(3,), mic(3,), ir(n,), fs)."""
@@ -90,7 +88,7 @@ def load_sofa5(scene_dir):
     return out
 
 
-# ------------------------------------------------------ scene builder
+# Scene builder
 def scene05(domain, x_wall=X_WALL, h=H_WALL, e=E_WALL, screen_y=None):
     """Rigid floor + thin screen at x_wall; domain = (x0, x1, y0, y1).
     screen_y=None: 'infinite' screen; (ys0, ys1): finite screen."""
@@ -124,21 +122,20 @@ def scene05(domain, x_wall=X_WALL, h=H_WALL, e=E_WALL, screen_y=None):
     return s
 
 
-# ---------------------------------------------------------- processing
+# Processing
 def npz_path(args, pair):
     return os.path.join(args.out, "rs5_%s.npz" % pair)
 
 
 def do_one(args, meas, pair):
-    """ONE simulation (one pair) -> npz. Runs in the current process
-    (worker mode)."""
+    """One simulation (one pair) -> npz, in the current process (worker mode)."""
     src, mic0, ref, fs = meas[pair]
     mic = np.asarray(mic0, float).copy()
     m = args.margin
     my = args.margin_y if args.margin_y is not None else m
-    # FINITE screen (--screen-width > 0): the domain must extend in y
-    # past the side edges [ys0, ys1] so that they do diffract (instead
-    # of being eaten by the CPML). Otherwise 'infinite' screen (y span).
+    # Finite screen (--screen-width > 0): the domain must extend in y
+    # past the side edges [ys0, ys1] so that they diffract instead of
+    # sitting in the CPML. Otherwise the screen spans the domain.
     if args.screen_width > 0:
         ys0 = Y_CENTER - args.screen_width / 2
         ys1 = Y_CENTER + args.screen_width / 2
@@ -151,10 +148,9 @@ def do_one(args, meas, pair):
         screen_y = None
     dom = (min(src[0], mic[0]) - m, max(src[0], mic[0]) + m, y_lo, y_hi)
     sc = scene05(dom, screen_y=screen_y)
-    # IR duration: MUST cover the latest geometric arrival time
-    # (direct / floor bounce / edge diffraction) PLUS the window, or
-    # the window overruns the IR and gets TRUNCATED. The ~6 m
-    # source-mic separation puts the direct at ~17 ms.
+    # The IR must cover the latest geometric arrival (direct, floor
+    # bounce, edge diffraction) plus the window, or the window is
+    # truncated. The ~6 m source-mic distance puts the direct at ~17 ms.
     S = np.asarray(src, float)
     M = np.asarray(mic, float)
     Simg = S.copy()
@@ -165,11 +161,10 @@ def do_one(args, meas, pair):
                  np.linalg.norm(apex - S) + np.linalg.norm(M - apex)
                  ) / args.c
     dur = t_late + args.win + 0.008        # + t_pre + ramps + margin
-    # Mic flush with the rigid floor (MP2 at z=6 mm): its cell is
-    # solid -> run_low_band rejects it as outside the air. We lift it
-    # to the 1st air cell (near-surface pressure, dp/dn=0 on a rigid
-    # floor: the value there ~= surface pressure). LOUD fallback, not
-    # silent; the true height is kept in the log.
+    # A mic flush with the rigid floor (MP2 at z=6 mm) sits in a solid
+    # cell, and run_low_band rejects it. It is lifted to the first air
+    # cell: dp/dn = 0 on a rigid floor, so the pressure there is close
+    # to the surface pressure. The lift is printed with the true height.
     dx = args.c / (9.0 * 1.5 * args.fc)      # ppw=9 (run_low_band default)
     z_true = float(mic[2])
     ir = info = None
@@ -198,7 +193,7 @@ def do_one(args, meas, pair):
               "near-surface pressure)"
               % (pair, z_true * 1000, float(mic[2]) * 1000))
     ir = np.asarray(ir, float).ravel()
-    # anchoring: each side on its FIRST clear arrival (deep in the
+    # Each side is anchored on its first clear arrival (deep in the
     # shadow that is the diffracted wave, not the direct). The TF
     # magnitude is insensitive to a small shift (linear phase).
     i0s = B.direct_index(ir, fs)
@@ -209,15 +204,14 @@ def do_one(args, meas, pair):
     ds = np.interp(grid, frs, 20 * np.log10(np.abs(S) + 1e-15))
     dr = np.interp(grid, frr, 20 * np.log10(np.abs(R) + 1e-15))
     r = B.pearson(ds, dr)
-    # SHAPE RMS (means removed): the absolute level differs (sim in
-    # 1/d vs measurement calibrated in Pascal) and is not the target,
-    # only the spectral shape (diffraction + floor comb) matters, as
-    # for Pearson. With no condition to subtract, do NOT compare raw dB.
+    # Shape RMS with the means removed. The absolute level differs (sim
+    # in 1/d, measurement calibrated in pascal) and is not the target.
+    # Only the spectral shape (diffraction and floor comb) matters, as
+    # for Pearson. With no condition to subtract, raw dB are not comparable.
     rms = float(np.sqrt(np.mean(((ds - ds.mean())
                                  - (dr - dr.mean())) ** 2)))
-    # The sim IR and the anchors are saved too: window and anchoring
-    # can then be replayed in post-processing WITHOUT re-simulating
-    # (boundary decontamination studies then need no GPU).
+    # The sim IR and the anchors are saved too, so window and anchoring
+    # can be replayed without re-simulating (no GPU needed).
     np.savez(npz_path(args, pair), grid=grid, tf_sim=ds, tf_ref=dr,
              pearson=r, rms=rms, fc=args.fc, win=args.win,
              ir_sim=ir, i0_sim=i0s, i0_ref=i0r, fs=fs,
@@ -253,7 +247,7 @@ def write_report(args, rows):
     print("[rs5] report -> %s , %s" % (txt_path, csv_path))
 
 
-# -------------------------------------------------------------- bench
+# Bench
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scene_dir")
@@ -294,11 +288,10 @@ def main():
     ap.add_argument("--_worker", metavar="PAIR", default=None,
                     help=argparse.SUPPRESS)
     args = ap.parse_args()
-    # HONEST scoring rule: the sim is only valid up to f_max = 1.5*fc
-    # (the grid is sized for ppw=9 there). We NEVER score beyond it
-    # (numerically wrong data), and we NEVER shrink below it to dodge
-    # a sub-band (that would be fitting the metric). So fmax is capped
-    # at 1.5*fc, no lower.
+    # The sim is valid up to f_max = 1.5*fc (the grid is sized for
+    # ppw=9 there). Scoring beyond it would use wrong data, and scoring
+    # below it to avoid a sub-band would fit the metric. So fmax is
+    # capped at 1.5*fc, no lower.
     fmax_valid = 1.5 * args.fc
     if args.fmax > fmax_valid + 1e-6:
         print("[rs5] WARNING --fmax %.0f > 1.5*fc=%.0f: the sim does "
@@ -318,7 +311,6 @@ def main():
         do_one(args, meas, args._worker)
         return
 
-    # run (sub-process) or load the cache for each pair
     for pair in args.pairs:
         if pair not in meas:
             print("[rs5] %s: missing from the measurements, skipped"
@@ -355,7 +347,6 @@ def main():
             if rc != 0:
                 sys.exit("worker %s: code %d" % (pair, rc))
 
-    # build report + figures from the npz
     rows = []
     for pair in args.pairs:
         pth = npz_path(args, pair)

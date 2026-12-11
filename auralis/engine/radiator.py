@@ -13,7 +13,8 @@ from .bands import CENTERS, N_BANDS
 from .directivity import Directivity
 
 N_THETA = 181
-# Kirchhoff surface: 4 probe layers, at -1.5, -0.5, +0.5, +1.5 cells along the outward normal
+# Kirchhoff surface: 4 probe layers at -1.5, -0.5, +0.5 and +1.5 cells along the outward
+# normal, combined by 4th-order average and derivative weights.
 _AVG4 = np.array([-1.0, 9.0, 9.0, -1.0]) / 16.0
 _DER4 = np.array([1.0, -27.0, 27.0, -1.0]) / 24.0
 
@@ -22,9 +23,9 @@ _DER4 = np.array([1.0, -27.0, 27.0, -1.0]) / 24.0
 class Driver:
     """A flat circular piston in the front baffle of a box cabinet (forward axis +x).
 
-    diameter: effective piston diameter (m). y, z: its centre on the baffle, measured from
-    the baffle centre (m, z up). crossover: (low, high) acoustic crossover frequencies (Hz)
-    of its share of the signal, None on a side without one."""
+    diameter is the effective piston diameter in m. y and z place its centre on the baffle,
+    from the baffle centre (m, z up). crossover holds the (low, high) acoustic crossover
+    frequencies in Hz of its share of the signal, None on a side without one."""
     name: str
     diameter: float
     y: float = 0.0
@@ -38,8 +39,9 @@ def _scene(tris, mats, names):
 
 
 def _cube_sphere(n):
-    """Unit-sphere triangles from a cube whose faces are cut into n x n squares (n even, so
-    the coordinate planes run along edges and no triangle straddles them)."""
+    """Unit-sphere triangles from a cube whose faces are cut into n x n squares.
+
+    n is even, so the coordinate planes run along edges and no triangle straddles them."""
     g = np.linspace(-1.0, 1.0, n + 1)
     U, V = np.meshgrid(g, g, indexing="ij")
     out = []
@@ -58,9 +60,9 @@ def _cube_sphere(n):
 def box_scene(width, height, depth, edge_radius=0.0, arc_cells=12):
     """Closed rigid box with its front baffle in the plane x = 0, facing +x, centred on y = z = 0.
 
-    edge_radius > 0 rounds every edge and corner: each point of a unit sphere moves to
+    edge_radius > 0 rounds every edge and corner. Each point n of a unit sphere moves to
     inner_corner * sign(n) + r n, so the flat faces stay exactly flat (spanned by the
-    triangles that touch the coordinate planes) and each quarter arc has arc_cells segments."""
+    triangles that touch the coordinate planes). Each quarter arc has arc_cells segments."""
     r = float(edge_radius)
     if r > 0.0:
         half = np.array([depth, width, height], float) / 2.0 - r
@@ -81,8 +83,10 @@ def box_scene(width, height, depth, edge_radius=0.0, arc_cells=12):
 
 
 def sphere_scene(radius, cap_deg, subdivisions=5):
-    """Rigid sphere centred on the origin. Its triangles within cap_deg of +x are material 1
-    ("cap"), the others material 0 ("body")."""
+    """Rigid sphere centred on the origin.
+
+    Its triangles within cap_deg of +x are material 1 ("cap"), the others material 0
+    ("body")."""
     t = (1.0 + 5.0 ** 0.5) / 2.0
     v = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t),
          (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
@@ -127,12 +131,12 @@ def disc_source(y, z, radius, x_plane=0.0, name="piston"):
 
 
 def disc_cover(grid, y, z, radius, x_plane=0.0, name="piston"):
-    """(air cells, covered fraction of their face) of a disc on a baffle facing +x."""
+    """Air cells under a disc on a baffle facing +x, and the covered fraction of their face."""
     vox = grid.vox
     dx = float(vox.dx)
     org = np.asarray(vox.origin, float)
     nx, ny, nz = vox.shape
-    # the face between cell i-1 (solid) and i (air) sits at x = org + (i - 0.5) dx
+    # The face between cell i-1 (solid) and i (air) sits at x = org + (i - 0.5) dx.
     ii = np.arange(1, nx)
     ii = ii[np.abs(org[0] + (ii - 0.5) * dx - x_plane) <= 1.5 * dx]
     jj = np.arange(max(int(np.floor((y - radius - org[1]) / dx)) - 1, 0),
@@ -159,7 +163,7 @@ def disc_cover(grid, y, z, radius, x_plane=0.0, name="piston"):
 
 
 def layer_source(scene, mat_k):
-    """Taps of a vibrating surface: every triangle of material mat_k moves with one normal velocity."""
+    """Taps of a vibrating surface: all triangles of material mat_k share one normal velocity."""
     return lambda grid: fdtd.surface_taps(grid, scene, int(mat_k))
 
 
@@ -169,8 +173,9 @@ def point_source(pos):
 
 
 def band_freqs(per_third=6):
-    """Analysis frequencies: per_third log-spaced points in each third octave of the engine's
-    octaves. Returns (freqs, octave index of each)."""
+    """Analysis frequencies: per_third log-spaced points in each third octave of the octaves.
+
+    Returns (freqs, octave index of each)."""
     out, octv = [], []
     for b, fc in enumerate(CENTERS):
         for t in (-1, 0, 1):
@@ -182,8 +187,10 @@ def band_freqs(per_third=6):
 
 
 def directions(theta_step=1.0, phi_step=7.5):
-    """Front-pole grid: theta from the forward axis +x, phi about it (0 = up +z, 90 = +y).
-    Returns (theta_deg, phi_deg, unit vectors (n_theta, n_phi, 3))."""
+    """Direction grid with its pole on the forward axis +x.
+
+    theta is measured from +x and phi about it (0 is up +z, 90 is +y). Returns (theta_deg,
+    phi_deg, unit vectors (n_theta, n_phi, 3))."""
     th = np.arange(0.0, 180.0 + 1e-9, theta_step)
     ph = np.arange(0.0, 360.0 - 1e-9, phi_step)
     T, P = np.meshgrid(np.radians(th), np.radians(ph), indexing="ij")
@@ -192,7 +199,7 @@ def directions(theta_step=1.0, phi_step=7.5):
 
 
 def _kirchhoff_faces(grid, lo, hi, npml):
-    """Probe cells of the closed box surface around [lo, hi]: per face its 4 layers."""
+    """Probe cells of the closed box surface around [lo, hi], 4 layers per face."""
     vox = grid.vox
     dx = float(vox.dx)
     org = np.asarray(vox.origin, float)
@@ -224,12 +231,12 @@ def _kirchhoff_faces(grid, lo, hi, npml):
 
 
 def grid_wavenumber(f, dx, dt, c):
-    """Wavenumber of the order-4 grid at frequency f (axial dispersion of the leapfrog scheme).
+    """Wavenumber of the order-4 grid at frequency f, from the axial dispersion of the scheme.
 
-    (2 / (c dt))^2 sin^2(w dt / 2) = (16/3 sin^2(k dx / 2) - 1/3 sin^2(k dx)) / dx^2, solved
-    for k. The transform must use the wavenumber the grid's waves really have: at 10 cells
-    per wavelength the phase speed is ~0.4 % off, a phase error of ~0.2 rad across a 0.2 m
-    surface, which spoils the cancellation that makes the rear of a pattern."""
+    Solves (2 / (c dt))^2 sin^2(w dt / 2) = (16/3 sin^2(k dx / 2) - 1/3 sin^2(k dx)) / dx^2
+    for k. The transform must use the wavenumber the grid's waves really have. At 10 cells per
+    wavelength the phase speed is about 0.4 % off, a phase error of about 0.2 rad across a
+    0.2 m surface, which spoils the cancellation that shapes the rear of a pattern."""
     lam = c * dt / dx
     s = 4.0 * np.sin(np.pi * np.asarray(f, float) * dt) ** 2 / lam ** 2
     x = (-4.0 + np.sqrt(16.0 + 16.0 * s / 3.0)) / (8.0 / 3.0)   # sin^2(k dx / 2)
@@ -237,8 +244,10 @@ def grid_wavenumber(f, dx, dt, c):
 
 
 def _phase_rows(kr, t):
-    """exp(j kr t) for evenly spaced t, by a running product: two complex exponentials per
-    row instead of one per element (the far-field sum is otherwise bound by exp)."""
+    """exp(j kr t) for evenly spaced t, by a running product.
+
+    Two complex exponentials per row instead of one per element: the far-field sum is
+    otherwise bound by exp."""
     out = np.empty((len(kr), len(t)), complex)
     out[:, 0] = np.exp(1j * kr * t[0])
     if len(t) > 1:
@@ -248,8 +257,10 @@ def _phase_rows(kr, t):
 
 
 def _far(faces, spec, k, u, dx):
-    """Far-field sum of the Kirchhoff integral for wavenumber k over unit vectors u (n, 3):
-    integral of (jk (n . u) p - dp/dn) exp(jk u . y) dS. spec: per face (4, Nj, Nk) spectra."""
+    """Far-field Kirchhoff integral for wavenumber k over unit vectors u (n, 3).
+
+    Integral of (jk (n . u) p - dp/dn) exp(jk u . y) dS. spec holds the (4, Nj, Nk) spectra
+    of each face."""
     out = np.zeros(len(u), complex)
     for f, P in zip(faces, spec):
         ps = np.tensordot(_AVG4, P, axes=1)
@@ -268,19 +279,21 @@ def far_field(scene, sources, dx, f_max=None, freqs=None, theta_step=1.0, phi_st
               engine="auto", tail_s=0.004, dispersion=True):
     """Complex far-field patterns of the sources of a rigid scene in free field.
 
-    sources: {name: taps(grid)} (disc_source, layer_source, point_source). Each source is
-    one run of the wave solver with a CPML around the scene. The pressure is recorded on a
-    closed box 4 cells thick, gap_cells outside the scene, and turned into the far field
-    by the Kirchhoff integral (4th-order average and normal derivative across the layers):
-    the probes stay close to the body, so the domain does not have to reach the far field
-    (2 D^2 / lambda: 7 m for a 0.4 m cabinet at 8 kHz).
-    conformal: "off" (staircase), "aniso" or "default". Against the closed form of a vibrating
-    cap on a sphere, the staircase is the most accurate at every octave (the corrections
-    overstate the rear of the pattern), so it is the default.
-    dispersion: transform with the grid's own wavenumber (grid_wavenumber), not 2 pi f / c.
-    Returns a namespace: freqs, octave (index per frequency), per_octave (samples each octave
-    needs), theta_deg, phi_deg,
-    H {name: (n_freqs, n_theta, n_phi) complex}, dx, f_max (the octave limit kept) and info."""
+    sources maps names to taps(grid) functions (disc_source, layer_source, point_source).
+    Each source is one run of the wave solver with a CPML around the scene. The pressure is
+    recorded on a closed box 4 cells thick, gap_cells outside the scene, and turned into the
+    far field by the Kirchhoff integral (4th-order average and normal derivative across the
+    layers). The probes stay close to the body, so the domain does not have to reach the far
+    field (2 D^2 / lambda: 7 m for a 0.4 m cabinet at 8 kHz).
+
+    conformal is "off" (staircase), "aniso" or "default". Against the closed form of a
+    vibrating cap on a sphere, the staircase is the most accurate at every octave (the
+    corrections overstate the rear of the pattern), so it is the default. With dispersion,
+    the transform uses the grid's own wavenumber (grid_wavenumber) instead of 2 pi f / c.
+
+    Returns a namespace with freqs, octave (index per frequency), per_octave (samples each
+    octave needs), theta_deg, phi_deg, H {name: (n_freqs, n_theta, n_phi) complex}, dx,
+    f_max (the frequency limit kept) and info."""
     t0 = time.time()
     c = float(speed_of_sound)
     if freqs is None:
@@ -341,7 +354,8 @@ def far_field(scene, sources, dx, f_max=None, freqs=None, theta_step=1.0, phi_st
             print("[Auralis] radiator: REAL backend '%s' (asked: '%s'): a fallback took place"
                   % (used, eng))
         info["engine_used"] = used
-        # the record must hold the whole transient: its last tenth carries ~no energy
+        # The record must hold the whole transient: its last tenth should carry almost no
+        # energy.
         e_all = float(np.sum(np.square(p, dtype=np.float64)))
         e_tail = float(np.sum(np.square(p[-max(n_steps // 10, 1):], dtype=np.float64)))
         tail_db = 10.0 * np.log10(max(e_tail, 1e-300) / max(e_all, 1e-300))
@@ -385,9 +399,9 @@ def _lr4(f, fc, high):
 def crossover_sum(ff, drivers):
     """One complex pattern (n_freqs, n_theta, n_phi) for several drivers.
 
-    Each driver is flattened on axis, then filtered by Linkwitz-Riley 4th-order crossovers at
-    its frequencies: the low-pass and high-pass sum to an all-pass, so the on-axis response is
-    flat, as designed by the maker. The off-axis path differences between drivers stay."""
+    Each driver is flattened on axis, then filtered by 4th-order Linkwitz-Riley crossovers at
+    its frequencies. The low-pass and high-pass sum to an all-pass, so the on-axis response is
+    flat, as a maker designs it. The off-axis path differences between drivers stay."""
     tot = 0.0
     for d in drivers:
         h = ff.H[d.name]
@@ -405,10 +419,10 @@ def crossover_sum(ff, drivers):
 def octave_table(H, ff, n_theta=N_THETA):
     """Engine table of a complex pattern H (n_freqs, n_theta, n_phi).
 
-    The pattern is flattened on axis per frequency (a loudspeaker with a flat on-axis
-    response), its energy averaged over the octave, then over each ring about the axis, and
-    normalised on axis. Returns (table (N_BANDS, n_theta), spread_db (N_BANDS, n_theta):
-    max - min over a ring, valid (N_BANDS,): octaves the grid resolves)."""
+    The pattern is flattened on axis per frequency, as for a loudspeaker with a flat on-axis
+    response. Its energy is averaged over the octave, then over each ring about the axis, and
+    normalised on axis. Returns (table (N_BANDS, n_theta), spread_db (N_BANDS, n_theta), the
+    max - min over a ring, and valid (N_BANDS,), the octaves the grid resolves)."""
     g = H / H[:, :1, :1]
     e = np.abs(g) ** 2
     table = np.ones((N_BANDS, len(ff.theta_deg)))
@@ -432,7 +446,7 @@ def octave_table(H, ff, n_theta=N_THETA):
 
 
 def fill_invalid(table, valid):
-    """Copy the highest resolved octave into the octaves above it, loudly."""
+    """Copy the highest resolved octave into the octaves above it, with a warning."""
     t = np.array(table, float)
     ok = np.flatnonzero(valid)
     if not len(ok):
@@ -453,7 +467,7 @@ def to_directivity(table, name="computed"):
 
 def directivity_record(name, table, spread=None, valid=None, notes=(), geometry=None,
                        method="computed: wave solver in free field, Kirchhoff far field"):
-    """JSON record in the app's import format (energy table vs angle, 125 Hz - 8 kHz)."""
+    """JSON record in the app's import format: energy table against angle, 125 Hz to 8 kHz."""
     rec = {"name": name, "method": method, "notes": list(notes),
            "n_theta": int(np.asarray(table).shape[1]),
            "table": np.round(np.maximum(np.asarray(table, float), 0.0), 6).tolist(),
@@ -470,8 +484,10 @@ def directivity_record(name, table, spread=None, valid=None, notes=(), geometry=
 
 
 def sphere_cap_far_field(ka, cap_deg, cos_theta, n_max=None):
-    """Far-field pressure (complex, arbitrary scale) of a rigid sphere whose cap of half-angle
-    cap_deg about the axis vibrates radially with a uniform velocity (Legendre series)."""
+    """Far-field pressure of a rigid sphere with a vibrating cap, by a Legendre series.
+
+    The cap of half-angle cap_deg about the axis vibrates radially with a uniform velocity.
+    The result is complex, on an arbitrary scale."""
     from scipy.special import eval_legendre, spherical_jn, spherical_yn
     N = int(n_max or (ka + 40))
     n = np.arange(N + 1)
@@ -490,10 +506,10 @@ def cabinet_directivity(width, height, depth, drivers, dx, f_max=None, name="lou
                         notes=(), edge_radius=0.0, **kw):
     """Directivity of a rigid box cabinet whose drivers are flat pistons in its front baffle.
 
-    width, height, depth: outer dimensions (m); edge_radius: rounded edges (m). drivers:
-    Driver list (a single driver needs no crossover). dx: cell size (m); f_max: highest
-    frequency kept (10 cells per wavelength by default). Other keywords go to far_field.
-    Returns (Directivity, JSON record, far field)."""
+    width, height and depth are the outer dimensions in m, and edge_radius rounds the edges
+    (m). drivers is a list of Driver, and a single driver needs no crossover. dx is the cell size
+    in m, and f_max the highest frequency kept (10 cells per wavelength by default). Other
+    keywords go to far_field. Returns (Directivity, JSON record, far field)."""
     for d in drivers:
         r = d.diameter / 2.0
         if (abs(d.y) + r > width / 2.0 - edge_radius + 1e-9

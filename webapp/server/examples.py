@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Example project built on first launch: a small furnished meeting room, concerts in Odeon hall
-models (local data), the BRAS rooms CR1-CR4 of TU Berlin, and a Paris street with real recordings.
-Everything is derived from the source files or the material library, nothing is tuned."""
+"""Examples project built on first launch, from source data and library materials only."""
 from __future__ import annotations
 
 import json
@@ -24,10 +22,9 @@ from .store import new_id, now
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOMS = os.path.join(REPO, "data_odeon", "rooms")
 MARK = "examples.json"
-VERSION = 8               # 1: halls + CR2. 6: the Paris street with real recordings. 7: the
-                          # BRAS rooms CR1, CR3 and CR4. 8: a small meeting room that runs in about
-                          # a minute on a CPU. The examples of versions 2-5 are no longer built: a
-                          # store that has them keeps them.
+VERSION = 8               # install() adds what lies above a store's mark: 1 halls and CR2,
+                          # 6 Paris street, 7 BRAS CR1, CR3 and CR4, 8 meeting room. The
+                          # examples of marks 2-5 are retired: a store that has them keeps them.
 # Without a GPU, a newcomer must see results quickly: only the examples estimated under
 # CPU_AUTO_RUN_S each, and CPU_AUTO_BUDGET_S in all (shortest first), start on their own.
 # The others wait with their estimate and a Run button.
@@ -763,9 +760,12 @@ def _schedule(store, library, built, gpu):
 
 
 def install(store, library, jobs=None, run=True, force=False):
-    """Create the 'Examples' project (once, unless forced) and queue its runs; a store
-    made by an older version only gets the examples added since. Examples whose data is
-    missing are skipped with a reason; without a GPU only the light runs start on their own."""
+    """Create the 'Examples' project (once, unless forced) and queue its runs.
+
+    The project holds a small meeting room, concerts in Odeon hall models (local data), the
+    BRAS rooms CR1-CR4 of TU Berlin and a Paris street with real recordings. A store with a
+    lower mark only gets the examples above it. Examples whose data is missing are skipped
+    with a reason. Without a GPU only the light runs start on their own."""
     with _lock:
         mark = os.path.join(store.root, MARK)
         old = None
@@ -779,7 +779,7 @@ def install(store, library, jobs=None, run=True, force=False):
         if old:
             try:
                 p = store.get_project(old["project_id"])
-            except KeyError:                      # deleted: the new examples get a new one
+            except KeyError:                      # deleted by the user: start a new one
                 p = None
         if p is None:
             p = store.create_project("Examples",
@@ -818,7 +818,7 @@ def install(store, library, jobs=None, run=True, force=False):
                      "repository" if not os.path.isdir(ODEON_DIR) else
                      "the Odeon hall models or recordings were not found in data_odeon/")
         if since < 7:
-            # a store from before version 7 already has CR2 (its own space): the others join
+            # a store marked 1-6 already has CR2 (in its own space): add only the others
             rooms = BRAS_ROOMS if since < 1 else [x for x in BRAS_ROOMS if x[0] != "cr2"]
             s = store.create_space(p["id"], "BRAS rooms (TU Berlin)", "")
             for spec in rooms:

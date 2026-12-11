@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Conformal correction with tangential face apertures (conformal_aniso): exact box modes,
-volume kept in the cut layer, every backend equal to the Python reference, default path
-unchanged."""
+"""Conformal correction with tangential apertures (conformal_aniso): modes, volume, backends."""
 
 import os
 import sys
@@ -89,9 +87,8 @@ def test_backends_equal_the_python_reference_and_default_is_unchanged():
 
 
 def test_the_volume_stays_in_the_cut_layer():
-    """With the apertures there is no slow wall layer, so the volume is not spread. It stays
-    on the cells that touch a solid, same total, and the order-4 interior stays as whole as
-    the staircase's. Spreading drops 95 % of it to order 2 and breaks reciprocity."""
+    """With the apertures the volume is not spread: same total, on the cells that touch a solid,
+    and an order-4 interior as whole as the staircase's (spreading drops 95 % of it to order 2)."""
     sc = _box(0.05)
     vox = F.voxelize(sc, 343.0 / (9 * 450.0), SRC, include_points=[SRC, RCV])
     phi8, fw8, st8 = conformal_corrections(sc, vox, per_axis=True)
@@ -135,9 +132,8 @@ def test_run_low_band_spreads_only_without_apertures(monkeypatch):
 
 @pytest.mark.parametrize("order", [4, 2])
 def test_cut_layer_apertures_are_stable_on_oblique_walls(order):
-    """Unspread excess and apertures on oblique walls stay stable: box rotated 30 deg, near
-    rigid (alpha 0.02), 1.5 s, the raw grid envelope decays. The raw output is used because
-    the Wiener deconvolution of a truncated response lifts its last samples."""
+    """Box rotated 30 deg, near rigid (alpha 0.02), 1.5 s: the raw grid envelope decays. Raw,
+    because the Wiener deconvolution of a truncated response lifts its last samples."""
     from dataclasses import replace
     from auralis.engine import native_available
     if not native_available():

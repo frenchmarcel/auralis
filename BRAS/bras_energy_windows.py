@@ -1,6 +1,6 @@
-"""Energy per time window, relative to the direct sound, simulated against measured, per
-octave and averaged over the pairs (or per pair with --pairs):
-python BRAS/bras_energy_windows.py <manifest> <run_dir> [--pairs]"""
+"""Energy per time window relative to the direct sound, simulated against measured, per octave.
+Averaged over the pairs, or per pair with --pairs.
+Usage: python BRAS/bras_energy_windows.py <manifest> <run_dir> [--pairs]"""
 import argparse
 import json
 import os

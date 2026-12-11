@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Shared visual identity for the BRAS figures (CR2, RS1, ...).
-
-One palette and one typeface, whatever the plotting script."""
+"""Shared palette and figure style of the BRAS plots."""
 
 TEAL = "#0e9594"   # Auralis (simulation)
 INK = "#222222"    # measurement (reference)
@@ -21,6 +18,5 @@ def rc():
 
 
 def color_for(label):
-    """Canonical curve color from its label: Auralis in TEAL, everything
-    else (measurement/reference) in INK."""
+    """Curve color from its label: Auralis in TEAL, measurement and references in INK."""
     return TEAL if "auralis" in label.lower() else INK

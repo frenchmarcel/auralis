@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Grid reuse across runs (voxelization, conformal corrections, free-field calibration):
-bit-identical."""
+"""Grid reuse across runs (voxels, conformal corrections, calibration) is bit-identical."""
 
 import os
 import sys

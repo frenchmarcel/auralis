@@ -14,7 +14,7 @@ SPECTRA = ("gaussian", "von_karman")
 # standard deviation of 5.57 dB. The log-amplitude of the time fluctuations saturates there.
 CHI_SATURATION = 5.57 / (20.0 / math.log(10.0))
 _GL_X, _GL_W = np.polynomial.legendre.leggauss(48)
-_GL_X = 0.5 * (_GL_X + 1.0)           # nodes and weights on [0, 1]
+_GL_X = 0.5 * (_GL_X + 1.0)           # Gauss-Legendre nodes and weights moved to [0, 1]
 _GL_W = 0.5 * _GL_W
 _TOLD = set()
 # The scattered floor of upward refraction starts at this multiple of the shadow-boundary range.
@@ -97,8 +97,10 @@ _KEYS = ("mu2", "mu2_wind", "scale", "spectrum", "half_separation", "cn2", "cv2"
 
 
 def parse(spec, temperature_c: float = 20.0, c: float = 343.0) -> Turbulence:
-    """BakeConfig.turbulence as a Turbulence. A dict may give sigma_t (K) and sigma_wind (m/s,
-    the component along the path) instead of mu2 and mu2_wind."""
+    """BakeConfig.turbulence as a Turbulence.
+
+    A dict may give sigma_t (K) and sigma_wind (m/s, the component along the path) instead of
+    mu2 and mu2_wind."""
     if isinstance(spec, Turbulence):
         return spec
     if not isinstance(spec, dict):
@@ -115,14 +117,14 @@ def parse(spec, temperature_c: float = 20.0, c: float = 343.0) -> Turbulence:
     return Turbulence(**kw)
 
 
-# ---------------------------------------------------------------------------
-# Phase structure of two paths
-# ---------------------------------------------------------------------------
+# Phase structure of two paths.
 
 def plane_correlation(x, spectrum: str, wind: bool = False):
-    """Correlation of the phase of two parallel straight paths at a transverse separation
-    d = x * scale: the line integrals of the index, normalised. Scalar Gaussian: exp(-x^2).
-    Wind (solenoidal) Gaussian: (1 - x^2) exp(-x^2). Von Karman: through Bessel K functions."""
+    """Phase correlation of two parallel straight paths at a transverse separation d = x scale.
+
+    This is the normalised correlation of the line integrals of the index. Scalar Gaussian:
+    exp(-x^2). Wind (solenoidal) Gaussian: (1 - x^2) exp(-x^2). Von Karman: through Bessel K
+    functions."""
     x = np.abs(np.asarray(x, dtype=np.float64))
     if spectrum == "gaussian":
         e = np.exp(-x * x)
@@ -141,11 +143,13 @@ def plane_correlation(x, spectrum: str, wind: bool = False):
 
 
 def spherical_correlation(h, scale: float, spectrum: str, wind: bool = False, shift=0.0):
-    """Phase correlation of two paths from one point source that part linearly to a largest
-    separation h (m) at the receiver end: the mean of plane_correlation over the path. shift:
-    an extra transverse offset the same all along (frozen eddies carried by the wind).
-    For the scalar Gaussian without shift this is Eq. 10.20 of Attenborough, Li and
-    Horoshenkov, Predicting Outdoor Sound (2007): sqrt(pi)/2 (L0/h) erf(h/L0)."""
+    """Phase correlation of two paths from one point source that part linearly.
+
+    h is their largest separation in m, at the receiver end. The result is the mean of
+    plane_correlation over the path. shift is an extra transverse offset, the same all along
+    (frozen eddies carried by the wind). For the scalar Gaussian without shift this is
+    Eq. 10.20 of Attenborough, Li and Horoshenkov, Predicting Outdoor Sound (2007):
+    sqrt(pi)/2 (L0/h) erf(h/L0)."""
     h = np.asarray(h, dtype=np.float64)
     shift = np.asarray(shift, dtype=np.float64)
     if spectrum == "gaussian" and not np.any(shift):
@@ -161,15 +165,17 @@ def spherical_correlation(h, scale: float, spectrum: str, wind: bool = False, sh
 
 
 def a_factor(f, R: float, scale: float, c: float):
-    """The coefficient A of Eq. 10.19: 0.5 when R > k L0^2 (half the fluctuation goes into the
-    amplitude), 1.0 below."""
+    """Coefficient A of Eq. 10.19.
+
+    0.5 when R > k L0^2, where half the fluctuation goes into the amplitude, and 1.0 below."""
     k = 2.0 * np.pi * np.asarray(f, dtype=np.float64) / c
     return np.where(R > k * scale * scale, 0.5, 1.0)
 
 
 def phase_variance(f, R: float, turb: Turbulence, c: float):
-    """Variance of the phase along a path of length R, 2 k^2 R <mu^2> L (L the integral scale),
-    without the coefficient A. It is Eq. 10.18 for a Gaussian spectrum (sqrt(pi) k^2 R L0)."""
+    """Phase variance along a path of length R, 2 k^2 R <mu^2> L, without the coefficient A.
+
+    L is the integral scale. For a Gaussian spectrum this is Eq. 10.18, sqrt(pi) k^2 R L0."""
     k = 2.0 * np.pi * np.asarray(f, dtype=np.float64) / c
     return 2.0 * k * k * float(R) * turb.mu2_total * turb.integral_scale()
 
@@ -190,9 +196,10 @@ def decorrelation(h, turb: Turbulence, shift=0.0):
 
 
 def coherence(f, R: float, h: float, turb: Turbulence, c: float):
-    """Coherence factor T of the cross term of two paths, Eq. 10.17: exp(-sigma^2 (1 - rho)),
-    with sigma^2 = A phase_variance. f in Hz, R the range, h the largest path separation (m,
-    halved here if turb.half_separation)."""
+    """Coherence factor T of the cross term of two paths, Eq. 10.17.
+
+    T = exp(-sigma^2 (1 - rho)), with sigma^2 = A phase_variance. f is in Hz, R is the range
+    and h the largest path separation in m, halved when turb.half_separation is set."""
     if turb.half_separation:
         h = 0.5 * h
     sig2 = a_factor(f, R, turb.scale, c) * phase_variance(f, R, turb, c)
@@ -206,10 +213,12 @@ def separation_two_path(hs: float, hr: float) -> float:
 
 
 def mean_square_two_path(f, hs: float, hr: float, d: float, Q, T, c: float):
-    """Mean-square pressure of a direct and a ground-reflected wave, Eq. 10.15 (unit source,
-    1/R spreading): ``1/R1^2 + |Q|^2/R2^2 + 2 |Q|/(R1 R2) cos(k (R2 - R1) - theta) T``, with
-    ``Q = |Q| exp(i theta)`` in the engine convention exp(+j w t) (the book's theta with the
-    sign of its exp(-i w t))."""
+    """Mean-square pressure of a direct and a ground-reflected wave, Eq. 10.15.
+
+    For a unit source with 1/R spreading:
+    ``1/R1^2 + |Q|^2/R2^2 + 2 |Q|/(R1 R2) cos(k (R2 - R1) - theta) T``, with
+    ``Q = |Q| exp(i theta)`` in the engine convention exp(+j w t). The book's theta has the
+    sign of its exp(-i w t)."""
     k = 2.0 * np.pi * np.asarray(f, dtype=np.float64) / c
     r1 = math.hypot(d, hs - hr)
     r2 = math.hypot(d, hs + hr)
@@ -219,10 +228,11 @@ def mean_square_two_path(f, hs: float, hr: float, d: float, Q, T, c: float):
 
 
 def path_separation(p1, p2) -> float:
-    """Largest distance between two polylines from the same source to the same receiver, at
-    equal fractions of their lengths. Between vertices the distance is convex, so the vertices
-    of both give the exact maximum. For a straight path and its ground reflection this is the
-    height difference of Eq. 10.22."""
+    """Largest distance between two polylines from one source to one receiver.
+
+    Points are paired at equal fractions of their lengths. Between vertices the distance is
+    convex, so the vertices of both give the exact maximum. For a straight path and its ground
+    reflection this is the height difference of Eq. 10.22."""
     def frac(p):
         seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
         s = np.concatenate([[0.0], np.cumsum(seg)])
@@ -241,9 +251,7 @@ def _length(p) -> float:
     return float(np.sum(np.linalg.norm(np.diff(p, axis=0), axis=1)))
 
 
-# ---------------------------------------------------------------------------
-# Coherence in the bake
-# ---------------------------------------------------------------------------
+# Coherence in the bake.
 
 def _polyline(ev, src, rcv):
     pts = [np.asarray(src, dtype=np.float64)]
@@ -260,15 +268,18 @@ def _times(spec, factor):
 
 
 def apply_coherence(events, turb: Turbulence, src, rcv, c: float) -> int:
-    """Split every exact event other than the reference into a coherent part, scaled by the
-    coherence factor T(f) against the reference path, and an incoherent part of energy
-    (1 - T^2) times its own, stored per band in ev.turbulent and rendered as noise.
+    """Split every exact event other than the reference into coherent and incoherent parts.
 
-    The reference is the direct sound, or in its shadow the strongest exact event. Its
-    partner's separation is the largest distance between the two polylines (source, bounce or
-    edge points, receiver), so curved rays count as their chords. Between two events other
-    than the reference the cross term is taken as T1 T2. The parabolic-equation event holds
-    the direct and ground waves together and is left coherent. Returns the events changed."""
+    The coherent part is scaled by the coherence factor T(f) against the reference path. The
+    incoherent part has (1 - T^2) times the event's energy. It is stored per band in
+    ev.turbulent and rendered as noise.
+
+    The reference is the direct sound, or in its shadow the strongest exact event. The
+    separation of each path from it is the largest distance between the two polylines
+    (source, bounce or edge points, receiver), so curved rays count as their chords. Between
+    two events other than the reference the cross term is taken as T1 T2. The
+    parabolic-equation event holds the direct and ground waves together and stays coherent.
+    Returns the number of events changed."""
     if turb.mu2_total <= 0.0 or not events:
         return 0
     exact = [i for i, ev in enumerate(events) if getattr(ev, "exact", False)]
@@ -305,10 +316,12 @@ def apply_coherence(events, turb: Turbulence, src, rcv, c: float) -> int:
 
 
 def incoherent_fir(band_energy, fs: float, seed: int, spread: float = 0.010):
-    """FIR of the incoherent share of a path and the tap of its arrival: noise with the band
-    energies interpolated in frequency, spread over `spread` s after the arrival (a short burst
-    would stay coherent with the other paths over a narrow band and beat with them). Same
-    layout as the diffuse share of a rough ground. Deterministic for a given seed."""
+    """FIR of the incoherent share of a path, and the tap of its arrival.
+
+    Noise with the band energies interpolated in frequency, spread over `spread` s after the
+    arrival. A short burst would stay coherent with the other paths over a narrow band and
+    beat with them. Same layout as the diffuse share of a rough ground. Deterministic for a
+    given seed."""
     pre = int(round(0.012 * fs))
     n_s = max(int(round(spread * fs)), 8)
     nfft = 1 << int(np.ceil(np.log2(4 * (pre + n_s))))
@@ -327,17 +340,16 @@ def incoherent_fir(band_energy, fs: float, seed: int, spread: float = 0.010):
     return h * w, pre
 
 
-# ---------------------------------------------------------------------------
-# Scattering into shadow zones
-# ---------------------------------------------------------------------------
+# Scattering into shadow zones.
 
 def cross_section(theta, f, cn2: float, cv2: float, c: float, outer: Optional[float] = None):
-    """Scattering cross-section per unit volume and solid angle (1/m) of a Kolmogorov
-    turbulence, Eq. 10.30 of Predicting Outdoor Sound:
+    """Scattering cross-section per unit volume and solid angle (1/m) of Kolmogorov turbulence.
+
+    Eq. 10.30 of Predicting Outdoor Sound:
     1.52 k^(1/3) cos^2(theta) [0.13 C_n^2 + C_v^2 / (4 c^2) cos^2(theta/2)] (2 sin(theta/2))^(-11/3).
-    outer: the length of a von Karman spectrum, whose eddies stop growing beyond it. The Bragg
-    wavenumber q = 2 k sin(theta/2) then sees (q^2 + 1/outer^2)^(-11/6) instead of q^(-11/3),
-    which bounds the forward lobe."""
+    outer is the length of a von Karman spectrum, beyond which the eddies stop growing. The
+    Bragg wavenumber q = 2 k sin(theta/2) then sees (q^2 + 1/outer^2)^(-11/6) instead of
+    q^(-11/3), which bounds the forward lobe."""
     th = np.asarray(theta, dtype=np.float64)
     k = 2.0 * np.pi * np.asarray(f, dtype=np.float64) / c
     s = np.maximum(2.0 * np.sin(0.5 * th), 1e-6)
@@ -359,9 +371,11 @@ def _stretched(lo, hi, n, beta, centre=None):
 
 
 def screen_visibility(x_e: float, z_e: float):
-    """Visibility test of a thin screen across the whole width at x = x_e, top at height z_e:
-    vis(origin, pts) for an origin (x, z) on either side; an image origin (negative z) stands
-    for the path reflected by the ground, which must pass the screen and its mirror image."""
+    """Visibility test of a thin screen across the whole width at x = x_e, top at height z_e.
+
+    Returns vis(origin, points) for an origin (x, z) on either side. An image origin (negative
+    z) stands for the path reflected by the ground, which must pass the screen and its mirror
+    image."""
     def vis(ox, oz, px, pz):
         same = (px - x_e) * (ox - x_e) > 0.0
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -372,9 +386,11 @@ def screen_visibility(x_e: float, z_e: float):
 
 
 def refraction_visibility(c0: float, gradient: float):
-    """Visibility in upward refraction (gradient < 0): beyond the range where the ray from the
-    origin grazes the ground, only heights above that limiting ray are lit. Parabolic arcs of
-    radius c0 / |g|. Image origins use the height of the real one."""
+    """Visibility test in upward refraction (gradient < 0).
+
+    Beyond the range where the ray from the origin grazes the ground, only heights above that
+    limiting ray are lit. The rays are parabolic arcs of radius c0 / |g|. Image origins use
+    the height of the real one."""
     rc = c0 / abs(gradient)
 
     def vis(ox, oz, rho, pz):
@@ -389,19 +405,23 @@ def scattered_floor(zs: float, zr: float, d: float, turb: Turbulence, c: float, 
     """Energy scattered by turbulence from a unit point source (free field 1/r^2) to a receiver,
     per band and time bin, and its mean arrival direction per bin.
 
-    Single scattering in the common volume that both ends see (bistatic form):
-    <p^2> = sum over source and image, receiver and image of int sigma(theta) / (r1^2 r2^2) dV,
-    with the cross-section of Eq. 10.30, straight paths, air absorption over r1 + r2, and the
-    ground taken with an energy reflection ground_image_energy for the paths that bounce on it.
-    Source at (0, 0, zs), receiver at (d, 0, zr), ground z = 0. screen=(x_e, z_e) or
-    refraction=(c0, gradient) decides the visibility; with neither, everything is lit and the
-    result diverges near the direct line (forward scattering belongs to the coherence model).
-    The volume spans `extent` times the range around the pair. info: a dict that receives the
-    smallest scattering angle met ("theta_min_deg"). Small angles mean forward scattering near
-    the edge of the lit zone, where single scattering overestimates (no extinction, and the
-    Kolmogorov cross-section grows without bound).
+    Single scattering in the common volume that both ends see, in bistatic form:
+    <p^2> = sum over source and image, receiver and image of int sigma(theta) / (r1^2 r2^2) dV.
+    It uses the cross-section of Eq. 10.30, straight paths and air absorption over r1 + r2.
+    Paths that bounce on the ground take the energy reflection ground_image_energy.
+
+    The source is at (0, 0, zs), the receiver at (d, 0, zr) and the ground at z = 0.
+    screen=(x_e, z_e) or refraction=(c0, gradient) decides the visibility. With neither,
+    everything is lit and the result diverges near the direct line, since forward scattering
+    belongs to the coherence model. The volume spans `extent` times the range around the pair.
     With the von Karman spectrum the cross-section has its outer length (cross_section).
-    Returns (hist (len(freqs), n_bins), dirs (n_bins, 3) local energy-weighted directions)."""
+
+    info is an optional dict that receives the smallest scattering angle met
+    ("theta_min_deg"). Small angles mean forward scattering near the edge of the lit zone,
+    where single scattering overestimates: there is no extinction, and the Kolmogorov
+    cross-section grows without bound.
+
+    Returns (hist (len(freqs), n_bins), dirs (n_bins, 3) of local energy-weighted directions)."""
     cn2, cv2 = turb.structure_parameters(c)
     air = np.asarray(air_db_per_m, dtype=np.float64) * (math.log(10.0) / 10.0)
     freqs = np.asarray(freqs, dtype=np.float64)
@@ -463,8 +483,8 @@ def scattered_floor(zs: float, zr: float, d: float, turb: Turbulence, c: float, 
                         q = 2.0 * np.pi * freqs[b] / c * 2.0 * np.sin(0.5 * th[m])
                         w = w * (1.0 + 1.0 / (np.maximum(q, 1e-12) * outer) ** 2) ** (-11.0 / 6.0)
                     hist[b] += np.bincount(km, weights=w, minlength=n_bins)
-                # arrival direction at the receiver: towards the scatterer, mirrored for the
-                # receiver image (the path then comes up from the ground)
+                # Arrival direction at the receiver, towards the scatterer. Mirrored for the
+                # receiver image, since that path comes up from the ground.
                 u = -v2[:, m] / r2[m]
                 if rz < 0.0:
                     u[2] = -u[2]
@@ -477,9 +497,10 @@ def scattered_floor(zs: float, zr: float, d: float, turb: Turbulence, c: float, 
 
 def add_shadow_floor(events, scene, tracer, turb: Turbulence, src, rcv, air, c: float,
                      weather_stats: dict, hist, dirs, bin_dt: float) -> dict:
-    """Turbulent scattering into the shadow zone of one pair, added to the echogram: behind a
-    screen when the direct sound is blocked and an edge diffracts, or beyond the shadow
-    boundary of upward refraction. Nothing elsewhere. Returns stats."""
+    """Add the turbulent scattering into the shadow zone of one pair to the echogram.
+
+    Applies behind a screen, when the direct sound is blocked and an edge diffracts, or beyond
+    the shadow boundary of upward refraction. Nothing is added elsewhere. Returns stats."""
     from .refraction import _Frame, find_ground
     g = float(weather_stats.get("weather_gradient", 0.0))
     r_s = float(weather_stats.get("weather_shadow_range", 0.0))
@@ -513,7 +534,7 @@ def add_shadow_floor(events, scene, tracer, turb: Turbulence, src, rcv, air, c: 
         kind = "refraction"
     else:
         best = max(diffr, key=lambda ev: float(np.sum(np.asarray(ev.amps) ** 2)))
-        # the edge is the highest point of the path (others are ground bounces)
+        # The edge is the highest point of the path. The others are ground bounces.
         p = max((np.asarray(q, dtype=np.float64) - fr.foot for q in best.points),
                 key=lambda v: float(np.dot(v, fr.n)))
         x_e, z_e = float(np.dot(p, fr.h)), float(np.dot(p, fr.n))
@@ -530,17 +551,16 @@ def add_shadow_floor(events, scene, tracer, turb: Turbulence, src, rcv, air, c: 
             "turbulence_floor_energy": float(np.sum(h[3]))}
 
 
-# ---------------------------------------------------------------------------
-# Time fluctuations
-# ---------------------------------------------------------------------------
+# Time fluctuations.
 
 @dataclass
 class Fluctuations:
     """Seeded time series of the turbulent fluctuations of a set of paths.
 
-    t: control times (s). delay: (paths, times) travel-time fluctuation of each path (s).
-    gain: (times,) common amplitude factor exp(chi - sigma_chi^2), of unit mean energy.
-    sigma_delay: (paths,) standard deviation of each delay. sigma_chi: log-amplitude std."""
+    t holds the control times (s). delay (paths, times) is the travel-time fluctuation of each
+    path (s). gain (times,) is the common amplitude factor exp(chi - sigma_chi^2), of unit mean
+    energy. sigma_delay (paths,) is the standard deviation of each delay, and sigma_chi that of
+    the log-amplitude."""
     t: np.ndarray
     delay: np.ndarray
     gain: np.ndarray
@@ -556,13 +576,15 @@ def fluctuation_series(paths: Sequence, turb: Turbulence, duration: float, c: fl
     The phase of a path is k times the line integral of the index of refraction, so its
     fluctuation is a travel-time fluctuation of variance A 2 R <mu^2> L / c^2, the same at
     every frequency (A of Eq. 10.19 at ref_hz). Frozen eddies carried across the paths at
-    `advection` m/s give the time correlation: two paths at separation h and a time lag tau
-    have the correlation of spherical_correlation(h, shift=advection * tau). At zero lag the
-    ensemble mean of the cross term of two paths is then exactly the coherence factor of
-    Eq. 10.17. The log-amplitude chi is common to all paths, so it leaves that factor intact:
-    its variance is the share 1 - A of the phase variance at ref_hz (the diffraction regime
-    splits it equally), capped at the saturation of strong scattering. Circulant embedding of
-    the space-time covariance, so the statistics are exact on the sampled grid."""
+    `advection` m/s give the time correlation. Two paths at separation h and time lag tau have
+    the correlation spherical_correlation(h, shift=advection * tau). At zero lag the ensemble
+    mean of the cross term of two paths is then exactly the coherence factor of Eq. 10.17.
+
+    The log-amplitude chi is common to all paths, so it leaves that factor intact. Its
+    variance is the share 1 - A of the phase variance at ref_hz (the diffraction regime splits
+    it equally), capped at the saturation of strong scattering. The series come from a
+    circulant embedding of the space-time covariance, so the statistics are exact on the
+    sampled grid."""
     paths = [np.asarray(p, dtype=np.float64) for p in paths]
     n_p = len(paths)
     if n_p == 0:
@@ -577,7 +599,7 @@ def fluctuation_series(paths: Sequence, turb: Turbulence, duration: float, c: fl
     A = float(a_factor(ref_hz, Rd, turb.scale, c))
     L = turb.integral_scale()
     sig_tau = np.sqrt(A * 2.0 * R * turb.mu2_total * L) / c
-    # correlation of every pair at every lag, then its spectrum (symmetric in lag)
+    # Correlation of every pair at every lag, then its spectrum (symmetric in lag).
     C = np.zeros((n_f, n_p, n_p))
     for i in range(n_p):
         for j in range(i, n_p):
@@ -596,7 +618,7 @@ def fluctuation_series(paths: Sequence, turb: Turbulence, duration: float, c: fl
     xi = rng.standard_normal((n_f, n_p)) + 1j * rng.standard_normal((n_f, n_p))
     Z = np.fft.fft(np.einsum("kij,kj->ki", Ak, xi), axis=0).real[:n_t]     # (n_t, n_p)
     delay = (Z * sig_tau[None, :]).T
-    # common log-amplitude, correlated in time like the shortest path with itself
+    # Common log-amplitude, correlated in time like the shortest path with itself.
     sig_chi = min(math.sqrt(max(1.0 - A, 0.0) * float(phase_variance(ref_hz, Rd, turb, c))),
                   CHI_SATURATION)
     if sig_chi >= CHI_SATURATION:
@@ -619,10 +641,12 @@ def event_paths(events, src, rcv) -> List[np.ndarray]:
 
 def render_fluctuating(dry, fs: int, events, adm_table, fl: Fluctuations, tail=None,
                        seed: int = 0):
-    """Mono render of a dry signal through the deterministic events of a static bake, each one
-    read through a variable delay line that follows its fluctuating travel time, all scaled by
-    the common gain. tail: an IR of the late field added unmodulated. Events must not carry the
-    mean coherence loss (BakeConfig.turbulence off): the fluctuations produce it."""
+    """Mono render of a dry signal through the deterministic events of a static bake.
+
+    Each event is read through a variable delay line that follows its fluctuating travel
+    time, and all are scaled by the common gain. tail is an optional IR of the late field,
+    added unmodulated. The events must not carry the mean coherence loss (BakeConfig.turbulence
+    off), since the fluctuations produce it."""
     from .ir_synthesis import synthesize_mono
     from .motion import _vdelay
     if any(getattr(ev, "turbulent", None) is not None for ev in events):

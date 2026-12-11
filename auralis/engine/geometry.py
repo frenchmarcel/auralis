@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Scene geometry: triangle soup + materials, a vectorised NumPy raycaster
-(pure-Python fallback for the native kernel) and planar-patch extraction
-for the image-source method."""
+"""Scene geometry: triangles and materials, a NumPy raycaster and planar patches."""
 
 from __future__ import annotations
 
@@ -42,7 +40,6 @@ class SceneData:
         if not self.mat_names:
             self.mat_names = ["mat_%d" % i for i in range(self.n_mats)]
 
-    # ---- convenience ----------------------------------------------------
     @property
     def n_tris(self) -> int:
         return int(len(self.tri_verts))
@@ -66,14 +63,13 @@ class SceneData:
 
     @staticmethod
     def from_materials(tri_verts, tri_mat, materials, mat_names=None) -> "SceneData":
+        """Scene from triangles, their material indices and one material dict per index."""
         a, s, t = build_tables(materials)
         return SceneData(np.asarray(tri_verts), np.asarray(tri_mat), a, s, t,
                          mat_names=list(mat_names or []))
 
 
-# --------------------------------------------------------------------------
-# Procedural helpers
-# --------------------------------------------------------------------------
+# Procedural helpers.
 
 def _quad(a, b, c, d):
     return [(a, b, c), (a, c, d)]
@@ -154,9 +150,7 @@ def add_box(scene: SceneData, size, origin, material, name="obstacle") -> SceneD
                      mat_names=scene.mat_names + [name])
 
 
-# --------------------------------------------------------------------------
-# Vectorised NumPy raycaster (fallback path, mirrors the native kernel)
-# --------------------------------------------------------------------------
+# NumPy raycaster: the fallback when the native kernel is missing, and its reference.
 
 class NumpyRaycaster:
     """Batched Moller-Trumbore over the whole triangle list, chunked to
@@ -176,7 +170,6 @@ class NumpyRaycaster:
         self.n_tris = len(self.v0)
         self.tri_mat = scene.tri_mat
 
-    # ---- core batched intersection --------------------------------------
     def _intersect_chunk(self, o, d, j0, j1, t_best, i_best, any_hit, t_max):
         """Rays (N,3) against triangles [j0:j1)."""
         v0 = self.v0[j0:j1]           # (M,3)
@@ -250,8 +243,9 @@ class NumpyRaycaster:
         return int(i[0]), float(t[0]), self.normals[int(i[0])].copy()
 
     def segment_transmission(self, a, b, transmission_table):
-        """Product of per-band transmission across every surface crossed by
-        the open segment a->b (Vercidium permeation / muffling)."""
+        """Product of the per-band transmission of every surface crossed by the
+        open segment a->b (the permeation model of Vercidium's ray-traced audio).
+        Returns (product, number of crossings)."""
         a = np.asarray(a, dtype=np.float64)
         b = np.asarray(b, dtype=np.float64)
         d = b - a
@@ -279,9 +273,7 @@ class NumpyRaycaster:
         return out, crossings
 
 
-# --------------------------------------------------------------------------
-# Planar-patch extraction (image-source method)
-# --------------------------------------------------------------------------
+# Planar patches for the image-source method.
 
 @dataclass
 class Plane:
@@ -342,7 +334,7 @@ def extract_planes(scene: SceneData, max_planes: int = 48, quant: float = 1e-3):
 
 
 def surface_dims(scene: SceneData, quant: float = 1e-3, weld: float = 1e-4):
-    """Per triangle (l, w) in metres of the SURFACE it belongs to: a connected patch of
+    """Per triangle (l, w) in metres of the surface it belongs to: a connected patch of
     coplanar, same-material triangles (sharing a vertex). l = its largest extent along
     its principal in-plane axis, w = area / l (the rectangle of the same area and
     length: exact for a rectangle, narrower for irregular shapes). For the

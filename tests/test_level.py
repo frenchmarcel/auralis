@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Absolute calibration tests: SPL, A-weighting and strength factor G,
-against free-field closed forms, Barron's revised theory in a diffuse
-room and the absolute scale of the FDTD hybrid."""
+"""Absolute level: SPL, A-weighting and G against free field, Barron's theory, the hybrid."""
 
 import os
 import sys
@@ -149,8 +147,8 @@ def test_diffuse_room_barron():
 
 @pytest.mark.slow   # tens of seconds: left out of the CI run
 def test_hybrid_absolute():
-    """fdtd=True, normalize=False, nearly empty OPEN scene: the merge
-    preserves the absolute scale (|H|*d ~ 1 in the low band)."""
+    """fdtd=True, normalize=False, nearly empty open scene: the merge keeps the absolute scale
+    (|H| d ~ 1 in the low band)."""
     from auralis.engine.geometry import SceneData
     V = np.array([[15.0, -0.2, 0.8], [15.4, -0.2, 0.8],
                   [15.2, 0.2, 1.2]], float)

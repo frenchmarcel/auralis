@@ -28,11 +28,10 @@ const strip = (items: { id: string; eq_db?: unknown }[]) =>
   );
 
 /**
- * Whether saving `after` would make the server mark the results stale (API "Simulations"):
- * layers, sources and receivers (their `path` aside: a trajectory edit keeps the results
- * unless the start point moves, which moves `position`; their order aside: the server
- * compares them by id), receiver grids and settings. The simulation's name and
- * description do not count.
+ * Whether saving `after` would make the server mark the results stale. That covers layers,
+ * sources and receivers, receiver grids and settings. The order of the points does not count
+ * (the server compares them by id). Nor does `path`, unless the start point moves, which
+ * moves `position`. The simulation's name and description do not count either.
  */
 export function makesStale(before: Simulation, after: Simulation): boolean {
   if (before.layers !== after.layers && JSON.stringify(before.layers) !== JSON.stringify(after.layers)) return true;

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Paths over two edges: the generalized Fresnel integral, the uniform coefficient and its
-limits, a thick screen against an exact solution, two screens on a ground, the exact filters,
-and closed rooms left unchanged."""
+"""Paths over two edges: Fresnel integral, uniform coefficient, screens against exact solutions."""
 
 import os
 import sys
@@ -103,9 +101,8 @@ _THICK_EXACT = {0.0: {63.0: -6.75, 100.0: -17.31, 160.0: -10.94, 250.0: -20.08},
 
 
 def test_thick_screen_matches_the_exact_solution():
-    """Behind a thick screen no single edge sees both ends: first order has no path at all.
-    The paths over the two top edges (with the ground before and after them) are within
-    0.9 dB of the exact solution, also for rays oblique to the edges (receiver 8 m along)."""
+    """Behind a thick screen first order has no path. The paths over the two top edges (with
+    the ground on either side) are within 0.9 dB of the exact solution, also obliquely."""
     sc = engine_scene(shapes("thick", 3.0, 5.0, 1.0, 3.0))
     src = np.array([0.0, 0.0, 0.5])
     for dy, ref in _THICK_EXACT.items():
@@ -125,9 +122,8 @@ _THIN_EXACT = {0.0: {63.0: -4.22, 100.0: -15.28, 160.0: -10.09, 250.0: -13.52},
 
 def test_thin_screen_first_order_matches_the_exact_solution():
     """Over a 2 cm screen on a ground, the four first-order paths are within 1.1 dB of the
-    exact solution, also for rays oblique to the edge (receiver 8 m along it, where the
-    1/sin(beta) of the coefficient matters). The screen's foot on the ground is no edge: as
-    one it added a path 5.7 dB too strong at 100 Hz."""
+    exact solution, also obliquely (receiver 8 m along the edge, where 1/sin(beta) matters).
+    The screen's foot is not an edge: as one it would add a path 5.7 dB too strong at 100 Hz."""
     sc = engine_scene(shapes("thin", 3.0, 5.0, 1.0, 3.0))
     src = np.array([0.0, 0.0, 0.5])
     for dy, ref in _THIN_EXACT.items():
@@ -150,9 +146,8 @@ def _screens_on_ground(spec, gap=3.0, h1=3.0, h2=3.0):
 
 
 def test_two_screens_get_the_paths_over_both_tops_with_the_ground_around_them():
-    """Two thin screens 3 m apart on a ground: one path over both tops and the variants that
-    reflect on the ground before the first, between them and/or after the second (eight in
-    all), at the lengths of the unfolded paths. Without the reflections between: four."""
+    """Two thin screens 3 m apart on a ground: eight paths over both tops with their ground
+    reflections, at the unfolded lengths; four without the reflections between them."""
     sc = _screens_on_ground(ground.ground_spec("D"))
     planes, tp = extract_planes(sc, 48)
     tab = reflection.build_admittance_table(sc.absorption, sc.mat_phys)
@@ -177,9 +172,8 @@ def test_two_screens_get_the_paths_over_both_tops_with_the_ground_around_them():
 
 
 def test_two_slab_screens_get_all_their_ground_paths():
-    """Screens 2 cm thick are merged half-plane edges standing for their slab. A steep leg from
-    the ground clips the slab corner near the edge: it must not count as blocked, so the slabs
-    get the same eight paths as thin sheets."""
+    """2 cm slabs, merged into half-plane edges, get the same eight paths as thin sheets: a steep
+    leg that clips the slab corner near the edge does not count as blocked."""
     sc = engine_scene(shapes("double", 3.0, 5.0, 1.0, 3.0))
     planes, tp = extract_planes(sc, 48)
     tab = reflection.build_admittance_table(sc.absorption, sc.mat_phys)
@@ -195,9 +189,8 @@ def test_two_slab_screens_get_all_their_ground_paths():
 
 
 def test_rows_of_beams_pair_only_neighbouring_edges():
-    """Over rows of beams at one height, the ray from one top edge to a far one grazes the
-    tops in between, which diffract it too: those paths are of higher order and left out.
-    Only neighbouring top edges pair up (7 pairs, both ways, over 4 beams)."""
+    """Over rows of beams only neighbouring top edges pair up (7 pairs over 4 beams): a ray to a
+    far edge grazes the tops in between, a higher-order path."""
     g = np.array([[[-30, -30, 0], [40, -30, 0], [40, 30, 0]],
                   [[-30, -30, 0], [40, 30, 0], [-30, 30, 0]]], float)
     tv, tm = [g], [np.zeros(2, np.int32)]
@@ -293,9 +286,8 @@ def test_rendered_paths_over_a_thick_wall_match_their_closed_form_sum():
 
 
 def test_closed_rooms_do_not_change():
-    """In a closed room the paths over two edges stay off, also when they follow the open-scene
-    paths (None): the bake is the same as with the option off, to the bit. Forced on, the
-    pillar's edges give paths."""
+    """In a closed room the paths over two edges stay off by default (bit-identical bake with
+    the option off); forced on, the pillar's edges give paths."""
     sc = add_box(make_shoebox((12.0, 9.0, 3.0)), (0.6, 0.6, 3.0), (5.7, 4.2, 0.0),
                  mat_lib.get_preset("concrete"))
     src, rcv = SourceDef("S", (2.0, 4.5, 1.5)), ReceiverDef("R", (10.0, 4.5, 1.5))

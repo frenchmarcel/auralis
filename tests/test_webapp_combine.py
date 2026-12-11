@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Coherent sum of sources: linear in pressure - two identical sources give
-+6.02 dB and the same decay, opposite polarity cancels, a delay shifts the arrival."""
+"""Coherent sum of sources: linear in pressure, with gain, polarity and delay per source."""
 
 import os
 import sys

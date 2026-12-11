@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FDTD split over several devices (aur_fdtd_run4m, run5m with the tangential links of
-conformal_aniso): bit for bit against one domain."""
+"""FDTD split over several devices (run4m, and run5m with tangential links) against one domain."""
 
 import ctypes
 import os
@@ -187,8 +186,8 @@ def test_kept_grid_series_equals_fresh_runs(kind, case, devs, monkeypatch):
 @pytest.mark.parametrize("kind", ["emu", "gpu"])
 @pytest.mark.parametrize("case", [_closed, _open], ids=["closed", "open"])
 def test_split_run_with_tangential_links_equals_one_domain(kind, case, monkeypatch):
-    """conformal_aniso split across devices (aur_fdtd_run5m, ABI 2.7): each slab applies the
-    links of the cells it owns right after the stencil, as run5."""
+    """conformal_aniso split across devices (aur_fdtd_run5m): each slab applies the links of the
+    cells it owns right after the stencil, as run5 does."""
     lib = _lib(kind)
     if lib is None or not hasattr(lib, "aur_fdtd_run5m"):
         pytest.skip("no %s library with aur_fdtd_run5m (ABI 2.7)" % kind)

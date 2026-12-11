@@ -71,7 +71,7 @@ async def _bad_request(_request: Request, exc: ValueError):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
-# -- health / hierarchy ---------------------------------------------------------
+# Health and hierarchy
 @app.get("/api/health")
 def health():
     return jobs.health()
@@ -119,7 +119,7 @@ def delete_space(sid: str):
     return {"ok": True}
 
 
-# -- geometries -----------------------------------------------------------------
+# Geometries
 IMPORT_EXTS = (".obj", ".par", ".dxf", ".3dm", ".ifc", ".skp")
 
 
@@ -169,7 +169,7 @@ async def import_geometry(sid: str, file: UploadFile = File(...), name: str = Fo
                                  closure=closure or None)
 
 
-# -- generated rooms (parametric room generator) -------------------------------------
+# Generated rooms
 @app.get("/api/roomgen/shapes")
 def roomgen_shapes():
     """Shapes of the room generator, their parameters and defaults."""
@@ -207,7 +207,7 @@ def generate_geometry(sid: str, body: dict):
 def get_geometry(gid: str):
     g = store.get_geometry(gid)
     if g.get("visual") and "lighting" not in g["visual"]:
-        g["visual"]["lighting"] = None          # older geometries lack the key
+        g["visual"]["lighting"] = None          # stored before lighting existed
     return g
 
 
@@ -278,7 +278,7 @@ async def upload_visual(gid: str, file: UploadFile = File(...)):
         g = store.get_geometry(gid)
         with open(os.path.join(store.geometry_dir(gid), "visual.glb"), "wb") as fh:
             fh.write(data)
-        # a new file needs a new alignment; its lighting is a choice of the user: kept
+        # another file needs its own alignment; the lighting is the user's choice and stays
         g["visual"] = {"filename": file.filename, "bytes": len(data), "uploaded": now(),
                        "transform": {"position": [0.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0],
                                      "scale": 1.0, "up_axis": "y"},
@@ -383,8 +383,8 @@ def _check_args(g):
 
 
 def _check_closure(gid):
-    """The room's voxel closure. Older geometries lack its outside air (needed to tell a
-    slit that leads out of the room): it is rebuilt from the room then."""
+    """The imported model's voxel closure, with its outside air (needed to tell a slit that
+    leads outside). It is rebuilt from the model when the stored closure lacks that air."""
     closure = store.load_closure(gid)
     if closure is not None and closure.get("exterior") is None:
         rv, rf, _fl, _names = store.load_room(gid)
@@ -554,7 +554,7 @@ def object_file(cid: str, path: str):
     return FileResponse(f)
 
 
-# -- surface textures of the realistic view (display only) --------------------------
+# Surface textures of the realistic view (display only)
 TEXTURE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "textures")
 
 
@@ -588,7 +588,7 @@ def put_surface_looks(gid: str, body: dict):
     return looks.set_surface_looks(store, gid, body)
 
 
-# -- materials --------------------------------------------------------------------
+# Materials
 @app.get("/api/materials")
 def materials():
     return library.all()
@@ -604,7 +604,7 @@ def create_material(body: dict):
                               thirds=body.get("absorption_thirds"))
 
 
-# -- materials from a file, and from the engine's physical models ------------------------------
+# Materials from a file, and from the engine's physical models
 @app.post("/api/materials/parse-alpha")
 def parse_alpha(body: dict):
     """Alpha against frequency read from a CSV or text file (octaves or third octaves)."""
@@ -1010,7 +1010,7 @@ def delete_directivity(did: str):
     return {"ok": True}
 
 
-# -- simulations ------------------------------------------------------------------
+# Simulations
 def _point(p, what):
     if not (isinstance(p, (list, tuple)) and len(p) == 3
             and all(isinstance(x, (int, float)) and math.isfinite(x) for x in p)):
@@ -1054,7 +1054,7 @@ def put_simulation(mid: str, body: dict):
                         v = objlib.default_layer_settings(catalog, l["name"])
                     v = v or {}
                 sc = v.get("scattering")
-                if isinstance(sc, (list, tuple)):       # one value per octave
+                if isinstance(sc, (list, tuple)):
                     if len(sc) != 7:
                         raise ValueError("layer '%s': scattering per octave needs 7 values"
                                          % l["name"])
@@ -1143,7 +1143,7 @@ def put_simulation(mid: str, body: dict):
             if st["waterhouse"] is not None:
                 st["waterhouse"] = bool(st["waterhouse"])
             st["weather"] = simlib.clean_weather(st["weather"])
-            changed |= st != dict(default_settings(), **m["settings"])   # new keys: not a change
+            changed |= st != dict(default_settings(), **m["settings"])   # defaults: no change
             m["settings"] = st
         for k in ("name", "description"):
             if body.get(k) is not None:
@@ -1230,7 +1230,7 @@ def cancel_job(jid: str):
     return jobs.cancel(jid)
 
 
-# -- results ----------------------------------------------------------------------
+# Results
 def _meta(mid):
     p = os.path.join(store.results_dir(mid), "meta.json")
     if not os.path.exists(p):
@@ -1258,7 +1258,7 @@ def results(mid: str):
 
 @app.get("/api/simulations/{mid}/results/{src}/{rcv}/curves")
 def result_curves(mid: str, src: str, rcv: str, fr_smoothing: int = 0, part: str = "hybrid"):
-    """part: hybrid (default), geo (geometrical solver alone) or wave (wave band alone)."""
+    """Plot data of one pair. part: hybrid (default), geo (geometrical solver) or wave."""
     meta = _meta(mid)
     ir, path = _ir(mid, src, rcv)
     if part not in ("hybrid", "geo", "wave"):
@@ -1303,7 +1303,7 @@ def result_wav(mid: str, src: str, rcv: str):
                         filename="%s_%s_%s.wav" % (mid, src, rcv))
 
 
-# -- sounds -----------------------------------------------------------------------
+# Sounds
 def _sounds_dir():
     return os.path.join(store.root, "sounds")
 
@@ -1922,8 +1922,10 @@ def list_heads():
 def ambisonic_decoder(fs: int = 48000, head: str = "model", order: int = 2,
                       method: str = "magls"):
     """Binaural decoding filters for ambisonics of order 1-5 (ACN/SN3D), head along +x.
-    method "magls" (default: closer to the head's magnitudes above the order's cutoff, measured
-    1.0-2.5 dB of level error from 2 to 8 kHz at order 2 against 3.5-4.8 dB) or "dual"."""
+
+    method: "magls" (default) or "dual". MagLS follows the head's magnitudes above the order's
+    cutoff: at order 2 its level error from 2 to 8 kHz is 1.0-2.5 dB, against 3.5-4.8 dB
+    for dual."""
     if fs not in (44100, 48000):
         raise ValueError("fs must be 44100 or 48000")
     if order not in simlib.AMBI_ORDERS:
@@ -2086,7 +2088,7 @@ async def upload_sound(file: UploadFile = File(...), name: str = Form(""), credi
     return meta
 
 
-# -- parametric studies -----------------------------------------------------------------
+# Parametric studies
 from . import studies as studylib  # noqa: E402
 
 
@@ -2126,7 +2128,7 @@ def delete_study(yid: str, simulations: bool = False):
     return studylib.delete(store, studylib.get(store, yid), simulations=simulations)
 
 
-# -- built UI (served last so /api wins) -----------------------------------------------
+# Built UI, served last so that /api routes win
 @app.get("/{path:path}")
 def ui(path: str):
     if path.startswith("api/"):

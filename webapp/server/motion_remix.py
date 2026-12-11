@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Per-source tracks of an animated render, remixed with new gains without rendering again."""
+"""Remix of an animated render from its per-source tracks, without rendering it again."""
 from __future__ import annotations
 
 import json
@@ -39,7 +39,7 @@ def save_tracks(rdir, strips, tracks, bed, n, fs, master_db):
 
 
 def tracks_meta(rdir):
-    """What the stored tracks were rendered with, or None (older render, or not kept)."""
+    """What the stored tracks were rendered with, or None when the render kept no tracks."""
     p = os.path.join(rdir, TRACKS_META)
     if not (os.path.exists(p) and os.path.exists(os.path.join(rdir, TRACKS))):
         return None
@@ -107,7 +107,7 @@ def remix(rdir, strips, master_db):
 
 
 def public(rdir):
-    """What the UI needs about a render's tracks: the gains they were rendered with, and the last remix."""
+    """The gains a render's tracks were rendered with, and its last remix, for the UI."""
     meta = tracks_meta(rdir)
     if meta is None:
         return {"remixable": False}

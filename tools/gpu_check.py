@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Check the real CUDA engine: loading, parity against the CPU native
-engine on a full bake, and timing. Run it from the project root. The
-expected parity is STATISTICAL (a few % per band), not bit exact.
-"""
+"""CUDA engine check: loading, parity with the native CPU engine (a few % per band) and timing."""
 from __future__ import annotations
 
 import os
@@ -54,7 +51,7 @@ def main():
     S = SourceDef(name="s", position=np.array([4.0, 1.8, 1.5]))
     R = ReceiverDef(name="r", position=np.array([2.1, 5.7, 1.3]))
 
-    # ---- RAW tracer (direct call, no pipeline, no synthesis) ----
+    # Raw tracer (direct call, no pipeline, no synthesis)
     from auralis.engine import air as airmod
     air = airmod.air_attenuation_db_per_m(
         np.array(rm.CENTERS, float), 20.0, 50.0)
@@ -103,7 +100,7 @@ def main():
         out[eng] = (e, m, dt)
         print("%-6s : bake %5.2f s | T30(1k) %.2f s | C50(1k) %+.2f dB"
               % (eng, dt, m["T30"][3] or -1, m["C50"][3] or 0))
-    # ---- FDTD: same small box, 400 Hz crossover, both engines ----
+    # FDTD: same small box, 400 Hz crossover, both engines
     for eng in ("native", "gpu"):
         cfg = BakeConfig(normalize=False, max_time=0.8, n_rays=20000,
                          ism_order=1, seed=7, fs=44100, engine=eng,

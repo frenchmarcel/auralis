@@ -1,5 +1,4 @@
-"""Conformal variants against grid convergence (box 4 x 3 x 2.5 m, aligned and rotated 30 deg):
-python tools/conformal_convergence.py modes|decay stair,spread,cut,cut_ap,spread_ap 0.169,0.0847 [0,30]"""
+"""Conformal correction variants against grid convergence in a 4 x 3 x 2.5 m box, aligned and turned."""
 import json
 import os
 import sys
@@ -119,6 +118,8 @@ def decay(name, dx, deg, alpha=0.12):
 
 
 def main():
+    """Usage: python tools/conformal_convergence.py modes|decay stair,spread,cut,cut_ap,spread_ap
+    0.169,0.0847 [0,30] (case, variants, grid steps in m, angles in degrees)."""
     what, names = sys.argv[1], sys.argv[2].split(",")
     dxs = [float(v) for v in sys.argv[3].split(",")]
     degs = [float(v) for v in sys.argv[4].split(",")] if len(sys.argv) > 4 else [0.0, 30.0]

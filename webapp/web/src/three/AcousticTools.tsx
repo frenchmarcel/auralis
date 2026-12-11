@@ -39,7 +39,7 @@ const TRAIL_CAP = 250_000;
 
 /**
  * Specular particles: straight legs between hits found by ray casting on the solver
- * mesh, energy x (1 - α) at each hit; a particle dies below -60 dB, after
+ * mesh, energy x (1 - α) at each hit. A particle dies below -60 dB, after
  * `maxBounces` reflections, or when it leaves an open model.
  */
 class ParticleSystem {
@@ -499,8 +499,8 @@ const STYLE_RAY: SegmentStyle = { core: 0.7, casing: 0, casingAlpha: 0, glow: 3,
 /**
  * Hit points (and optionally the rays) of the reflection-density tool, drawn like the
  * paths of Results > Reflections: glowing dots with a dark rim, faint glowing rays.
- * `xray` keeps what is behind the surfaces visible (dashed rays, faint back sides); it
- * only matters when the room is drawn opaque (`solidRoom`: realistic or shaded).
+ * `xray` keeps what is behind the surfaces visible (dashed rays, faint back sides). It
+ * only matters when the geometry is drawn opaque (`solidRoom`: realistic or shaded).
  */
 export function ReflectionDensity({
   result,
@@ -524,7 +524,7 @@ export function ReflectionDensity({
   /** Dots are moved this far (m) towards the camera, so they stay in front of their wall. */
   lift?: number;
   dotPx?: number;
-  /** Coverage: the level (dB) of each order-0 hit; only order 0 is drawn, coloured from the loudest kept (0 dB) down to -levelRangeDb. */
+  /** Coverage: the level (dB) of each order-0 hit. Only order 0 is drawn, from the loudest kept (0 dB) down to -levelRangeDb. */
   levels?: Float32Array | null;
   levelRangeDb?: number;
 }) {

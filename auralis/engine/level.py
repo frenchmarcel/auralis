@@ -1,11 +1,12 @@
-"""Absolute levels: SPL at the receiver, A weighting, strength factor G.
-Convention: the pressure IR is 1/d on the direct path ("pressure at 1 m"
-reference); SPL_b = SPL_1m,b + 10 log10(E_b), G_b = 10 log10(E_b) + 20."""
+"""Absolute levels: SPL at the receiver, A and C weighting, strength G."""
 from __future__ import annotations
 
 import numpy as np
 
 from .bands import CENTERS, N_BANDS
+
+# The pressure IR is 1/d on the direct path ("pressure at 1 m" reference), so
+# SPL_b = SPL_1m,b + 10 log10(E_b) and G_b = 10 log10(E_b) + 20.
 
 # A weighting at the octave centres 125 Hz .. 8 kHz (IEC 61672-1).
 A_WEIGHT_DB = np.array([-16.1, -8.6, -3.2, 0.0, +1.2, +1.0, -1.1])

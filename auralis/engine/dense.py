@@ -1,3 +1,4 @@
+"""Dense empty-box pass of the wave solver for open domains: no index tables, 12 bytes a cell."""
 import ctypes as ct
 
 import numpy as np

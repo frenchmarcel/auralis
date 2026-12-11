@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""STI (IEC 60268-16:2020) against the standard's own compliance cases, the
-lateral-energy metrics J_LF / L_J (ISO 3382-1) and the C weighting."""
+"""STI against the IEC 60268-16 compliance cases, J_LF / L_J (ISO 3382-1), C weighting."""
 
 import os
 import sys

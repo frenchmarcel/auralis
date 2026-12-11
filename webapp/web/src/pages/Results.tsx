@@ -523,7 +523,7 @@ function ResultsBody({
               </div>
               <aside className="results-side">
                 <section className={`card results-3d ${shot.open ? 'screenshot-stage' : ''}`}>
-                  {/* The room as the editor draws it (realistic look, cut-away, Iso), markers on top. */}
+                  {/* The model as the editor draws it (realistic look, cut-away, Iso), markers on top. */}
                   <RoomView scope="results" geometryId={activeSim?.geometry_id ?? null} sim={activeSim}>
                     {(r) => (
                       <>

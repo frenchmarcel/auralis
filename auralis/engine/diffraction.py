@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Edge diffraction (UTD): convex edge extraction, per-band D coefficient, first-order and
-two-edge diffracted events. Amplitude: |D| / sqrt(s' * s * (s' + s)), free field = 1/d."""
+"""Edge diffraction (UTD): edge extraction and diffracted events over one or two edges."""
 
 from __future__ import annotations
 
@@ -20,10 +19,8 @@ _EJP4 = np.exp(1j * np.pi / 4.0)          # e^{+j pi/4}
 _EMJP4 = np.exp(-1j * np.pi / 4.0)
 
 
-# ---------------------------------------------------------------------------
-# Fresnel transition function F(X) = 2j sqrt(X) e^{jX} I(sqrt(X)),
-# I(u) = int_u^inf e^{-j tau^2} d tau -- complex numerical table.
-# ---------------------------------------------------------------------------
+# Fresnel transition function F(X) = 2j sqrt(X) e^{jX} I(sqrt(X)), with
+# I(u) = int_u^inf e^{-j tau^2} d tau, from a complex numerical table.
 
 _F_X = None
 _F_TAB = None
@@ -35,7 +32,7 @@ def _build_fresnel_table():
     umax = np.sqrt(xs[-1])
     tau = np.linspace(0.0, umax, 20000)
     integ = np.exp(-1j * tau * tau)
-    # cumulative primitive from 0 to u (trapezoid rule)
+    # Cumulative integral from 0 to u by the trapezoid rule.
     cum = np.concatenate([[0.0 + 0.0j],
                           np.cumsum(0.5 * (integ[1:] + integ[:-1])
                                     * np.diff(tau))])
@@ -48,7 +45,7 @@ def _build_fresnel_table():
 
 
 def fresnel_F(X):
-    """Complex F(X), X >= 0 (scalar or array)."""
+    """Complex Fresnel transition function F(X) for X >= 0, scalar or array."""
     if _F_TAB is None:
         _build_fresnel_table()
     X = np.asarray(X, dtype=np.float64)
@@ -62,13 +59,12 @@ def fresnel_F(X):
     return out
 
 
-# ---------------------------------------------------------------------------
-# UTD coefficient of a wedge
-# ---------------------------------------------------------------------------
+# UTD coefficient of a wedge.
 
 def _term(beta, sigma, n, kL):
-    """One of the four cot * F terms, limit form near the boundaries.
-    beta: phi -/+ phi0; sigma: +1/-1; kL: k * L (per band, array)."""
+    """One of the four cot * F terms, with its limit form near the boundaries.
+
+    beta is phi -/+ phi0, sigma is +1 or -1, and kL is k * L per band."""
     A = np.pi + sigma * beta
     N = np.round(A / (2.0 * np.pi * n))
     eps = A - 2.0 * np.pi * n * N            # small near a boundary
@@ -82,9 +78,12 @@ def _term(beta, sigma, n, kL):
 
 
 def utd_coefficient(phi, phi0, n, k, L, R0=None, Rn=None):
-    """Per-band diffraction coefficient D (complex). n = air angle / pi;
-    R0, Rn: amplitude reflectances of the faces (None = rigid wedge). For rays oblique to the
-    edge the callers divide it by sin(beta), and L carries sin(beta)^2."""
+    """Complex UTD diffraction coefficient D per band (Kouyoumjian and Pathak).
+
+    n is the air angle over pi. R0 and Rn are the amplitude reflectances of the faces, None
+    for a rigid wedge. For rays oblique to the edge the callers divide D by sin(beta), and L
+    carries sin(beta)^2. The amplitude of a path is |D| / sqrt(s' s (s' + s)), against 1/d
+    in free field."""
     k = np.asarray(k, dtype=np.float64)
     kL = k * max(L, 1e-9)
     one = np.ones(k.shape)
@@ -99,12 +98,11 @@ def utd_coefficient(phi, phi0, n, k, L, R0=None, Rn=None):
     return pref * d
 
 
-# ---------------------------------------------------------------------------
-# Diffracting edge extraction
-# ---------------------------------------------------------------------------
+# Diffracting edge extraction.
 
 @dataclass
 class DiffEdge:
+    """A diffracting edge: a convex wedge, a free border or a merged thin slab."""
     a: np.ndarray          # end points
     b: np.ndarray
     e: np.ndarray          # unit vector a -> b
@@ -116,7 +114,7 @@ class DiffEdge:
     mat0: int              # materials of the two faces
     mat1: int
     thick: float = 0.0     # merged thickness (thin-slab edges)
-    tris: tuple = ()        # its faces' triangles
+    tris: tuple = ()       # triangles of its faces
 
 
 def _quant(v, q=1e-4):
@@ -128,8 +126,10 @@ def extract_edges(scene: SceneData, min_deviation_deg: float = 15.0,
                   min_length: float = 0.02,
                   thin_merge: float = 0.06,
                   max_edges: Optional[int] = None) -> List[DiffEdge]:
-    """Convex edges (and free borders) of the triangle soup: air angle
-    > pi + min_deviation; a single-face border becomes a half-plane."""
+    """Convex edges and free borders of the triangle soup.
+
+    An edge is kept when its air angle exceeds pi + min_deviation. A border with a single face
+    becomes a half-plane."""
     tv = np.asarray(scene.tri_verts, dtype=np.float64)
     tm = np.asarray(scene.tri_mat)
     e1 = tv[:, 1] - tv[:, 0]
@@ -155,7 +155,7 @@ def extract_edges(scene: SceneData, min_deviation_deg: float = 15.0,
     edges: List[DiffEdge] = []
     for key, tris in emap.items():
         if len(tris) > 2:
-            continue                        # non-manifold edge: skipped
+            continue                        # non-manifold edge
         a = np.array(key[0], dtype=np.float64) * 1e-4
         b = np.array(key[1], dtype=np.float64) * 1e-4
         length = float(np.linalg.norm(b - a))
@@ -176,14 +176,14 @@ def extract_edges(scene: SceneData, min_deviation_deg: float = 15.0,
         if f0 is None:
             continue
         t0, n0 = f0
-        # orient e so that e x t0 = +n0 (w0 points to the air side of face 0)
+        # Orient e so that e x t0 = +n0, with w0 on the air side of face 0.
         w0 = np.cross(e, t0)
         if np.dot(w0, n0) < 0.0:
             e = -e
             a, b = b, a
             w0 = -w0
 
-        if len(tris) == 1:                  # free border -> half-plane
+        if len(tris) == 1:                  # free border: a half-plane
             theta = 2.0 * np.pi
             m0 = m1 = int(tm[tris[0]])
         else:
@@ -191,14 +191,12 @@ def extract_edges(scene: SceneData, min_deviation_deg: float = 15.0,
             if f1 is None:
                 continue
             t1, n1 = f1
-            # Starting from t0 and turning toward +w0 (= n0, air side of
-            # face 0), we stay in the air until we meet face 1:
-            # Theta_air = angle of t1 in that direction, directly.
+            # Turning from t0 toward +w0 (n0, the air side of face 0) stays in the air until
+            # face 1, so the air angle is the angle of t1 in that direction.
             phi1 = np.arctan2(np.dot(t1, w0), np.dot(t1, t0))
             theta = phi1 if phi1 > 0.0 else phi1 + 2.0 * np.pi
-            # Orientation check: n1 must face the air arc, that is
-            # phi(n1) = theta - pi/2 (mod 2 pi). Otherwise the geometry
-            # is badly oriented for this edge: skip it.
+            # n1 must face the air arc, phi(n1) = theta - pi/2 (mod 2 pi). Otherwise the
+            # geometry is badly oriented for this edge.
             phin1 = np.arctan2(np.dot(n1, w0), np.dot(n1, t0))
             dchk = (phin1 - (theta - 0.5 * np.pi)) % (2.0 * np.pi)
             if min(dchk, 2.0 * np.pi - dchk) > 0.15:
@@ -219,12 +217,13 @@ def extract_edges(scene: SceneData, min_deviation_deg: float = 15.0,
 
 
 def _drop_embedded(edges: List[DiffEdge], tv, ng) -> List[DiffEdge]:
-    """Leave out the edges that lie on another surface: the foot of a box or a thin screen
-    standing on a ground or a floor, a box set against a wall. Their faces meet that surface in
-    concave corners, so they do not diffract. Kept, they let a ray graze the surface to reach
-    them: behind a 2 cm screen on a ground the foot gave the strongest path, about 10 dB too
-    much. An edge is embedded when at least two of three points along it lie on a triangle
-    that is not one of its own faces."""
+    """Leave out the edges that lie on another surface.
+
+    Examples are the foot of a box or a thin screen standing on a ground or a floor, or a box
+    set against a wall. Their faces meet that surface in concave corners, so they do not
+    diffract. Kept, they let a ray graze the surface to reach them: behind a 2 cm screen on a
+    ground the foot gave the strongest path, about 10 dB too much. An edge is embedded when
+    at least two of three points along it lie on a triangle that is not one of its faces."""
     if not edges:
         return edges
     d_tri = np.einsum("ij,ij->i", ng, tv[:, 0])
@@ -256,8 +255,8 @@ def _drop_embedded(edges: List[DiffEdge], tv, ng) -> List[DiffEdge]:
 
 
 def _merge_thin_pairs(edges: List[DiffEdge], tol: float) -> List[DiffEdge]:
-    """Merge the parallel edge pairs of a THIN slab (wall, screen, door)
-    into a single half-plane edge (n = 2) on the mid-line."""
+    """Merge the parallel edge pairs of a thin slab (wall, screen, door) into one half-plane
+    edge (n = 2) on the mid-line."""
     if tol <= 0.0 or len(edges) < 2:
         return edges
     used = [False] * len(edges)
@@ -277,8 +276,8 @@ def _merge_thin_pairs(edges: List[DiffEdge], tol: float) -> List[DiffEdge]:
             mi = 0.5 * (ei.a + ei.b)
             mj = 0.5 * (ej.a + ej.b)
             gap = mj - mi
-            if float(np.linalg.norm(gap - ei.e * np.dot(gap, ei.e))) > tol                or float(np.linalg.norm(gap)) > tol + 0.5 * abs(
-                       float(np.dot(gap, ei.e))) + tol:
+            if (float(np.linalg.norm(gap - ei.e * np.dot(gap, ei.e))) > tol
+                    or float(np.linalg.norm(gap)) > tol + 0.5 * abs(float(np.dot(gap, ei.e))) + tol):
                 continue
             if not (1.1 < ei.n < 1.9 and 1.1 < ej.n < 1.9):
                 continue
@@ -302,14 +301,12 @@ def _merge_thin_pairs(edges: List[DiffEdge], tol: float) -> List[DiffEdge]:
         slab = slab - e * np.dot(slab, e)
         sn = float(np.linalg.norm(slab))
         slab = slab / sn if sn > 1e-9 else ei.w0
-        # screen-plane direction, away from the edge: among the t0 of the
-        # two original wedges, the one running along the LARGE face
-        # (largest projection off the thickness axis) points into the
-        # slab material -- that is the t0 of the equivalent half-plane.
-        # candidates: the t0 (in-face directions, already turned toward
-        # the material when the face is the large one) and the FLIPPED
-        # w0 (the air normal of a small face -- jamb, lintel -- points to
-        # the opening; its opposite points into the slab).
+        # Direction in the screen plane, away from the edge. Among the candidates, the one
+        # running along the large face (largest projection off the thickness axis) points
+        # into the slab and becomes the t0 of the equivalent half-plane. The candidates are
+        # the t0 of both wedges (in-face directions, already toward the material on the large
+        # face) and the flipped w0. The air normal of a small face (jamb, lintel) points to
+        # the opening, so its opposite points into the slab.
         cands = []
         for tc in (ei.t0, ej.t0, -ei.w0, -ej.w0):
             p = tc - slab * np.dot(tc, slab)
@@ -326,12 +323,10 @@ def _merge_thin_pairs(edges: List[DiffEdge], tol: float) -> List[DiffEdge]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# First-order diffraction events
-# ---------------------------------------------------------------------------
+# First-order diffraction events.
 
 def _angle_in_wedge(v, edge: DiffEdge):
-    """(angle from face 0 through the air, perpendicular radius)."""
+    """Angle of v from face 0 through the air, and its distance from the edge line."""
     vp = v - edge.e * np.dot(v, edge.e)
     r = float(np.linalg.norm(vp))
     if r < 1e-9:
@@ -349,19 +344,20 @@ def compute_diffraction(scene: SceneData, tracer, edges: List[DiffEdge],
                         refl_amp: Optional[np.ndarray] = None,
                         planes=None, tri_plane=None, adm_table=None,
                         spherical: bool = False) -> List[AcousticEvent]:
-    """Source -> edge -> receiver paths (first order), ray-validated.
-    refl_amp: (n_mats, N_BANDS) in AMPLITUDE; None = rigid wedge.
-    planes, tri_plane: also the paths with one reflection on a plane before and/or after the
-    edge, through the image of the source and/or the receiver (a screen on a ground: the
-    four-path model). spherical: exact events, with the complex UTD coefficient and the
-    spherical-wave coefficient of the reflections."""
+    """First-order paths source -> edge -> receiver, validated by ray casts.
+
+    refl_amp is (n_mats, N_BANDS) in amplitude, None for a rigid wedge. With planes and
+    tri_plane, the paths with one reflection on a plane before or after the edge, or both,
+    are added through the image of the source or the receiver. This is the four-path model of
+    a screen on a ground. spherical makes exact events, with the complex UTD coefficient and
+    the spherical-wave coefficient of the reflections."""
     src = np.asarray(src, dtype=np.float64)
     rcv = np.asarray(rcv, dtype=np.float64)
     k = 2.0 * np.pi * np.asarray(CENTERS, dtype=np.float64) / speed_of_sound
     events: List[AcousticEvent] = []
 
     for ed in edges:
-        # Fermat point on the edge line (equal angles with e)
+        # Fermat point on the edge line (equal angles with e).
         zs = float(np.dot(src - ed.a, ed.e))
         zr = float(np.dot(rcv - ed.a, ed.e))
         rs = float(np.linalg.norm((src - ed.a) - ed.e * zs))
@@ -371,7 +367,7 @@ def compute_diffraction(scene: SceneData, tracer, edges: List[DiffEdge],
         z = zs + rs * (zr - zs) / (rs + rr)
         margin = min(0.01, 0.05 * ed.length)
         if z < margin or z > ed.length - margin:
-            continue                         # point off the finite edge
+            continue                         # the point is off the finite edge
         D = ed.a + ed.e * z
 
         vs = src - D
@@ -387,7 +383,7 @@ def compute_diffraction(scene: SceneData, tracer, edges: List[DiffEdge],
             continue
         eps_a = 1e-4
         if not (eps_a < phi0 < ed.theta - eps_a):
-            continue                         # source outside the wedge air
+            continue                         # the source is outside the wedge air
         if not (eps_a < phi < ed.theta - eps_a):
             continue
 
@@ -401,18 +397,17 @@ def compute_diffraction(scene: SceneData, tracer, edges: List[DiffEdge],
             Rn = refl_amp[min(ed.mat1, len(refl_amp) - 1)]
         Dc = utd_coefficient(phi, phi0, ed.n, k, L, R0=R0, Rn=Rn)
         geo = 1.0 / np.sqrt(sp * s * (sp + s))
-        amps = np.abs(Dc) * geo / sinb        # 1/sin(beta): oblique rays (Kouyoumjian, Pathak)
+        amps = np.abs(Dc) * geo / sinb        # 1/sin(beta) for oblique rays (Kouyoumjian, Pathak)
         amps *= np.sqrt(air_energy_factor(sp + s, air_db_per_m))
         if float(amps.max()) < min_amp:
             continue
 
-        # ray-casting validation: both segments must be clear (target
-        # nudged into the air along the bisector)
+        # Both segments must be clear. The target is nudged into the air along the bisector.
         half = 0.5 * ed.theta
         bis = ed.t0 * np.cos(half) + ed.w0 * np.sin(half)
         Doff = D + bis * (_EPS * 8.0)
-        # margin on the D side: at least half the merged thickness -- the
-        # slab an equivalent edge stands for must not occlude itself
+        # Margin on the D side of at least half the merged thickness, so the slab that an
+        # equivalent edge stands for does not occlude itself.
         pull = 0.75 * ed.thick + _EPS * 12.0
         ds = Doff - src
         ls = float(np.linalg.norm(ds))
@@ -451,7 +446,7 @@ def _mirror_point(p, pl):
 
 
 def _hits_patch(tracer, start, point, pid, tri_plane):
-    """True when the segment start -> point first meets patch pid, at point."""
+    """True when the segment start -> point first meets patch pid at point."""
     d = point - start
     dist = float(np.linalg.norm(d))
     if dist < 1e-6:
@@ -474,9 +469,10 @@ def _clear(tracer, a, b, pull_b):
 
 def _reflected_diffraction(scene, tracer, edges, src, rcv, air_db_per_m, c, min_amp,
                            refl_amp, planes, tri_plane, adm_table, spherical):
-    """Edge paths with one reflection on a plane before the edge (image source), after it
-    (image receiver) or both, on the same plane. A reflection point must lie on its patch and
-    every leg must be clear."""
+    """Edge paths with one reflection on a plane before the edge, after it, or both.
+
+    Before uses the image source and after the image receiver, on the same plane. A
+    reflection point must lie on its patch and every leg must be clear."""
     from .reflection import band_R_mag
     k = 2.0 * np.pi * np.asarray(CENTERS, dtype=np.float64) / c
     refl = np.sqrt(scene.reflectance())
@@ -488,8 +484,8 @@ def _reflected_diffraction(scene, tracer, edges, src, rcv, air_db_per_m, c, min_
             continue                     # the plane must face both
         s_img, r_img = _mirror_point(src, pl), _mirror_point(rcv, pl)
         for ed in edges:
-            # an edge lying on the plane (the foot of a screen, the rim of the ground) has
-            # no image path
+            # An edge lying on the plane (the foot of a screen, the rim of the ground) has no
+            # image path.
             if (abs(float(np.dot(pl.normal, ed.a)) - pl.d) < 1e-3
                     or abs(float(np.dot(pl.normal, ed.b)) - pl.d) < 1e-3):
                 continue
@@ -535,7 +531,7 @@ def _one_path(ed, sv, rv, src, rcv, img_s, img_r, pid, pl, k, tracer, tri_plane,
     pull = 0.75 * ed.thick + _EPS * 12.0
     bounces, pts = [], [np.asarray(D, float).copy()]
     mat = pl.material
-    # source side: src -> (P on the plane) -> D
+    # Source side: src -> (P on the plane) -> D.
     if img_s:
         den = float(np.dot(nrm, D - sv))
         if abs(den) < 1e-9:
@@ -554,7 +550,7 @@ def _one_path(ed, sv, rv, src, rcv, img_s, img_r, pid, pl, k, tracer, tri_plane,
         if not _clear(tracer, src, Doff, pull):
             return None
         emit = (D - src) / sp
-    # receiver side: D -> (Q on the plane) -> rcv
+    # Receiver side: D -> (Q on the plane) -> rcv.
     if img_r:
         den = float(np.dot(nrm, rv - D))
         if abs(den) < 1e-9:
@@ -580,7 +576,7 @@ def _one_path(ed, sv, rv, src, rcv, img_s, img_r, pid, pl, k, tracer, tri_plane,
         R0 = refl_amp[min(ed.mat0, len(refl_amp) - 1)]
         Rn = refl_amp[min(ed.mat1, len(refl_amp) - 1)]
     Dc = utd_coefficient(phi, phi0, ed.n, k, L, R0=R0, Rn=Rn)
-    amps = np.abs(Dc) / np.sqrt(sp * s * (sp + s)) / sinb   # 1/sin(beta): oblique rays
+    amps = np.abs(Dc) / np.sqrt(sp * s * (sp + s)) / sinb   # 1/sin(beta) for oblique rays
     amps *= np.sqrt(air_energy_factor(sp + s, air_db_per_m))
     inc = None
     if adm_table is not None:
@@ -601,9 +597,7 @@ def _one_path(ed, sv, rv, src, rcv, img_s, img_r, pid, pl, k, tracer, tri_plane,
                          wedge=(phi, phi0, ed.n, L, R0, Rn, float(c)), incoherent=inc)
 
 
-# ---------------------------------------------------------------------------
-# Second order: paths over two edges (thick screens, double barriers)
-# ---------------------------------------------------------------------------
+# Second order: paths over two edges (thick screens, double barriers).
 # The coefficient is the uniform double-diffraction solution of Albani, Capolino, Maci and
 # Tiberio (IEEE Trans. Antennas Propag. 45(2), 1997, eqs. 14-23, hard faces), extended to
 # edges that do not share a face. A plain product of two UTD coefficients fails when the
@@ -617,12 +611,12 @@ _PARALLEL = 1.0 - 1e-4     # |e1 . e2| of two edges taken as parallel
 
 
 def gen_fresnel(x, y):
-    """Generalized Fresnel integral G(x, y) = y/(2 pi) e^{jx^2} int_x^inf e^{-jt^2}/(t^2+y^2) dt,
-    x >= 0, any real y (arrays broadcast).
+    """Generalised Fresnel integral G(x, y) = y/(2 pi) e^{jx^2} int_x^inf e^{-jt^2}/(t^2+y^2) dt.
 
-    Gauss quadrature on the ray t = x + s e^{-j pi/4}, where the integrand decays without
-    oscillating. The substitution s = eps sinh(u) resolves the pole near t = 0 when x and y are
-    both small. Absolute error below 1e-7."""
+    For x >= 0 and any real y, with arrays broadcast. Gauss quadrature on the ray
+    t = x + s e^{-j pi/4}, where the integrand decays without oscillating. The substitution
+    s = eps sinh(u) resolves the pole near t = 0 when x and y are both small. Absolute error
+    below 1e-7."""
     x, y = np.broadcast_arrays(np.asarray(x, dtype=np.float64),
                                np.asarray(y, dtype=np.float64))
     xs, ys = x[..., None], y[..., None]
@@ -639,8 +633,10 @@ def gen_fresnel(x, y):
 
 
 def _fresnel_F_full(X):
-    """F(X) over the whole range: the table, its asymptotic series above it (where fresnel_F
-    returns 1) and its two-term expansion near zero (where the table is clipped)."""
+    """F(X) over the whole range.
+
+    The table in its range, the asymptotic series above it (where fresnel_F returns 1), and
+    the two-term expansion near zero (where the table is clipped)."""
     X = np.asarray(X, dtype=np.float64)
     out = fresnel_F(X)
     big = X >= 30.0
@@ -658,9 +654,9 @@ def _fresnel_F_full(X):
 def double_transition(a, b, w):
     """Transition function T(a, b, w) of two coupled edges (Albani et al. 1997, eq. 19).
 
-    a, b >= 0 are the distance parameters of the two edges on the shadow side, w in [0, 1) their
-    coupling. T = F(a^2) F(b^2) at w = 0 (the UTD product), and stays within 2e-3 of it once
-    min(a, b) >= 4, where the product is used."""
+    a, b >= 0 are the distance parameters of the two edges on the shadow side, and w in [0, 1)
+    their coupling. T = F(a^2) F(b^2) at w = 0 (the UTD product). It stays within 2e-3 of the
+    product once min(a, b) >= 4, where the product is used."""
     a, b = np.broadcast_arrays(np.asarray(a, dtype=np.float64),
                                np.asarray(b, dtype=np.float64))
     out = _fresnel_F_full(a * a) * _fresnel_F_full(b * b)
@@ -675,15 +671,17 @@ def double_transition(a, b, w):
 
 
 def _utd_terms(phi, phi0, n):
-    """The four UTD terms of a wedge: cot((pi + s beta)/2n), the distance factor
-    sqrt(2) |sin(eps/2)| (its square is the a of Kouyoumjian and Pathak) and the face whose
-    reflectance weighs the term (0 none, 1 face n, 2 face 0). Same terms as utd_coefficient."""
+    """The four UTD terms of a wedge, the same as in utd_coefficient.
+
+    Each is (cot((pi + s beta)/2n), the distance factor sqrt(2) |sin(eps/2)|, the face whose
+    reflectance weighs the term). The square of the distance factor is the a of Kouyoumjian
+    and Pathak. The face is 0 for none, 1 for face n and 2 for face 0."""
     out = []
     for beta, sigma, face in ((phi - phi0, 1.0, 0), (phi - phi0, -1.0, 0),
                               (phi + phi0, 1.0, 1), (phi + phi0, -1.0, 2)):
         A = np.pi + sigma * beta
         eps = A - 2.0 * np.pi * n * np.round(A / (2.0 * np.pi * n))
-        if abs(eps) < 1e-7:              # on a boundary: the side the field comes from
+        if abs(eps) < 1e-7:              # on a boundary, take the side the field comes from
             eps = 1e-7 if eps >= 0.0 else -1e-7
         out.append((1.0 / np.tan(eps / (2.0 * n)), np.sqrt(2.0) * abs(np.sin(0.5 * eps)), face))
     return out
@@ -692,11 +690,12 @@ def _utd_terms(phi, phi0, n):
 def double_coefficient(first, second, k, L1, L2, w, half):
     """Complex coefficient D12 of a path over two edges, per wavenumber k (array).
 
-    first = (phi, phi0, n, R0, Rn) of the edge on the source side, phi toward the second edge;
-    second = (phi, phi0, n, R0, Rn) of the other one, phi0 toward the first edge. R0, Rn are
-    face reflectances (None = rigid). L1, L2: distance parameters of the two edges, w their
-    coupling, half: the connecting ray runs along a face of both (a thick screen's top). The
-    field of a unit point source is D12 e^{-jks} / sqrt(s' s12 s2 (s' + s12 + s2))."""
+    first is (phi, phi0, n, R0, Rn) of the edge on the source side, with phi toward the
+    second edge. second is the same for the other edge, with phi0 toward the first edge. R0
+    and Rn are face reflectances, None if rigid. L1 and L2 are the distance parameters of the
+    two edges and w their coupling. half is set when the connecting ray runs along a face of
+    both (the top of a thick screen). The field of a unit point source is
+    D12 e^{-jks} / sqrt(s' s12 s2 (s' + s12 + s2))."""
     k = np.asarray(k, dtype=np.float64)
     one = np.ones(k.shape)
 
@@ -708,7 +707,7 @@ def double_coefficient(first, second, k, L1, L2, w, half):
     t1, t2 = _utd_terms(*first[:3]), _utd_terms(*second[:3])
     w1, w2 = weights(first), weights(second)
     s1, s2 = np.sqrt(k * max(L1, 1e-12)), np.sqrt(k * max(L2, 1e-12))
-    # the 16 term pairs in one call: (16, n_k)
+    # The 16 term pairs in one call, (16, n_k).
     a = np.array([s1 * a1 for _c1, a1, _f1 in t1 for _t in t2])
     b = np.array([s2 * a2 for _t in t1 for _c2, a2, _f2 in t2])
     wt = np.array([(c1 * c2) * w1[f1] * w2[f2] for c1, _a1, f1 in t1 for c2, _a2, f2 in t2])
@@ -731,9 +730,11 @@ class EdgePairWedge:
     between: bool = False   # one of its reflections lies between the two edges
 
     def coefficient(self, k, R=None):
-        """D12 at wavenumbers k for oblique rays: each edge's coefficient has a 1/sin(beta)
-        (Kouyoumjian and Pathak), checked against the exact solution of a point source along
-        a long thick screen. R maps a per-band reflectance to the k grid (None = as is)."""
+        """D12 at wavenumbers k for oblique rays.
+
+        Each edge's coefficient gets a 1/sin(beta) (Kouyoumjian and Pathak), checked against
+        the exact solution of a point source along a long thick screen. R maps a per-band
+        reflectance to the k grid, None to keep it as is."""
         f, s = self.first, self.second
         if R is not None:
             f = f[:3] + tuple(None if r is None else R(r) for r in f[3:])
@@ -742,10 +743,11 @@ class EdgePairWedge:
                 / (self.sinb * self.sinb))
 
     def spectrum(self, fq, interp):
-        """(D12 on the frequency grid fq, |D12| at the band centres). D12 k is evaluated once,
-        on a grid of 16 points per octave from 1 Hz to 32 kHz, and interpolated: the
-        generalized Fresnel integral is too slow for the thousands of bins of a long filter,
-        which asks for several grids."""
+        """D12 on the frequency grid fq, and |D12| at the band centres.
+
+        D12 k is evaluated once on a grid of 16 points per octave from 1 Hz to 32 kHz, then
+        interpolated. The generalised Fresnel integral is too slow for the thousands of bins
+        of a long filter, which asks for several grids."""
         grid = getattr(self, "_grid", None)
         if grid is None:
             fg = np.geomspace(1.0, 32768.0, 16 * 15 + 1)
@@ -780,7 +782,7 @@ def _edge_pairs(edges: List[DiffEdge], graze: float = 0.01):
             d = e2.a - e1.a
             gap = d - e1.e * float(np.dot(d, e1.e))
             if float(np.linalg.norm(gap)) < 1e-3:
-                continue                      # same line
+                continue                      # the same line
             p12, _ = _angle_in_wedge(gap, e1)
             p21, _ = _angle_in_wedge(-gap, e2)
             if p12 is None or p21 is None or _along_sheet(p12, e1) or _along_sheet(p21, e2):
@@ -816,14 +818,16 @@ def edge_pairs(scene: SceneData, max_edges: Optional[int] = None):
 
 
 def _along_sheet(phi, ed: DiffEdge, tol=1e-4):
-    """True when phi runs along the face of a half-plane edge: on the sheet itself, or inside
-    the thin slab the edge stands for. Ray casts cannot see such a leg (it never crosses a
-    face): it would join the borders of a ground plate, or the ends of a slab, through it."""
+    """True when phi runs along the face of a half-plane edge.
+
+    That is on the sheet itself, or inside the thin slab the edge stands for. Ray casts
+    cannot see such a leg, since it never crosses a face. It would join the borders of a
+    ground plate, or the ends of a slab, through it."""
     return ed.n > 2.0 - 1e-6 and (phi <= tol or phi >= ed.theta - tol)
 
 
 def _face_snap(phi, theta, tol=1e-4):
-    """phi on a face (0 or theta) within tol: (snapped angle, True)."""
+    """Snap phi to a face (0 or theta) within tol: (angle, True when snapped)."""
     if phi <= tol or phi >= 2.0 * np.pi - tol:
         return 0.0, True
     if abs(phi - theta) <= tol:
@@ -837,9 +841,11 @@ def _mirror_line(ed: DiffEdge, pl):
 
 
 def _pair_path(e1, e2, sv, rv, img2=None):
-    """Points of the stationary path sv -> edge 1 -> edge 2 -> rv over two parallel edges, in
-    the unfolded frame where edge 2 may be mirrored (img2 = its (a, b)): (q1, q2, sin beta, the
-    perpendicular distances r1, ell, r2), or None when a point falls off its edge."""
+    """Points of the stationary path sv -> edge 1 -> edge 2 -> rv over two parallel edges.
+
+    Works in the unfolded frame where edge 2 may be mirrored (img2 holds its (a, b)). Returns
+    (q1, q2, sin beta, (r1, ell, r2) perpendicular distances), or None when a point falls off
+    its edge."""
     a2 = e2.a if img2 is None else img2[0]
     b2 = e2.b if img2 is None else img2[1]
     e = e1.e
@@ -854,7 +860,7 @@ def _pair_path(e1, e2, sv, rv, img2=None):
         return None
     u = r1 + ell + r2
     zs, zr = float(np.dot(sv, e)), float(np.dot(rv, e))
-    # the unfolded path is straight: along the edges, z grows in proportion to the distance
+    # The unfolded path is straight, so z along the edges grows in proportion to the distance.
     z1 = zs + (zr - zs) * r1 / u
     z2 = zs + (zr - zs) * (r1 + ell) / u
     l2 = float(np.linalg.norm(b2 - a2))
@@ -868,11 +874,12 @@ def _pair_path(e1, e2, sv, rv, img2=None):
 
 
 def _leg_clear(tracer, a, b, ed_a=None, ed_b=None):
-    """True when nothing blocks a -> b. An end may be just off an edge (ed_a, ed_b): a hit on
-    that edge's own faces is the edge itself, a leg grazing its face or the slab a merged edge
-    stands for (the angle tests keep out the legs from behind a face). A fixed margin along
-    the ray would both hide a crossing near the edge and block a steep leg that clips the
-    slab corner."""
+    """True when nothing blocks a -> b.
+
+    An end may lie just off an edge (ed_a, ed_b). A hit on that edge's own faces is then the
+    edge itself: a leg grazing its face, or the slab a merged edge stands for. The angle tests
+    keep out the legs from behind a face. A fixed margin along the ray would both hide a
+    crossing near the edge and block a steep leg that clips the slab corner."""
     d = b - a
     dist = float(np.linalg.norm(d))
     if dist <= _EPS * 12.0:
@@ -890,13 +897,13 @@ def _leg_clear(tracer, a, b, ed_a=None, ed_b=None):
         if own is None:
             return False
         if own is ed_b and own is not ed_a:
-            return True              # the far end itself: nothing before it
+            return True              # the far end itself, with nothing before it
         t0 += t_hit + _EPS           # past the near end's own slab
     return False
 
 
 def _on_patch(tracer, P, nrm, pid, tri_plane):
-    """True when P lies on patch pid (nrm: the plane normal on the air side)."""
+    """True when P lies on patch pid. nrm is the plane normal on the air side."""
     tri, t_hit, _n = tracer.cast(P + nrm * 0.01, -nrm, 0.02)
     return tri >= 0 and int(tri_plane[tri]) == pid and abs(t_hit - 0.01) <= 5e-3
 
@@ -909,7 +916,7 @@ def _edge_offset(ed: DiffEdge, q):
 
 
 def _inside_air(edges: List[DiffEdge], pts: np.ndarray) -> np.ndarray:
-    """inside[e, p]: point p lies strictly inside the air wedge of edge e."""
+    """Boolean inside[e, p]: point p lies strictly inside the air wedge of edge e."""
     A = np.array([e.a for e in edges])
     E = np.array([e.e for e in edges])
     v = pts[None, :, :] - A[:, None, :]
@@ -926,16 +933,16 @@ def compute_double_diffraction(scene: SceneData, tracer, edges: List[DiffEdge], 
                                refl_amp: Optional[np.ndarray] = None, planes=None,
                                tri_plane=None, adm_table=None, spherical: bool = False,
                                pairs=None, between: bool = True) -> List[AcousticEvent]:
-    """Paths over two parallel edges (source -> edge 1 -> edge 2 -> receiver), ray-validated:
-    over a thick screen, a wall top or two screens in a row.
+    """Paths over two parallel edges, source -> edge 1 -> edge 2 -> receiver, ray-validated.
 
-    With planes and tri_plane, also the paths with one reflection on a plane before the first
-    edge, after the second, or both (four paths on a ground), and with between, on the ground
-    between two screens too (eight). Over five cases of two screens against exact and wave
-    solutions, the eight paths gave a mean error of 1.5 dB (worst 5.2 dB), the four 1.6 dB
-    (worst 5.7 dB). spherical: exact events with the complex coefficient and the
-    spherical-wave reflection coefficient. pairs: the result of _edge_pairs(edges), to reuse
-    between calls."""
+    They cross a thick screen, a wall top or two screens in a row. With planes and tri_plane,
+    the paths with one reflection on a plane before the first edge, after the second, or both
+    are added (four paths on a ground). With between, so are those reflected on the ground
+    between two screens (eight paths). Over five cases of two screens, against exact and wave
+    solutions, the eight paths gave a mean error of 1.5 dB (worst 5.2 dB) and the four
+    1.6 dB (worst 5.7 dB). spherical makes exact events with the complex coefficient and the
+    spherical-wave reflection coefficient. pairs is the result of _edge_pairs(edges), to
+    reuse between calls."""
     src = np.asarray(src, dtype=np.float64)
     rcv = np.asarray(rcv, dtype=np.float64)
     c = float(speed_of_sound)
@@ -947,8 +954,8 @@ def compute_double_diffraction(scene: SceneData, tracer, edges: List[DiffEdge], 
     refl = np.sqrt(scene.reflectance())
     planes = planes or []
     n_pl = len(planes)
-    # cheap necessary conditions first, for every edge and every (image) end point: a path
-    # needs its source in the air of its first edge and its receiver in that of its second
+    # Cheap necessary conditions first, for every edge and every end point or image. A path
+    # needs its source in the air of its first edge and its receiver in that of its second.
     pts = [src, rcv] + [_mirror_point(src, pl) for pl in planes] \
         + [_mirror_point(rcv, pl) for pl in planes]
     inside = _inside_air(edges, np.array(pts))
@@ -960,7 +967,7 @@ def compute_double_diffraction(scene: SceneData, tracer, edges: List[DiffEdge], 
         side = np.where(ds > 0.0, 1.0, -1.0)
         da = np.array([e.a for e in edges]) @ nrm.T - dd
         db = np.array([e.b for e in edges]) @ nrm.T - dd
-        # an edge on the plane has no image path; both edges stand on the air side
+        # An edge on the plane has no image path, and both edges must be on the air side.
         ok_e = (np.abs(da) >= 1e-3) & (np.abs(db) >= 1e-3) & (side * da > 0.0)
         par = np.abs(np.array([e.e for e in edges]) @ nrm.T) < 1e-3
         usable = [p for p in range(n_pl) if ds[p] * dr[p] > 0.0
@@ -999,9 +1006,10 @@ def compute_double_diffraction(scene: SceneData, tracer, edges: List[DiffEdge], 
 
 
 def _on_both_edges(edges, cand, pts, planes):
-    """The stationary points of the candidate paths, for all of them at once (as _pair_path
-    does for one): (mask of those whose two points fall on their finite edges, q1, q2,
-    sin beta). Candidates reflected between the edges are kept for _pair_path."""
+    """Stationary points of all candidate paths at once, as _pair_path does for one.
+
+    Returns (mask of those whose two points fall on their finite edges, q1, q2, sin beta).
+    Candidates reflected between the edges stay in the mask for _pair_path."""
     n_pl = len(planes)
     i, j, p, s_, m_, r_ = cand.T
     A = np.array([e.a for e in edges])
@@ -1036,15 +1044,17 @@ def _on_both_edges(edges, cand, pts, planes):
 
 def _pair_event(scene, tracer, e1, e2, src, rcv, var, planes, tri_plane, k, c, air_db_per_m,
                 min_amp, refl_amp, refl, adm_table, spherical, geo=None):
-    """One path over the edge pair (e1, e2); var = (plane id, reflection before e1, between
-    the edges, after e2) on that plane; geo = (q1, q2, sin beta) when already known. The ray
-    tests come first: most candidates fail there."""
+    """One path over the edge pair (e1, e2).
+
+    var is (plane id, reflection before e1, between the edges, after e2) on that plane. geo is
+    (q1, q2, sin beta) when already known. The ray tests come first, since most candidates
+    fail there."""
     pid, img_s, img_m, img_r = var
     pl = planes[pid] if pid is not None else None
     mir = (lambda p: _mirror_point(p, pl)) if pl is not None else (lambda p: p)
     sv = mir(src) if img_s else src
     rv_real = mir(rcv) if img_r else rcv
-    rv = mir(rv_real) if img_m else rv_real          # in the frame unfolded at the middle
+    rv = mir(rv_real) if img_m else rv_real          # frame unfolded at the middle bounce
     if geo is None:
         res = _pair_path(e1, e2, sv, rv, _mirror_line(e2, pl) if img_m else None)
         if res is None:
@@ -1074,7 +1084,7 @@ def _pair_event(scene, tracer, e1, e2, src, rcv, var, planes, tri_plane, k, c, a
         t = (pl.d - float(np.dot(pl.normal, a))) / den
         return (a + t * (b - a) if 0.0 < t < 1.0 else None), abs(den) / float(np.linalg.norm(b - a))
 
-    # source side
+    # Source side.
     if img_s:
         P, cs = cross(sv, q1)
         if P is None or not _hits_patch(tracer, src, P, pid, tri_plane) \
@@ -1087,7 +1097,7 @@ def _pair_event(scene, tracer, e1, e2, src, rcv, var, planes, tri_plane, k, c, a
         if not _leg_clear(tracer, src, o1, None, e1):
             return None
         emit = q1 - src
-    # between the edges
+    # Between the edges.
     if img_m:
         P, cs = cross(q1, q2u)
         if P is None or not _on_patch(tracer, P, nrm, pid, tri_plane) \
@@ -1098,7 +1108,7 @@ def _pair_event(scene, tracer, e1, e2, src, rcv, var, planes, tri_plane, k, c, a
         pts.insert(len(pts) - 1, P)
     elif not _leg_clear(tracer, o1, o2, e1, e2):
         return None
-    # receiver side
+    # Receiver side.
     if img_r:
         P, cs = cross(q2, rv_real)
         if P is None or not _hits_patch(tracer, rcv, P, pid, tri_plane) \

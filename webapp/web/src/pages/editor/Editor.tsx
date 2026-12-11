@@ -103,7 +103,7 @@ function covered(meshes: THREE.Object3D[], p: THREE.Vector3): boolean {
 export function blockingReasons(sim: Simulation, v: Validation | null): string[] {
   if (!v) return ['Validation not loaded yet'];
   if (v.ok_to_run) return [];
-  // The server's own wording wins when it sends it (field not in API.md).
+  // The server's own wording wins when it sends it.
   if (v.blocking && v.blocking.length) return v.blocking;
   const r: string[] = [];
   if (v.unassigned_layers.length) {
@@ -175,7 +175,7 @@ export function Editor({ simId }: { simId: string }) {
   const [selPoint, setSelPoint] = useState<{ kind: PointKind; id: string } | null>(null);
   const [selWp, setSelWp] = useState<WaypointRef | null>(null);
   const [drawPath, setDrawPath] = useState<{ kind: PointKind; id: string } | null>(null);
-  /** Sources/Receivers "from surface": each click on a room surface adds a point offset along its normal. */
+  /** Sources/Receivers "from surface": each click on a surface adds a point offset along its normal. */
   const [surfacePick, setSurfacePick] = useState<{ kind: PointKind; distance: number; dir?: Vec3 | null } | null>(null);
   /** Sources/Receivers "Corner…": clicks collect up to three surfaces; the panel sets the offsets. */
   const [cornerPick, setCornerPick] = useState<{ kind: PointKind; distance: number } | null>(null);
@@ -1111,7 +1111,7 @@ export function Editor({ simId }: { simId: string }) {
     else if (placeId) ghostBus.current([e.point.x, e.point.y, e.point.z]);
   });
 
-  /** First intersection along the ray on a floor-like face: horizontal, in the lower 40 % of the room. */
+  /** First intersection along the ray on a floor-like face: horizontal, in the lower 40 % of the model. */
   const floorHit = (e: ThreeEvent<MouseEvent | PointerEvent>): Vec3 | null => {
     if (!bounds) return null;
     const zMax = bounds.min[2] + 0.4 * Math.max(bounds.size[2], 0.5);
@@ -1238,7 +1238,7 @@ export function Editor({ simId }: { simId: string }) {
     gizmoAt.current = Date.now();
   });
 
-  // ---- right-click menus: layers (3D view and Materials list) and points (3D view) ----
+  // Right-click menus: layers (3D view and Materials list) and points (3D view).
   const picking = !!(placeId || stagePick || drawPath || gridPick || surfacePick || cornerPick);
   const layerEntries = (name: string): ContextEntry[] => {
     // the action covers the selection when the clicked layer is part of it

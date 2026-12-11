@@ -1,10 +1,10 @@
+"""Draw the two engine diagrams of the README and the docs as SVG."""
+
 import html
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_FIGS = HERE
-PAGE = None          # --page <file.html>: also write a page with both figures inline
 LH = 14
 
 FILE_STYLE = """<style>
@@ -219,84 +219,17 @@ FIGS = [("engine_overview", "Auralis engine overview", overview(),
          "key frames and cross-faded, and the diffuse background of the street or the room.")]
 
 
-PAGE_TMPL = """<title>Auralis engine diagrams</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@400;500&display=swap">
-<style>
-/* layout: two signal-flow plates as they will sit in the repository README */
-:root {
-  --paper: #f6f8fa; --plate: #ffffff; --ink: #1f2328; --muted: #59636e;
-  --rule: #d0d7de; --wave: #0969da; --geo: #bc4c00;
-  --sans: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
-  --label: "IBM Plex Sans Condensed", "Arial Narrow", Helvetica, Arial, sans-serif;
-}
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --paper: #010409; --plate: #0d1117; --ink: #e6edf3; --muted: #9198a1;
-  --rule: #30363d; --wave: #58a6ff; --geo: #f0883e; color-scheme: dark } }
-:root[data-theme="dark"] {
-  --paper: #010409; --plate: #0d1117; --ink: #e6edf3; --muted: #9198a1;
-  --rule: #30363d; --wave: #58a6ff; --geo: #f0883e; color-scheme: dark }
-body { background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 16px;
-  line-height: 1.55; padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 36px 56px; }
-main { max-width: 1200px; margin: 0 auto; display: grid; gap: 40px; }
-header { display: grid; gap: 8px; max-width: 760px; }
-h1 { font-size: 1.9rem; font-weight: 600; margin: 0; text-wrap: balance; }
-header p { margin: 0; color: var(--muted); }
-.fig { display: grid; gap: 10px; }
-.fig h2 { font-size: 1.25rem; font-weight: 600; margin: 0; }
-.scroll { overflow-x: auto; background: var(--plate); border: 1px solid var(--rule);
-  border-radius: 6px; padding: 14px 10px; }
-.dg { display: block; width: 100%; min-width: 880px; height: auto; }
-.dg text { font-family: var(--label); font-size: 12.5px; fill: var(--ink); }
-.dg text.t1 { font-weight: 500; }
-.dg text.lab, .dg text.note { font-size: 11.5px; fill: var(--muted); }
-.dg text.note { font-style: italic; }
-.dg .box { fill: var(--plate); stroke: var(--ink); stroke-width: 1.2; }
-.dg .box.wv { stroke: var(--wave); stroke-width: 1.6; }
-.dg .box.gm { stroke: var(--geo); stroke-width: 1.6; }
-.dg .dash { fill: none; stroke: var(--ink); stroke-width: 1.1; stroke-dasharray: 6 4; }
-.dg .ln { fill: none; stroke: var(--ink); stroke-width: 1.3; }
-.dg .ln.wv { stroke: var(--wave); } .dg .ln.gm { stroke: var(--geo); }
-.dg .ln.dl { stroke-dasharray: 5 4; }
-.dg .ah { fill: var(--ink); } .dg .ah.wv { fill: var(--wave); } .dg .ah.gm { fill: var(--geo); }
-.cap { margin: 0; max-width: 72ch; }
-code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9em; }
-footer { color: var(--muted); font-size: 14px; max-width: 72ch; }
-</style>
-<main>
-<header>
-  <h1>Auralis engine diagrams</h1>
-  <p>The two figures of the repository README, in English: the engine as a whole, and the
-  signal chain that renders moving sources.</p>
-</header>
-%FIGS%
-<footer>Repository files: <code>figures/engine_overview.svg</code> and
-<code>figures/auralisation_moving.svg</code> (they follow the reader's light or dark theme on
-GitHub).</footer>
-</main>
-"""
-
-
 def main():
     """Write figures/engine_overview.svg and figures/auralisation_moving.svg (README, light or
-    dark with the reader's theme), their light copies in docs/figures/ (Read the Docs); with
-    --page <file.html>, also a page holding both figures inline."""
-    page = sys.argv[sys.argv.index("--page") + 1] if "--page" in sys.argv else PAGE
-    blocks = []
+    dark with the reader's theme) and their light copies in docs/figures/ (Read the Docs)."""
     docs_figs = os.path.join(os.path.dirname(REPO_FIGS), "docs", "figures")
     os.makedirs(docs_figs, exist_ok=True)
-    for stem, title, fig, cap in FIGS:
+    for stem, title, fig, _cap in FIGS:
         with open(os.path.join(REPO_FIGS, stem + ".svg"), "w", encoding="utf-8") as fh:
             fh.write(fig.standalone(title))
         # the Read the Docs theme is always light: a light copy for docs/
         with open(os.path.join(docs_figs, stem + ".svg"), "w", encoding="utf-8") as fh:
             fh.write(fig.standalone(title, light_only=True))
-        blocks.append('<section class="fig"><h2>%s</h2><div class="scroll">%s</div>'
-                      '<p class="cap">%s</p></section>' % (esc(title), fig.inline(), esc(cap)))
-    if page:
-        with open(page, "w", encoding="utf-8") as fh:
-            fh.write(PAGE_TMPL.replace("%FIGS%", "\n".join(blocks)))
 
 
 if __name__ == "__main__":

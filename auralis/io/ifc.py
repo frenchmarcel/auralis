@@ -132,7 +132,7 @@ def read_ifc(path, exclude=DEFAULT_EXCLUDE, space=None):
     comma-separated string or a list of them: the closed shell of the space (or of the
     spaces joined into one room), its normals into the air, each face labelled by the
     nearest included element's layer. Spaces that touch are open to each other where they
-    touch; an opening element between two chosen spaces is an open passage, unless a
+    touch. An opening element between two chosen spaces is an open passage, unless a
     window fills it. None reads the building elements themselves."""
     model = require("ifcopenshell").open(path)
     geom = require("ifcopenshell.geom")

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Dense empty-grid pass of open domains against the indexed grid, on one device and split."""
 import ctypes
 import os
 import sys

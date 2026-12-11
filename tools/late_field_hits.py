@@ -1,6 +1,4 @@
-"""Diagnostic ray tracer (the engine's reflection rule, one band, no air): every wall hit
-with its time, material, incidence and energy, to see how the late field meets each
-surface: python tools/late_field_hits.py <manifest.json> [out.npz]"""
+"""Diagnostic ray tracer that logs every wall hit, to see how the late field meets each surface."""
 import json
 import os
 import sys
@@ -14,6 +12,8 @@ from auralis.engine.geometry import NumpyRaycaster
 
 B = 3   # 1 kHz
 def run(man_path, n_rays=6000, t_max=1.5, seed=1):
+    """Trace with the engine's reflection rule, one band, no air: time, material, incidence and
+    energy of each hit."""
     man = json.load(open(man_path)); base = os.path.dirname(man_path)
     sc = build_scene(man, base)
     rc = NumpyRaycaster(sc)
@@ -72,6 +72,7 @@ def report(rec, area, alpha, names, n_rays):
           "%.2f m; decay T %.2f s" % ((E[k] * alpha[m[k]]).sum() / E[k].sum(), abar, mfp, -60 / slope))
 
 
+# usage: python tools/late_field_hits.py <manifest.json> [out.npz]
 if __name__ == "__main__":
     t0 = time.time()
     sc, rec, area, alpha = run(os.path.abspath(sys.argv[1]))

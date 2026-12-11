@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""BRAS bench - fundamental scenes (RS1, extensible to RS5/6/7).
-Full-wave in an open domain (CPML); the metric is TF differences
-between conditions (Pearson). Dependency: h5py (SOFA reading).
+"""BRAS bench of the fundamental scenes (RS1, reused by RS5-RS7): full-wave FDTD, open domain.
+The metric is the Pearson correlation of TF differences between conditions. Needs h5py.
 """
 import argparse
 import os
@@ -20,8 +18,8 @@ import bras_style                                   # noqa: E402 (shared style)
 
 C_SCENE1 = 343.6      # 20.3 C (BRAS documentation)
 
-# ERRATUM scene 01: the SOFA heights do not match the official scene
-# descriptions (labelled diagrams, skp and obj, which prevail per
+# Scene 01 erratum: the SOFA heights do not match the official scene
+# descriptions (labelled diagrams, skp and obj, which prevail according to
 # Documentation.pdf). The ReceiverPosition heights of each SOFA file
 # belong to another sub-scene (Rigid carries the Diffuse heights,
 # Absorbing the Rigid ones, Diffuse the Absorbing ones), and the
@@ -45,8 +43,8 @@ SCENE1_LIFT = {"rigid": 0.0, "absorbing": 0.0, "diffuse": 0.240,
 ABSORBER_PATCH = (3.397, 7.603, 0.881, 5.087)
 # Plane 12 mm MDF of the slats, 125 Hz-8 kHz.
 SLAT_ALPHA_MDF = (0.05, 0.05, 0.05, 0.05, 0.04, 0.04, 0.04)
-# The generic "Wooden chair" preset another tool used for the diffuser of this scene
-# (125 Hz-8 kHz). Not BRAS data: for comparison runs only.
+# The generic "Wooden chair" preset that another tool used for the diffuser of this scene
+# (125 Hz-8 kHz). Not BRAS data, for comparison runs only.
 SLAT_ALPHA_WOODEN_CHAIR = (0.06, 0.07, 0.10, 0.11, 0.12, 0.12, 0.12)
 
 
@@ -63,7 +61,7 @@ def _alpha7(text):
 def fix_scene1_positions(pairs_dict, condition="rigid", lift=True):
     """Replace the SOFA heights of scene 01 by those of the scene
     description of `condition`. lift=False keeps the Rigid heights for
-    every condition (the geometry used before the lift was known)."""
+    every condition (the geometry without the lift)."""
     dz = SCENE1_LIFT.get(condition.lower(), 0.0) if lift else 0.0
     out = {}
     for key, (src, mic, ir, fs) in pairs_dict.items():
@@ -102,7 +100,7 @@ def scene1_source_point(src, pair, dz):
     return src + dz * up / np.linalg.norm(up)
 
 
-# ---------------------------------------------------------------- SOFA
+# SOFA reading
 def load_sofa(scene_dir, condition):
     """Measured positions and IRs of one condition. Returns a
     dict 'LSi-MPj' -> (src(3,), mic(3,), ir(n,), fs)."""
@@ -136,7 +134,7 @@ def load_sofa(scene_dir, condition):
     return out
 
 
-# ------------------------------------------------------ scene builders
+# Scene builders
 def scene01(condition, domain, rockfon=None, diffuse_phase="low",
             diffuse_full=False, slat_width=0.120, slat_alpha=None,
             absorber_patch=False):
@@ -158,10 +156,9 @@ def scene01(condition, domain, rockfon=None, diffuse_phase="low",
     if condition.lower() == "rigid":
         pass
     elif condition.lower() == "absorbing":
-        # PHYSICAL model (Miki, rigid backing) fitted on the
-        # multi-angle alphas: the reflection PHASE then comes out
-        # right by construction (an alpha-only fit is blind to phase,
-        # unusable for an interference bench).
+        # Physical model (Miki, rigid backing) fitted on the multi-angle
+        # alphas, so the reflection phase comes out right. An alpha-only
+        # fit is blind to phase, unusable for an interference bench.
         rock = {"layers": [{"model": "miki", "sigma": 127128.0, "d": 0.020}]}
         s.mat_phys = [rock]
         if absorber_patch:
@@ -196,9 +193,9 @@ def scene01(condition, domain, rockfon=None, diffuse_phase="low",
         # reflection point (5.5, 2.985).
         tvs = [tv[0], tv[1]]
         mats = [0, 0]
-        # slats TRUNCATED to the domain extent: past the margin the
-        # world is absorbed by the CPML anyway, a consistent
-        # approximation, tolerated by the difference metric.
+        # slats cut to the domain extent: past the margin the CPML
+        # absorbs everything anyway, and the difference metric
+        # tolerates the cut.
         if diffuse_full:
             yb0, yb1 = 0.915, 0.915 + 4.14
         else:
@@ -264,7 +261,7 @@ def rockfon_gamma(csv_dir):
     return (float(gi), np.asarray(Ab[:2]), np.asarray(l[:2]))
 
 
-# ---------------------------------------------------------- processing
+# Processing
 def direct_index(x, fs, hint=None):
     """Index of the direct sound: first clear onset (>1/4 of the max).
     hint: expected index, local search around it."""
@@ -384,7 +381,7 @@ def _write_report(args, rows):
     print("[bench] report -> %s , %s" % (txt_path, csv_path))
 
 
-# -------------------------------------------------------------- bench
+# Bench
 def run_pair(scene, src, mic, fs, fc, dur, engine, max_cells):
     ir, info = run_low_band(scene, src, mic if np.ndim(mic) > 1
                             else [np.asarray(mic)], fs=fs,
@@ -485,8 +482,8 @@ def main():
                             % (args.npz_prefix, cond, pair))
 
     def do_one(cond, pair):
-        """ONE simulation (condition, pair) -> npz. Runs in the
-        current process (worker mode or --no-subprocess)."""
+        """One simulation (condition, pair) -> npz, in the current
+        process (worker mode or --no-subprocess)."""
         meas0 = measured(args.conditions[0])
         measC = measured(cond)
         s_, m_, ref, fs = measC[pair]
@@ -497,8 +494,8 @@ def main():
                min(src[1], mic[1]) - args.margin,
                max(src[1], mic[1]) + args.margin)
         if args.diffuse_full:
-            # floor and domain enclose the real structure + a ring,
-            # for ALL conditions: the difference only cancels the edge
+            # floor and domain enclose the real structure plus a ring
+            # for all conditions: the difference only cancels the edge
             # artifacts if the domains coincide
             dom = (min(dom[0], 3.505 - 0.45),
                    max(dom[1], 7.498 + 0.45),
@@ -514,7 +511,7 @@ def main():
                             args.win + 0.015, args.engine,
                             args.max_cells)
         i0s = direct_index(ir, fs)
-        # time anchor: the direct sound of the FIRST condition
+        # time anchor: the direct sound of the first condition
         anchor = direct_index(meas0[pair][2], fs)
         i0r = anchor if cond == args.conditions[0] else             direct_index(ref, fs, hint=anchor)
         frs, S = windowed_tf(ir, fs, i0s, t_win=args.win)
@@ -540,15 +537,15 @@ def main():
     # condition)
     avail = {c: set(load_sofa(args.scene_dir, c).keys())
              for c in args.conditions}
-    # --report-only: pairs skipped for lack of npz (we still report on
-    # the cached ones instead of dropping the whole report)
+    # --report-only skips the pairs without npz and reports on the
+    # cached ones instead of dropping the whole report
     report_only_missing = set()
 
     def cached_positions_match(z, cond, pair):
         """An npz is reusable only if it was computed with the positions
-        this run uses. Caches without stored positions predate the lift
-        and the woofer offset: Rigid heights for every condition, source
-        at the BRAS point."""
+        this run uses. Caches without stored positions were computed
+        without the lift and the woofer offset: Rigid heights for every
+        condition, source at the BRAS point."""
         mic = measured(cond)[pair][1]
         src = sim_source(cond, pair)
         if "src" in z and "mic" in z:
@@ -662,7 +659,6 @@ def main():
         tfs_sim, tfs_ref = run_tier(args.npz_prefix, args.fc,
                                     args.fmin, fmax,
                                     args.diffuse_full)
-    # TF figures per (condition, pair)
     if not args.no_plots:
         for (cond, pair), (g_, ds_) in tfs_sim.items():
             _, dr_ = tfs_ref[(cond, pair)]
@@ -673,10 +669,10 @@ def main():
                   g_, [(dr_ + off_r, "measured", "-"),
                        (ds_ + off_s, "Auralis", "--")],
                   "TF %s %s" % (cond, pair))
-    # differences between conditions (the priority metric).
-    # In two-tier mode: difference computed PER TIER (run gains cancel
-    # out there with no re-levelling) then stitched, so no artificial
-    # step at the junction.
+    # Differences between conditions, the main metric. In two-tier mode
+    # the difference is taken per tier (run gains cancel there without
+    # re-levelling) and then stitched, so there is no step at the
+    # junction.
     def diff_pair(c0, c1, pair):
         if not args.two_tier:
             g, s0 = tfs_sim[(c0, pair)]
@@ -716,7 +712,7 @@ def main():
 
     if len(args.conditions) >= 2:
         c0 = args.conditions[0]
-        report = []                       # rows of the RS1 report
+        report = []
         for c1 in args.conditions[1:]:
             for pair in args.pairs:
                 if not args.two_tier and (

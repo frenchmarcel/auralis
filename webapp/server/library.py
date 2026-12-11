@@ -53,7 +53,8 @@ class Library:
 
     def add_local(self, library, key, name, category, absorption, scattering, source,
                   description="", a63=None):
-        """Idempotent: the same `key` (e.g. 'musikverein:9') always maps to one material."""
+        """Add a material from local data once: the same `key` (e.g. 'musikverein:9') always
+        maps to one material."""
         mid = "%s:%s" % (library, key)
         for m in self.local:
             if m["id"] == mid:
@@ -88,10 +89,12 @@ class Library:
 
     def add_custom(self, name, category, description, absorption, scattering, physical=None,
                    a63=None, thirds=None):
-        """a63: optional 63 Hz alpha, used by the wave band only. thirds: optional
-        {"f", "alpha"} third-octave table; the octaves are then the means of its thirds (as
-        the BRAS bench), and the wave band follows the table. Names are unique among your
-        materials (case and extra spaces ignored)."""
+        """Add a user material. Names are unique among the user's materials (case and extra
+        spaces ignored).
+
+        a63: optional 63 Hz alpha, used by the wave band only. thirds: optional {"f", "alpha"}
+        third-octave table. The octaves are then the means of its thirds, as in the BRAS bench,
+        and the wave band follows the table."""
         if thirds is not None:
             if physical:
                 raise ValueError("a physical material defines its own curve: no third-octave "
@@ -151,7 +154,6 @@ class Library:
         self._mark_issued(int(mid.split(":")[1]))
         self._save()
 
-    # -- ids, rename, duplicate ------------------------------------------------
     @property
     def _seq_path(self):
         return os.path.join(os.path.dirname(self.custom_path), "materials_custom_seq.json")

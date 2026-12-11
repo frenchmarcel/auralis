@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Coherent sum of sources: pressure IRs added with a gain, a delay and a
-polarity per source - a loudspeaker system, an ensemble played as one source."""
+"""Coherent sum of sources (gain, delay and polarity each), e.g. a loudspeaker system."""
 from __future__ import annotations
 
 import hashlib
@@ -23,8 +22,10 @@ def _shift(x, n):
 
 
 def combine(results_dir, meta, sources, receiver_id, settings):
-    """sources = [{"source_id", "gain_db", "delay_ms", "polarity" (+1/-1)}]. Returns
-    (key, {"metrics", "fs", ...}); the summed IRs are cached in results/combined/<key>/."""
+    """Sum the pressure IRs of `sources` at one receiver and measure the sum.
+
+    sources: [{"source_id", "gain_db", "delay_ms", "polarity" (+1/-1)}]. Returns
+    (key, {"metrics", "fs", ...}). The summed IRs are cached in results/combined/<key>/."""
     if not sources:
         raise ValueError("no source to combine")
     clean = []
@@ -44,7 +45,7 @@ def combine(results_dir, meta, sources, receiver_id, settings):
     sti_mode = settings.get("sti_mode") or "talker"
     key_items = [receiver_id, clean, settings.get("speech_effort"),
                  settings.get("background_noise")]
-    if sti_mode != "talker":                # talker sums keep the keys of their cached files
+    if sti_mode != "talker":                # talker sums keep their existing cache keys
         key_items.append(sti_mode)
     key = hashlib.sha1(json.dumps(key_items).encode()).hexdigest()[:12]
     out_dir = os.path.join(results_dir, "combined", key)
@@ -67,8 +68,8 @@ def combine(results_dir, meta, sources, receiver_id, settings):
     m = rm.band_metrics(omni_sum, fs)
     met = {k: _clean_list(m[k]) for k in ("T20", "T30", "EDT", "C50", "C80", "D50")}
     met["Ts_ms"] = _clean_list(m["Ts"])
-    # level: energy of the summed omni IR relative to each source's own (G, SPL known
-    # per pair): the sum's band energy over the reference pair's band energy, in dB
+    # G and SPL are known per pair: shift those of the first source by the band energy of
+    # the summed omni IR over its own, in dB
     ref = next(p for p in meta["pairs"] if p["source_id"] == clean[0]["source_id"]
                and p["receiver_id"] == receiver_id)
     ref_o = _omni(results_dir, clean[0]["source_id"], receiver_id)

@@ -19,7 +19,7 @@ from auralis.engine import fdtd as F  # noqa: E402
 C = 343.0
 FIG_DIR = os.path.join(ROOT, "docs", "figures", "verification")
 
-# light theme, three categorical slots and a dark ink for the exact solutions
+# light theme: three series colours and a dark ink for the exact solutions
 INK, INK2, GRID = "#191919", "#666666", "#e4e4e4"
 S1, S2, S3 = "#257de0", "#f47230", "#00b894"
 
@@ -74,9 +74,7 @@ JOBS = [1]                    # worker processes of the slow exact references (-
 DIRS = {"axis": (1, 0, 0), "face diagonal": (1, 1, 0), "body diagonal": (1, 1, 1)}
 
 
-# ---------------------------------------------------------------------------------------------
 # 1. Wave solver: point source in free field
-# ---------------------------------------------------------------------------------------------
 
 def case_free_field(quick=False):
     """Empty grid at the engine's step for a 500 Hz transition, the engine's pulse and
@@ -152,9 +150,7 @@ def plot_free_field(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 2. Wave solver: modes of a rigid box
-# ---------------------------------------------------------------------------------------------
 
 BOX = (4.0, 3.0, 2.5)
 CONF = {"default": dict(conformal=True, conformal_aniso=False),
@@ -264,9 +260,7 @@ def plot_box_modes(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 3. Wave solver: locally reacting wall, point source (spherical-wave reflection)
-# ---------------------------------------------------------------------------------------------
 
 def case_wall_reflection(quick=False):
     """A plane of real normalised admittance beta on a grid face, a point source 1 m above
@@ -346,9 +340,7 @@ def plot_wall_reflection(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 4. Both solvers: ground effect over a porous ground (Weyl-Van der Pol)
-# ---------------------------------------------------------------------------------------------
 
 def case_ground_effect(quick=False):
     """Point source 1 m and receiver 1.5 m above a Nord2000 ground (ground_effect_check):
@@ -430,9 +422,7 @@ def plot_ground_effect(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 5. Geometrical solver: edge diffraction against boundary elements
-# ---------------------------------------------------------------------------------------------
 
 def case_edge_bem(quick=False):
     """Long rigid screens 3 m high on a rigid ground (edge_bem_reference): a thin screen and a
@@ -508,9 +498,7 @@ def plot_edge_bem(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 6. Wave solver: Helmholtz resonance through a slot thinner than a cell
-# ---------------------------------------------------------------------------------------------
 
 def case_helmholtz(quick=False):
     """Two closed rooms of 1 x 0.8 x 0.8 m joined by a full-height slot narrower than the
@@ -568,9 +556,7 @@ def plot_helmholtz(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 7. Geometrical solver: exact image sources and radiosity
-# ---------------------------------------------------------------------------------------------
 
 def case_ga_exact(quick=False):
     """Box 20 x 15 x 8 m at 1 kHz with air (ga_reference_box): specular walls against image
@@ -628,9 +614,7 @@ def plot_ga_exact(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 8. Wave solver: reciprocity
-# ---------------------------------------------------------------------------------------------
 
 def case_reciprocity(quick=False):
     """Source and receiver swapped, both near walls, in a 5 x 4 x 2.7 m room with a box and
@@ -687,9 +671,7 @@ def plot_reciprocity(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 9. The joint: Waterhouse correction of the geometrical level against the wave band
-# ---------------------------------------------------------------------------------------------
 
 def case_waterhouse(quick=False, out_dir="verification_out"):
     """Strength G from the geometrical solver alone, without and with the Waterhouse

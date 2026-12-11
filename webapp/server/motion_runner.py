@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Animated binaural render (moving sources and/or receiver) in its own process.
-Usage: python -m webapp.server.motion_runner <store_root> <simulation_id> <render_id>
-Same protocol as runner.py: progress lines '@@{json}', the rest is the engine log."""
+"""Animated binaural render (moving sources or receiver), run in its own process."""
 from __future__ import annotations
 
 import json
@@ -34,6 +32,10 @@ from webapp.server.runner import choose_engine, emit             # noqa: E402
 from webapp.server.store import Store                             # noqa: E402
 
 def run(store_root, mid, rid):
+    """Render `rid` of simulation `mid`, with the progress protocol of runner.emit.
+
+    Command line: python -m webapp.server.motion_runner <store_root> <simulation_id> <render_id>
+    """
     store = Store(store_root)
     rdir = store.motion_dir(mid, rid)
     with open(os.path.join(rdir, "request.json"), encoding="utf-8") as fh:
@@ -94,7 +96,7 @@ def render(req, geometry, mesh, library, closure, rdir):
     cfg.fs = fs
     n = int(round(duration * fs))
     by_id = {x["id"]: x for x in sim["sources"] + sim["receivers"]}
-    t_end = duration           # positions are held after the end, while the room decays
+    t_end = duration           # positions are held after the end, while the response decays
     xs = [soundlib._resample(x, f, fs) for x, f in tracks]
     # a strip may start later in its recording (offset_s: several sources sharing one
     # recording then play different passages); continuous sounds (traffic, crowds) shorter
@@ -104,7 +106,7 @@ def render(req, geometry, mesh, library, closure, rdir):
     xs = [soundlib.loop_to(x, n, fs) if st.get("loop") and len(x) < n else x
           for st, x in zip(strips, xs)]
     noise = _background(req, sim)
-    if noise is not None:          # in pascals: the tracks become speech at the vocal effort
+    if noise is not None:          # absolute levels (Pa): tracks become speech at the effort
         xs = [x * soundlib.speech_gain(x, fs, noise["speech_dba_1m"]) for x in xs]
     turns = None
     if req.get("turn_taking"):
@@ -115,7 +117,7 @@ def render(req, geometry, mesh, library, closure, rdir):
     for st, x in zip(strips, xs):
         src = by_id[st["source_id"]]
         eq = sourceeq.clean_eq(src.get("eq_db"))
-        if eq is not None:              # the source's per-octave EQ, on its signal
+        if eq is not None:
             x = sourceeq.filter_ir(x, sourceeq.eq_fir(eq, fs))
         ms = MovingSource(name=src["id"], trajectory=trajlib.engine_trajectory(src, by_id, t_end),
                           gain_db=float(src.get("gain_db", 0.0)) + float(st.get("gain_db", 0.0)),
@@ -129,8 +131,8 @@ def render(req, geometry, mesh, library, closure, rdir):
                       doppler=bool(req.get("doppler", True)),
                       tail_rays=req.get("tail_rays") or None,
                       wave=simlib.uses_wave(sim["settings"]),
-                      # the wave band's run cap when source and listener both move (64 by
-                      # default: a laptop); a big node can afford every key frame
+                      # cap on the wave runs when source and listener both move: 64 suits
+                      # a laptop, a large GPU node can afford every key frame
                       wave_max_runs=max(2, int(req.get("wave_max_runs", 64))))
     names = {s["source_id"]: by_id[s["source_id"]]["name"] for s in strips}
 
@@ -142,7 +144,6 @@ def render(req, geometry, mesh, library, closure, rdir):
     mix, info = render_scene_moving(scene, pairs, mr, mc, progress=progress, keep_tracks=True)
     bed = None
     if noise is not None and noise.get("recording"):
-        # a recorded ambience as the diffuse bed (settings.background_recording)
         rec, rfs = soundlib.load_sound(noise["recording"])
         bed = soundlib.diffuse_recording(soundlib._resample(rec, rfs, fs), len(mix), fs,
                                          noise["dba"], config_speed_of_sound(cfg))
@@ -163,7 +164,7 @@ def render(req, geometry, mesh, library, closure, rdir):
     head = heads.HEADS.get(sim["settings"].get("head", "model"), {})
     if head.get("credit"):                       # a measured head: its licence asks for credit
         credits.append(head["credit"])
-    if noise is not None and noise.get("credit"):          # a recorded ambience
+    if noise is not None and noise.get("credit"):
         credits.append(noise["credit"])
     with open(os.path.join(rdir, "credits.txt"), "w", encoding="utf-8") as fh:
         fh.write("Auralis animated binaural render - %d sources, receiver %s\n\n"

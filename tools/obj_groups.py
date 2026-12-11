@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""X-ray of the material groups of an OBJ: per `usemtl`, area, dominant
-normal orientation, height range and extent.
-
-Usage:
-    python3 tools/obj_groups.py CR2_RIR.obj
-"""
+"""Area, normal, height and extent of each material group of an OBJ: python3 tools/obj_groups.py file.obj"""
 from __future__ import annotations
 
 import sys
@@ -54,8 +49,7 @@ def analyse(path):
         print("%-10s %6d %9.2f      %.2f %.2f %.2f %18s"
               % (name, len(f), area, nmean[0], nmean[1], nmean[2],
                  "%.2f..%.2f" % (zlo, zhi)))
-    # suggestion: floor / ceiling from the z normal and the height, then
-    # the verticals sorted by area (plaster >> concrete/windows usually)
+    # floor and ceiling from the z normal and the height, then the verticals by area
     horiz = [i for i in infos if i[3][2] > 0.7]
     vert = [i for i in infos if i[3][2] <= 0.7]
     print()

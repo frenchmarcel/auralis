@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Auralis: hybrid wave and ray room acoustics (API loaded on first use, engine: auralis.engine)."""
+"""Auralis: hybrid wave and ray acoustics of rooms and open scenes (engine: auralis.engine)."""
 
 __version__ = "0.1.0.dev0"
 

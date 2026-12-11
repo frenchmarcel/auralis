@@ -23,7 +23,7 @@ export const PART_LABELS: Record<ResultPart, string> = { hybrid: 'Hybrid', geo: 
 /** The parameters the server gives per solver; the others exist for the hybrid result only. */
 export const SOLVER_KEYS: SolverMetricKey[] = ['T20', 'T30', 'EDT', 'C50', 'C80', 'D50', 'Ts_ms'];
 
-/** Whether every pair has the geometrical and wave parts (wave-solver runs, v0.6+). */
+/** Whether every pair has the geometrical and wave parts (runs with a wave band). */
 export function hasSplit(pairs: ResultPair[]): boolean {
   return pairs.length > 0 && pairs.every((p) => !!p.metrics?.by_solver?.geo && !!p.metrics?.by_solver?.wave);
 }

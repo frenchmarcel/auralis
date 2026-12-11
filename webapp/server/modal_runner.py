@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Forced-response (modal) maps in their own process: the wave solver's transfer
-function at chosen frequencies on every point of a receiver grid, for one source.
-Usage: python -m webapp.server.modal_runner <store_root> <simulation_id> <task_id>"""
+"""Forced-response (modal) maps of a receiver grid, computed in their own process."""
 from __future__ import annotations
 
 import json
@@ -31,6 +29,10 @@ MAX_HZ = 1000.0
 
 
 def run(store_root, mid, rid):
+    """Wave-solver transfer function of one source at the requested frequencies on a grid.
+
+    Command line: python -m webapp.server.modal_runner <store_root> <simulation_id> <task_id>
+    """
     store = Store(store_root)
     d = store.task_dir(mid, "modal", rid)
     with open(os.path.join(d, "request.json"), encoding="utf-8") as fh:

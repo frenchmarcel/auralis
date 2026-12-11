@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Extract the source/receiver pairs of a BRAS SOFA for bras_bench.
-Requires h5py; prints the pairs as JSON or injects them via --into.
+"""Extracts the source/receiver pairs of a BRAS SOFA file for bras_bench.
+Prints the pairs as JSON or writes them into a manifest with --into. Needs h5py.
 """
 from __future__ import annotations
 

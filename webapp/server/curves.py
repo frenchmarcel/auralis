@@ -32,9 +32,11 @@ def _r(a, nd=5):
 
 
 def curves(ir, fs, scale, fr_smoothing=0, omni=None):
-    """ir: (n, 2) raw binaural IR; omni: the omnidirectional IR (ambisonic W) when the
-    run produced it - EDC and frequency response then use it, as the parameters do
-    (otherwise the mean of the ears); scale: common normalisation."""
+    """Plot data of one result: decimated IR, EDC per octave, frequency response.
+
+    ir: (n, 2) raw binaural IR. omni: the omnidirectional IR (ambisonic W) when the run made
+    one. The EDC and the frequency response use it, as the parameters do, else the mean of
+    the ears. scale: the normalisation shared by all results."""
     if fr_smoothing not in SMOOTHINGS:
         raise ValueError("fr_smoothing must be one of %s" % (SMOOTHINGS,))
     ir = np.asarray(ir, dtype=np.float64) * scale

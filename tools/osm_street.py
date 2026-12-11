@@ -1,7 +1,4 @@
-"""OpenStreetMap buildings -> a street scene: footprints extruded to heights derived from their
-storey counts, a ground plane, in a local frame whose x axis follows a named street.
-python tools/osm_street.py overpass.json --street "Rue Réaumur" --x -70 250 --y 50 --out dir
-Data: (c) OpenStreetMap contributors, ODbL."""
+"""OpenStreetMap buildings to a street scene. Data: (c) OpenStreetMap contributors, ODbL."""
 import argparse
 import json
 import math
@@ -9,7 +6,7 @@ import os
 
 import numpy as np
 
-# Storey heights of a Parisian apartment building (ASSUMED, typical Haussmann values; OSM gives
+# Storey heights of a Parisian apartment building (assumed, typical Haussmann values; OSM gives
 # storey counts, not metres here): a tall ground floor, then regular floors; a mansard storey
 # adds less than a full floor because it is set back under the roof.
 GROUND_FLOOR_M = 4.0
@@ -20,7 +17,7 @@ DEFAULT_LEVELS = 6           # most common value of the area when a building has
 
 def load(path):
     """(nodes, ways): building multipolygon relations become ways whose node ring is their
-    OUTER outline (their courtyards, the inner rings, are filled: a closed courtyard reaches
+    outer outline (their courtyards, the inner rings, are filled: a closed courtyard reaches
     the street only over the roofs)."""
     d = json.load(open(path, encoding="utf-8"))
     nodes = {e["id"]: (e["lat"], e["lon"]) for e in d["elements"] if e["type"] == "node"}
@@ -255,6 +252,8 @@ def street_lines(nodes, ways, frame, xr, ymax, kinds=("primary", "secondary", "t
 
 
 def main():
+    """Extrude the footprints to heights from their storey counts and add a ground plane, in a local
+    frame whose x axis follows the named street."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("osm")
     ap.add_argument("--street", default="Rue Réaumur")

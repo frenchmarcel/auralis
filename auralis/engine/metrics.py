@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Room-acoustics metrics from band echograms (ISO 3382 style) and an
-EAX-like summary (DecayTime, DecayHFRatio, reflection / reverb delays)."""
+"""ISO 3382 metrics from band echograms, and an EAX-style summary of the response."""
 
 from __future__ import annotations
 
@@ -127,10 +126,9 @@ DIR_WINDOW_BINS = 21
 def smoothed_directions(hist, dirs, win=DIR_WINDOW_BINS):
     """(fraction (n_bins,), unit direction (n_bins, 3)) of the echogram's mean arrival.
 
-    Smoothed over a sliding window of `win` bins. Per 1 ms bin, the mean of few
-    deposits is biased towards 1 (0.20 per bin against 0.047 over 21 bins in a
-    9 x 6 m room, decaying as 1/sqrt(window)), which makes the late field look far
-    more directional than it is."""
+    Smoothed over a sliding window of `win` bins. The mean of the few deposits of one
+    1 ms bin is biased towards 1 (0.20 per bin against 0.047 over 21 bins in a 9 x 6 m
+    room), which makes the late field look far more directional than it is."""
     e = hist.sum(axis=0)
     n_bins = len(e)
     if dirs is None:
@@ -148,7 +146,7 @@ def smoothed_directions(hist, dirs, win=DIR_WINDOW_BINS):
 
 
 def lateral_metrics(hist, dirs, events, bin_dt, src, rcv):
-    """J_LF and L_J per band (ISO 3382-1) from the DIRECTIONAL energy of the
+    """J_LF and L_J per band (ISO 3382-1) from the directional energy of the
     geometrical solver: the figure-of-eight points sideways, its null towards the
     source (horizontal plane). Deterministic events weigh cos^2 of their exact
     direction; each stochastic bin is modelled as its mean direction for the

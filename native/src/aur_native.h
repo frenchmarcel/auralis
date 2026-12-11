@@ -90,7 +90,7 @@ AUR_API int32_t aur_trace2(const AurScene* scene,
                            float* out_dir,
                            double* out_stats);
 
-/* The 15 monomials of degree 4 of an arrival direction u, in this order (ABI 2.9, CUDA 2.11):
+/* The 15 monomials of degree 4 of an arrival direction u, in this order:
  * x4 y4 z4 x3y x3z y3x y3z z3x z3y x2y2 x2z2 y2z2 x2yz y2xz z2xy. Their energy-weighted sums
  * hold the even directional moments of the late field up to degree 4 (|u| = 1). */
 #define AUR_N_MOMENTS4 15
@@ -126,7 +126,7 @@ AUR_API int32_t aur_raycast(const AurScene* scene,
  * nb[n_air*6] neighbour indices (n_air = ghost cell at zero pressure),
  * per-cell coefficients c_now/c_old/c_nb (Kowalczyk-van Walstijn scheme).
  * Source/receiver taps padded to 8 (ghost index, zero weight); out[n_steps*n_rec].
- * Index arrays are int32 (ABI 2.0): callers refuse an older library. Returns 0 on success. */
+ * Index arrays are int32. Returns 0 on success. */
 AUR_API int32_t aur_fdtd_run(const int32_t* nb,
                              const float* c_now, const float* c_old,
                              const float* c_nb, int64_t n_air,
@@ -188,9 +188,9 @@ AUR_API int32_t aur_grid_donate(const int32_t* n, const uint8_t* air, const doub
                                 int32_t smooth_sweeps, double t_diff, double* phi,
                                 uint8_t* orphan, int32_t n_threads);
 
-/* Faster conformal path (ABI 2.7, additive): the wall faces written straight into face_w with
- * the cell slab added to frac, and the donation without diffusion with its split by axis,
- * both without grid-sized temporaries.                                                  */
+/* Faster conformal path: the wall faces written straight into face_w with the cell slab added
+ * to frac, and the donation without diffusion with its split by axis, both without grid-sized
+ * temporaries. */
 AUR_API int64_t aur_grid_wall_faces_fw(const double* tv, int32_t n_tri,
                                        const double* origin_center, double dx, const int32_t* n,
                                        const uint8_t* air, int32_t max_walk, double rad_f,
@@ -221,8 +221,8 @@ AUR_API void aur_grid_coefficients(int64_t n_air, double half_lam, double lam2, 
 AUR_API void aur_grid_collar(const int32_t* nb, const int32_t* nb2, int64_t n_air,
                              const uint8_t* pmlm, uint8_t* out, int32_t n_threads);
 
-/* Threaded elementwise passes of FdtdGrid and of the solver's arguments (ABI 2.7): the same
- * values as the numpy expressions they replace.                                           */
+/* Threaded elementwise passes of FdtdGrid and of the solver's arguments: the same values as
+ * the numpy expressions they replace. */
 AUR_API void aur_grid_to_f32(const double* src, int64_t n, float* dst, int32_t n_threads);
 AUR_API void aur_grid_max_scalar(const double* src, int64_t n, double lo, double* dst,
                                  int32_t n_threads);
@@ -249,7 +249,28 @@ AUR_API int64_t aur_grid_pml_axis2(const int32_t* cells, const int32_t* nb, int6
                                    int32_t* locp, int32_t* nbm, int32_t* nbp, double* us,
                                    int32_t n_threads);
 
-/* "<library name> <major>.<minor>.<patch>"; callers parse the last word.   */
+/* "<library name> <major>.<minor>.<patch>"; callers parse the last word. Versions after 2.0
+ * are additive: callers probe a symbol, or compare major.minor where only behaviour changed.
+ * Both libraries:
+ *   2.0  FDTD index arrays are int32 (callers refuse an older library)
+ *   2.1  aur_fdtd_run5
+ *   2.2  aur_trace2
+ *   2.3  aur_fdtd_progress
+ * libauralis (auralis-native):
+ *   2.4  aur_grid_voxelize, _flood, _fine_fraction, _wall_faces, _donate
+ *   2.5  aur_grid_structure, _pml_axis, _collar
+ *   2.6  aur_grid_wall_list
+ *   2.7  every other aur_grid_* function
+ *   2.8  order mask value 2 (4th order up to the walls) in aur_fdtd_run4 / run5
+ *   2.9  aur_trace3
+ * CUDA libraries (auralis-cuda, auralis-cuda-emu; no 2.4):
+ *   2.5  aur_fdtd_run4m
+ *   2.6  aur_fdtd_session4m_create, _run, _destroy
+ *   2.7  aur_fdtd_run5m, aur_fdtd_session5m_create
+ *   2.8  aur_fdtd_dense_empty(_m), aur_fdtd_slabs_create / _add, aur_fdtd_session6m_run
+ *   2.9  order mask value 2 in every FDTD kernel
+ *   2.10 aur_fdtd_slabs_map, aur_fdtd_slabs_bytes
+ *   2.11 aur_trace3 */
 AUR_API const char* aur_version(void);
 
 #ifdef __cplusplus

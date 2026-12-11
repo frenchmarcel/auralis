@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Source directivities: engine presets, the measured BRAS sources (built in, CC BY-SA 4.0),
-imports (engine JSON, CSV, AES69 SOFA, Odeon .SO8) and the local Odeon patterns (read in
-place, never copied). The engine's model is
-axisymmetric: imports are averaged in rings around the axis and the lost asymmetry is reported.
-CLF .CF2 has no public specification, so it is not read."""
+"""Source directivities: engine presets, BRAS sources, imported files, local Odeon patterns."""
 from __future__ import annotations
 
 import json
@@ -167,13 +163,15 @@ def load(root, did):
 
 
 def read_so8(data):
-    """Odeon .SO8 pattern -> (table (NB, N_THETA) energy re on-axis, asymmetry dB,
-    on-axis SPL at 1 m per band or None). Layout derived from the files
-    (power-normalised patterns integrate to 1 within 0.4 %, talkers radiate forward,
-    the French horn backward): a 16-byte header, then 705 records of 8 octave levels
-    (63 Hz - 8 kHz, dB): the total power level, a second record (not used), and a
-    37 x 19 grid - roll angle about the source axis 0..360 deg by 10 (360 = 0), polar
-    angle 180 - 10 j from the axis (j = 18 on axis). 63 Hz is dropped (engine bands)."""
+    """Read an Odeon .SO8 pattern: (table (NB, N_THETA) energy re on axis, asymmetry dB,
+    on-axis SPL at 1 m per band or None).
+
+    The layout was derived from the files themselves: power-normalised patterns integrate
+    to 1 within 0.4 %, talkers radiate forward, the French horn backward. A 16-byte header,
+    then 705 records of 8 octave levels (63 Hz to 8 kHz, dB): the total power level, a
+    second record (not used), and a 37 x 19 grid. Rows are the roll angle about the source
+    axis, 0 to 360 deg by 10 (360 = 0). Columns are the polar angle 180 - 10 j from the axis
+    (j = 18 on axis). 63 Hz is dropped, as the engine starts at 125 Hz."""
     v = np.frombuffer(data[16:], dtype="<f4")
     if len(v) != 705 * 8:
         raise ValueError(".SO8: %d values, 5640 expected" % len(v))
@@ -332,8 +330,12 @@ def _ring_table(theta_deg, energy):
 
 
 def import_file(root, path, name, original_name, category=None, maker=None):
-    """Import a directivity file into the store. `category` and `maker` (optional) feed the
-    library's search; without a category it is guessed from the name."""
+    """Import a directivity file into the store: engine JSON, CSV, AES69 SOFA or Odeon .SO8.
+
+    The engine's model is axisymmetric, so the data are averaged in rings about the axis and
+    the lost asymmetry is reported. CLF .CF2 has no public specification and is not read.
+    `category` and `maker` (optional) feed the library's search. Without a category it is
+    guessed from the name."""
     ext = os.path.splitext(original_name)[1].lower()
     notes = []
     spl = None

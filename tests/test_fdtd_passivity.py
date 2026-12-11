@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wall filters must be passive in the grid's DISCRETE time, not only in the
-continuous model. Otherwise near-rigid rooms grow a slow boundary mode."""
+"""Wall filters passive in the grid's discrete time, or near-rigid rooms grow a slow mode."""
 
 import json
 import os
@@ -55,8 +54,7 @@ def test_only_active_walls_are_repaired(capsys):
 @pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "BRAS", "CR2", "CR2_RIR.obj")),
                     reason="CR2 geometry absent")
 def test_validated_cr2_walls_are_untouched():
-    """At the published CR2 configuration no wall is active: the repair never runs,
-    so the validated results are unchanged bit for bit."""
+    """In the CR2 bench configuration no wall is active, so the repair never runs."""
     from auralis.engine.air import speed_of_sound
     from auralis.engine.ir_synthesis import _n_samples
     from auralis.engine.pipeline import _scene_volume_hint, estimate_max_time, eyring_time_hint
@@ -80,7 +78,7 @@ def test_validated_cr2_walls_are_untouched():
 
 
 def test_native_fdtd_reports_its_steps():
-    """ABI 2.3: the native kernels write their current step for a host poller."""
+    """The native kernels write their current step for a host poller."""
     from auralis.engine import native as nat
     if not nat.find_library():
         pytest.skip("no native library")

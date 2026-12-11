@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Run one simulation in its own process (one GPU job at a time, OOM-safe).
-Usage: python -m webapp.server.runner <store_root> <simulation_id>
-Progress goes to stdout as lines '@@{json}'; everything else is the engine log."""
+"""Run one simulation in its own process, so an out-of-memory crash spares the server."""
 from __future__ import annotations
 
 import dataclasses
@@ -43,6 +41,7 @@ GPU_POLL_S = 15
 
 
 def emit(**kw):
+    """Progress line for the job manager: '@@' + JSON. Any other line is the engine log."""
     print("@@" + json.dumps(kw), flush=True)
 
 
@@ -296,7 +295,7 @@ def measure_pair(scene, cfg, s, r, low, radius, eq, label, settings, tmp, progre
         for part in ("geo", "wave"):
             np.save(os.path.join(tmp, "irs", "%s__%s_omni_%s.npy" % (s.name, r.name, part)),
                     np.asarray(res.omni_parts[part], dtype=np.float32))
-    # ISO 3382 parameters on the OMNIDIRECTIONAL IR (ambisonic W): the mean of
+    # ISO 3382 parameters on the omnidirectional IR (ambisonic W): the mean of
     # the two ears is not a pressure (up to 10 % on T30, 2 dB on C80)
     met = pair_parameters(res, settings, s, r)
     short = short_decay_bands(met)
@@ -375,6 +374,10 @@ class PairPool:
 
 
 def run(store_root, mid):
+    """Run simulation `mid` and write its results.
+
+    Command line: python -m webapp.server.runner <store_root> <simulation_id>
+    """
     store = Store(store_root)
     sim = store.get_simulation(mid)
     geometry = store.get_geometry(sim["geometry_id"])

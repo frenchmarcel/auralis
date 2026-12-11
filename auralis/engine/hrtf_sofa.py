@@ -1,6 +1,4 @@
-"""Measured-HRTF loader (.npz from tools/sofa_to_npz.py: ALIGNED ir,
-delay, az_deg/el_deg in SOFA convention -- azimuth +90 = LEFT, fs).
-Interpolation: 3 nearest neighbours, inverse-angle weights."""
+"""Measured HRTF sets (.npz from tools/sofa_to_npz.py), interpolated between directions."""
 from __future__ import annotations
 
 import numpy as np
@@ -48,7 +46,11 @@ def min_phase_fir(mag: np.ndarray, n_taps: int) -> np.ndarray:
 
 
 class HrtfSet:
-    """Measured HRTF set, resampled to the bake rate when opened."""
+    """Measured HRTF set, resampled to the bake rate when opened.
+
+    The npz holds aligned IRs, their delays, fs and the directions in the SOFA convention
+    (azimuth +90 = left). A direction is interpolated from its 3 nearest neighbours with
+    inverse-angle weights."""
 
     def __init__(self, path: str, fs: int):
         z = np.load(path, allow_pickle=False)
@@ -71,7 +73,6 @@ class HrtfSet:
         self._cache = {}
         self._diffuse = None
 
-    # ------------------------------------------------------------------
     def _diffuse_spectra(self, n_fft: int = 2048):
         """Area-weighted spectra over all directions, ear delays included:
         (freqs, S_LL, S_RR, S_LR) on the rfft grid of n_fft (cached)."""
@@ -148,7 +149,6 @@ class HrtfSet:
             self._ear_half = 0.5 * float(d[j])
         return self._ear_half
 
-    # ------------------------------------------------------------------
     def _local_unit(self, direction, basis):
         f, u, r = basis
         d = np.asarray(direction, dtype=np.float64)

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Download the CC0 visual models of the object catalog from Poly Haven
-(glTF, 1k textures) into webapp/assets/visual/ and measure their bounding box.
-Usage: python -m webapp.server.fetch_assets [--force]"""
+"""Download the CC0 visual models of the object catalog from Poly Haven and measure them."""
 from __future__ import annotations
 
 import argparse

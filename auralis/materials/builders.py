@@ -107,7 +107,7 @@ def porous_alpha(model, sigma, thickness_mm, air_gap_mm):
     return poromat.alpha_bands(porous_spec(model, sigma, thickness_mm, air_gap_mm)).tolist()
 
 
-# -- the engine's own physical descriptions (poromat specs) ----------------------------------
+# The engine's own physical descriptions (poromat specs)
 # Accepted ranges: wide enough for real constructions, narrow enough to keep the transfer
 # matrices well conditioned.
 _POROUS = ("miki", "delany_bazley", "jca")
@@ -240,7 +240,7 @@ def spec_curve(spec, f_lo=50.0, f_hi=10000.0, per_octave=12):
     return f, poromat.alpha_diffuse(poromat.normalize_spec(spec), f)
 
 
-# -- alpha in third octaves ------------------------------------------------------------------
+# Alpha in third octaves
 THIRD_TOL = 0.06        # nominal third-octave frequencies are within ~2 % of the exact ones
 NOMINAL_THIRDS = (20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
                   1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000,
@@ -249,7 +249,7 @@ NOMINAL_THIRDS = (20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 40
 
 def octaves_from_thirds(f, alpha):
     """Octave alphas (125 Hz-8 kHz) of a third-octave table: each octave is the mean of its
-    three third octaves, rounded to 3 decimals (as the BRAS bench manifests). Also the 63 Hz
+    three third octaves, rounded to 3 decimals (as in the BRAS bench manifests). Also the 63 Hz
     octave when 50, 63 and 80 Hz are given, else None. Raises when a third is missing."""
     f = np.asarray(f, dtype=float)
     a = np.asarray(alpha, dtype=float)

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Normalize the CR2_RIR.obj materials to the five BRAS categories
-(mat_CR2_floor/ceiling/windows/plaster/concrete) and put the mesh back
-to Z-up. Usage: relabel_cr2_obj.py CR2_RIR.obj [CR2_RIR_fixed.obj]"""
+"""Maps the CR2_RIR.obj materials to the five BRAS categories and turns the mesh to Z-up.
+Usage: relabel_cr2_obj.py CR2_RIR.obj [CR2_RIR_fixed.obj]"""
 import sys
 
 import numpy as np
@@ -32,12 +30,11 @@ def main(src, dst):
             verts.append([float(x) for x in line.split()[1:4]])
     V = np.asarray(verts)
 
-    # --- Orientation: the engine (and classify() below) assume Z-up, floor at Z=0.
-    # A Y-up mesh (e.g. from convert3d.org) fails SILENTLY: the Z-up manifest positions
-    # fall outside the room and the simulation comes out empty. The vertical axis is the
-    # one resting on the floor (min ~ 0, the two others bracketing 0). The mesh is turned
-    # to Z-up by a PROPER rotation (det +1 keeps winding and normals). A plain Y<->Z swap
-    # would be a reflection.
+    # The engine (and classify() below) assume Z-up with the floor at Z=0. A Y-up mesh
+    # (e.g. from convert3d.org) fails silently: the Z-up manifest positions fall outside the
+    # room and the simulation comes out empty. The vertical axis is the one resting on the
+    # floor (min ~ 0, the two others bracketing 0). The mesh is turned by a proper rotation
+    # (det +1 keeps winding and normals). A plain Y<->Z swap would be a reflection.
     vmin, vmax = V.min(axis=0), V.max(axis=0)
     span = vmax - vmin
     floor_like = np.abs(vmin) < 0.05 * span          # min sits on the floor

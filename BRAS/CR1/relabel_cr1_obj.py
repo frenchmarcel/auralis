@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""CR1 room OBJ from the full SketchUp export (skp_to_obj.py without --keep): the official
-DoorAngle1 model leaves one concrete wall without material, and paints its two dodecahedron
-loudspeakers (at LS1 and LS2) with a copy of paintedConcrete; they are source markers, dropped,
-as any small loose object that holds a source position (both files: a 16 cm body around LS1).
+"""CR1 room OBJ from the full SketchUp export (skp_to_obj.py without --keep).
+
+The official DoorAngle1 model leaves one concrete wall without material. It also paints its two
+dodecahedron loudspeakers (at LS1 and LS2) with a copy of paintedConcrete. Those are source
+markers and are dropped, like any small loose object that holds a source position (both files
+have a 16 cm body around LS1).
 Usage: relabel_cr1_obj.py full.obj out.obj"""
 import argparse
 import os

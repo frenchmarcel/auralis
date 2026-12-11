@@ -336,8 +336,8 @@ DEVFN float rbs_astar(float di, float dr) { return di * dr / fmaxf(2.f * (di + d
  * fixed-point sums (CPU: double per thread): statistically equal to the CPU, not bit for bit.
  * The sums are exact integers, so the GPU result does not depend on the order of the rays.
  * acc: per time bin, the NB bands then the 3 direction components (then the 15 degree-4
- * moments with D4), AUR_FIX_LIMBS counters each. D4 is a template argument so that the kernel
- * without the moments is the same code as before.
+ * moments with D4), AUR_FIX_LIMBS counters each. D4 is a template argument, so the kernel
+ * without the moments carries no extra code.
  * stats4: bounces, escaped rays, deposits, refused deposits. */
 template <bool D4>
 KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
@@ -394,7 +394,7 @@ KERNFN void trace_one_ray(int32_t ri, const DevScene s, const KParams kp,
             d_gauss2(rng, &g3, &g4);
             d = vnorm(av3(d.x + 0.008f * g1, d.y + 0.008f * g2,
                           d.z + 0.008f * g3));
-            continue;          /* costs one bounce, as in python         */
+            continue;          /* costs one bounce, as in Python         */
         }
 
         /* sphere detection of the specular energy, final segments only; pure specular chains
@@ -3595,7 +3595,7 @@ AUR_API int32_t aur_fdtd_slabs_add(void* sess, int32_t k, int64_t shift, int64_t
 #endif
 }
 
-/* Compact neighbours for slab k (ABI 2.10, additive), to call just before aur_fdtd_slabs_add(k),
+/* Compact neighbours for slab k, to call just before aur_fdtd_slabs_add(k),
  * which reads idx: the slab then stores, instead of its nb / nb2 tables (48 bytes per cell),
  * a padded index map of its owned x planes and two planes around (4 bytes per box cell).
  * idx: the sub grid's cell index (air index, -1 = solid) of the sub-box x planes

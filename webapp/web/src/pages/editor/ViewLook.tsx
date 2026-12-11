@@ -45,7 +45,7 @@ function writeStored(v: StoredLook, scope?: string) {
   try {
     localStorage.setItem(storeKey(scope), JSON.stringify(v));
   } catch {
-    // Per-viewer convenience only.
+    // Storage may be unavailable. The look is only a per-viewer convenience.
   }
 }
 

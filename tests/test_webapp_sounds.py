@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ensembles and server-side render: instrument sections, stage layout
-(players upstage of the conductor, no overlap) and an exact binaural mix."""
+"""Ensembles and server-side renders: sections, stage layout, exact binaural mix, turn taking."""
 
 import math
 import os

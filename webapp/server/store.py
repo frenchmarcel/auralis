@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""On-disk storage of projects, spaces, geometries, simulations and sounds
-(JSON + npz, one folder per object, outside the repository)."""
+"""On-disk store of projects, spaces, geometries, simulations and sounds (JSON and npz)."""
 from __future__ import annotations
 
 import datetime as _dt
@@ -30,7 +29,7 @@ def default_settings():
 
 
 class Store:
-    """Flat collections: projects/<id>.json, spaces/<id>.json,
+    """Flat collections outside the repository: projects/<id>.json, spaces/<id>.json,
     geometries/<id>/, simulations/<id>/, sounds/<id>.*"""
 
     def __init__(self, root=None):
@@ -39,7 +38,7 @@ class Store:
             os.makedirs(os.path.join(self.root, d), exist_ok=True)
         self.lock = threading.RLock()
 
-    # -- low level -------------------------------------------------------
+    # Low level
     def _read(self, path):
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
@@ -71,7 +70,7 @@ class Store:
             return os.path.join(self.root, kind, oid + ".json")
         return os.path.join(self.root, kind, oid)
 
-    # -- projects / spaces ------------------------------------------------
+    # Projects and spaces
     def create_project(self, name, description=""):
         p = {"id": new_id("p"), "name": name or "Project", "description": description or "",
              "created": now()}
@@ -126,7 +125,7 @@ class Store:
                 self.delete_geometry(g["id"])
         os.remove(self._path("spaces", sid))
 
-    # -- geometries --------------------------------------------------------
+    # Geometries
     def geometry_dir(self, gid):
         return self._path("geometries", gid)
 
@@ -167,7 +166,7 @@ class Store:
         return z["verts"], z["faces"], z["face_layer"], [str(n) for n in z["layer_names"]]
 
     def load_closure(self, gid):
-        """Voxel closure of the imported room (None when its edges close topologically)."""
+        """Voxel closure of the imported model (None when its edges close topologically)."""
         z = np.load(os.path.join(self.geometry_dir(gid), "mesh.npz"), allow_pickle=True)
         if "vox_interior" not in z:
             return None
@@ -175,13 +174,13 @@ class Store:
         interior = np.unpackbits(z["vox_interior"])[:int(np.prod(shape))].reshape(shape).astype(bool)
         out = {"closed": bool(z["vox_closed"]), "volume": float(z["vox_volume"]),
                "dx": float(z["vox_dx"]), "origin": z["vox_origin"], "interior": interior}
-        if "vox_exterior" in z:                 # outside air (missing from older geometries)
+        if "vox_exterior" in z:                 # outside air; some stored geometries lack it
             out["exterior"] = np.unpackbits(z["vox_exterior"])[:int(np.prod(shape))].reshape(
                 shape).astype(bool)
         return out
 
     def load_mesh(self, gid):
-        """What the solvers see: room + object proxies when objects are placed."""
+        """What the solvers see: the imported model, plus the object proxies when placed."""
         d = self.geometry_dir(gid)
         p = os.path.join(d, "mesh_assembled.npz")
         z = np.load(p if os.path.exists(p) else os.path.join(d, "mesh.npz"), allow_pickle=True)
@@ -189,7 +188,7 @@ class Store:
                 [str(n) for n in z["layer_names"]])
 
     def load_owners(self, gid):
-        """Object id per triangle of the assembled mesh (None for the room)."""
+        """Object id per triangle of the assembled mesh (None for the imported model)."""
         p = os.path.join(self.geometry_dir(gid), "mesh_assembled.npz")
         if not os.path.exists(p):
             return None
@@ -226,7 +225,7 @@ class Store:
                 self.delete_simulation(m["id"])
         shutil.rmtree(self.geometry_dir(gid))
 
-    # -- simulations -------------------------------------------------------
+    # Simulations
     def sim_dir(self, mid):
         return self._path("simulations", mid)
 
@@ -269,7 +268,7 @@ class Store:
     def results_dir(self, mid):
         return os.path.join(self.sim_dir(mid), "results")
 
-    # -- tasks run beside the static results: animated renders, modal maps ----
+    # Tasks run beside the static results: animated renders, modal maps
     TASK_PREFIX = {"motion": "a", "modal": "f", "field": "w", "mix": "x"}
 
     def task_dir(self, mid, kind, rid):
@@ -323,7 +322,7 @@ class Store:
         self.get_task(mid, kind, rid)
         shutil.rmtree(self.task_dir(mid, kind, rid))
 
-    # animated renders (kept names)
+    # animated renders, under their own names
     def motion_dir(self, mid, rid):
         return self.task_dir(mid, "motion", rid)
 
@@ -344,7 +343,7 @@ class Store:
         self.delete_task(mid, "motion", rid)
 
 
-    # -- tree ----------------------------------------------------------------
+    # Tree
     def tree(self):
         sims = self._list("simulations")
         geos = self._list("geometries")

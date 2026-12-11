@@ -1,5 +1,4 @@
-"""Conformal donation tracked per axis with tangential face apertures (prototype, order 2,
-rigid box): python tools/conformal_aniso_prototype.py [dx]. Not engine code."""
+"""Prototype, not engine code: the conformal donation kept per axis, with tangential face apertures."""
 import os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -10,6 +9,7 @@ from auralis.engine.fdtd import voxelize, FdtdGrid
 L = (4.0, 3.0, 2.5)
 sc = make_shoebox(L, wall_material="concrete")
 c = 343.0
+# usage: python tools/conformal_aniso_prototype.py [dx] (order 2, rigid box)
 dx = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0847
 src, rcv = np.array([0.4, 0.4, 0.4]), np.array([3.6, 2.6, 2.1])
 vox = voxelize(sc, dx, src, include_points=[src, rcv])
@@ -33,7 +33,7 @@ def per_axis_excess():
     direct = donors & (cnt_air > 0)
     deep = donors & (cnt_air == 0)
     # deep donors relay to their direct-donor neighbours (as the engine does); the slab
-    # they represent is normal to the RELAY axis
+    # they represent is normal to the relay axis
     pool_ax = np.zeros((3,) + vox.shape)
     cnt_dir = np.zeros(vox.shape, np.int8)
     for s in shifts: cnt_dir += sh(direct, s).astype(np.int8)

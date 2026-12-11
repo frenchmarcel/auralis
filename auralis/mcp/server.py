@@ -17,7 +17,7 @@ TOOLS = ("server_info", "list_files", "read_docs", "load_model", "check_model",
          "describe_room", "generate_room", "estimate_run", "run_simulation", "run_status",
          "list_runs", "cancel_run", "get_results", "measure_ir", "auralize")
 
-INSTRUCTIONS = """Auralis simulates the acoustics of rooms (wave solver below a transition \
+INSTRUCTIONS = """Auralis simulates the acoustics of rooms and outdoor scenes (wave solver below a transition \
 frequency, image sources and rays above) and renders binaural responses.
 Typical session: server_info; search_materials; build_room (a shoebox or a model file of the \
 working directory, a material per layer, sources and receivers); describe_room; estimate_run; \
@@ -143,7 +143,7 @@ def build_server(ws):
 def serve(ws):
     """Serve `ws` over stdin and stdout until the client closes the connection.
 
-    The protocol keeps private copies of the standard streams; file descriptor 1 and
+    The protocol keeps private copies of the standard streams. File descriptor 1 and
     sys.stdout then point at stderr, so that a print of the engine or of native code never
     corrupts the protocol stream."""
     import anyio

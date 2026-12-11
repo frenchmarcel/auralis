@@ -47,7 +47,7 @@ def _coef_of_density(p, units, w):
     return c
 
 
-# ------------------------------------------------------------------ moments -> harmonics
+# Moments -> harmonics
 def test_moments_give_the_exact_even_harmonics():
     rng = np.random.default_rng(1)
     u = rng.standard_normal((50, 3))
@@ -74,7 +74,7 @@ def test_isotropic_bins_and_empty_bins():
     assert np.allclose(cov[0], np.diag([1] + [1 / 3] * 3 + [1 / 5] * 5), atol=1e-12)
 
 
-# ------------------------------------------------------------------ coherence
+# Coherence
 def test_parametric_coherence_isotropic_is_the_diffuse_value():
     coef = np.zeros((4, LF.N_COEF))
     coef[:, 0] = 1 / np.sqrt(4 * np.pi)
@@ -148,7 +148,7 @@ def test_measured_set_coherence_isotropic_and_rotated():
                        atol=1e-6)
 
 
-# ------------------------------------------------------------------ synthesis
+# Synthesis
 def _echogram(n_bins=600, aniso=True):
     t = (np.arange(n_bins) + 0.5) * 1e-3
     hist = np.exp(-t / 0.12)[None, :] * np.linspace(1, 0.5, N_BANDS)[:, None] * 1e-3
@@ -191,7 +191,7 @@ def test_ambisonic_w_is_unchanged_and_covariance_follows_the_density():
     assert np.isclose(e[3] / e[0], cov[3, 3], rtol=0.15)
     assert np.isclose(e[8] / e[0], cov[8, 8], rtol=0.15)     # x^2 - y^2: degree 2
     e0 = (a0[sl] ** 2).sum(axis=0)
-    assert abs(e0[8] / e0[0] - 0.2) < 0.03                    # before: isotropic, 1/5
+    assert abs(e0[8] / e0[0] - 0.2) < 0.03                    # isotropic: 1/5
 
 
 def test_binaural_front_back_field_is_more_coherent():
@@ -212,7 +212,7 @@ def test_binaural_front_back_field_is_more_coherent():
     assert np.isclose((on ** 2).sum(), (off ** 2).sum(), rtol=0.05)
 
 
-# ------------------------------------------------------------------ tracers
+# Tracers
 def _trace_kw(n_bins=800):
     return dict(src=SRC, rcv=RCV, max_bounces=200, max_time=0.8, bin_dt=0.001, n_bins=n_bins,
                 speed_of_sound=C, air_db_per_m=air_attenuation_db_per_m(),

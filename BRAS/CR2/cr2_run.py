@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""CR2 -- run the room bench (../bras_bench.py) on a manifest, then
-plot the validation figure (out/validation.png) from the report.
+"""Runs the room bench on a manifest, then plots out/validation.png from its report.
 Usage: cr2_run.py <manifest.json> [-o out_dir]"""
 import argparse
 import json
@@ -15,8 +13,7 @@ PLOT = os.path.join(HERE, "plot.py")
 
 
 def _out_dir(argv):
-    """Mirror the output-directory resolution of bras_bench: -o/--out
-    if given, else <manifest_dir>/<name>_report."""
+    """Output directory as bras_bench resolves it: -o/--out, else <manifest_dir>/<name>_report."""
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("manifest", nargs="?")
     ap.add_argument("-o", "--out", default=None)
@@ -42,7 +39,6 @@ def main():
     rc = subprocess.call([sys.executable, BENCH] + argv)
     if rc != 0:
         sys.exit(rc)
-    # plot the figure from the report written by bras_bench
     out = _out_dir(argv)
     report = os.path.join(out, "report.txt") if out else None
     if not report or not os.path.exists(report):

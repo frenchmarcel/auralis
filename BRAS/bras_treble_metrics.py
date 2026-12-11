@@ -2,8 +2,8 @@
 """Room parameter errors in Treble's published format, from a bench report.csv.
 
 For each source and octave, the simulated and the measured parameter are first averaged over
-the source's microphones. The error is then |sim - ref| / ref in % (T30, EDT, Ts, T20) or the
-signed difference sim - ref (C80, C50 in dB, D50), averaged over the octaves and the sources.
+the source's microphones. The error is then |sim - ref| / ref in % (T30, EDT, Ts, T20), or the
+signed difference sim - ref (C80, C50 in dB, D50). It is averaged over octaves and sources.
 Usage: bras_treble_metrics.py report.csv [--bands 125,250,500,1k,2k,4k] [--per-pair] [--signed]"""
 import argparse
 import csv

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Placement of sources and receivers (webapp/web/src/lib/placement.ts): offsets from several
-surfaces at once, moves along a free direction, list reordering. Checked through Node against
-the same geometry written with numpy."""
+"""Source and receiver placement (placement.ts) through Node against the same maths in numpy."""
 
 import json
 import os

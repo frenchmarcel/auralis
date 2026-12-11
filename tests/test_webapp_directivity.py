@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Imported directivities: a cardioid given as a CSV or as an AES69 SOFA (synthetic,
-skipped without h5py) comes back as the engine's cardioid table, used by the runs."""
+"""Imported directivities (CSV, AES69 SOFA, Odeon SO8) against the engine's own tables."""
 
 import os
 import sys

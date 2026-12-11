@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Wave-only output: the hybrid's wave band through the crossover low-pass."""
 import os
 import sys
 

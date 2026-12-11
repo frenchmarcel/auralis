@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Low-frequency FDTD solver tests: rigid box modes, calibrated free
-field, admittance walls, voxelizer, crossover and hybrid end-to-end."""
+"""Wave solver: box modes, free-field calibration, walls, voxelizer, crossover, hybrid bake."""
 
 import os
 import sys
@@ -218,7 +217,7 @@ def test_crossover_and_resample():
     imp[d] = 1.0
     check("LP + HP = exact impulse (err %.1e)"
           % np.abs(tot - imp).max(), np.abs(tot - imp).max() < 1e-12)
-    # resampling: a 130 Hz tone survives faithfully
+    # resampling keeps a 130 Hz tone
     fs_in = 6000.0
     t = np.arange(int(fs_in * 0.5)) / fs_in
     x = np.sin(2 * np.pi * 130.0 * t) * np.hanning(len(t))
@@ -234,10 +233,9 @@ def test_crossover_and_resample():
 def test_end_to_end_small_room():
     sc = make_shoebox((4.0, 3.0, 2.5), wall_material="brick",
                       floor_material="brick", ceiling_material="brick")
-    # conformal=False: this test validates the BARE grid convention
-    # (rigid ghost -> L_eff = voxelized air span); trimmed FV cells
-    # move the modes toward the TRUE dimensions and are tested in
-    # tests/test_conformal_fv.py.
+    # conformal=False: this checks the bare grid convention (rigid ghost, L_eff = voxelized
+    # air span). Trimmed FV cells move the modes toward the true dimensions
+    # (tests/test_conformal_fv.py).
     ir, info = run_low_band(sc, (1.1, 0.8, 0.9), (2.9, 2.2, 1.5),
                             fs=48000, duration=1.2, f_cross=150.0,
                             speed_of_sound=C, conformal=False)
@@ -271,16 +269,15 @@ def test_end_to_end_small_room():
 
 
 def test_hybrid_bake():
-    """bake(fdtd=True): the low spectrum of the hybrid IR shows the
-    analytic axial modes that ray tracing alone does not produce."""
+    """bake(fdtd=True): the low spectrum of the hybrid IR shows the analytic axial modes,
+    which ray tracing alone does not produce."""
     from auralis.engine import BakeConfig, ReceiverDef, SourceDef, bake
     sc = make_shoebox((4.0, 3.0, 2.5), wall_material="brick",
                       floor_material="brick", ceiling_material="brick")
     src = SourceDef("s", (1.1, 0.8, 0.9))
     rcv = ReceiverDef("m", (2.9, 2.2, 1.5), forward=(1, 0, 0))
-    # fdtd_conformal=False: the modal expectations below follow the
-    # BARE grid convention (voxelized span 3.73/2.71/2.20 m); the
-    # conformal cells would move them toward the true dimensions.
+    # fdtd_conformal=False: the modal expectations below follow the bare grid convention
+    # (voxelized span 3.73/2.71/2.20 m).
     r_off = bake(sc, src, rcv, BakeConfig(n_rays=4000, seed=5,
                                           max_time=1.2, fdtd=False))
     r_on = bake(sc, src, rcv, BakeConfig(n_rays=4000, seed=5, max_time=1.2,
@@ -515,8 +512,7 @@ def test_open_scene_ground():
 
 
 def test_rigid_material_warning():
-    """The pre-flight warning must name near-rigid materials (low-band
-    alpha < 0.03) before a long FDTD run."""
+    """The pre-flight warning names near-rigid materials (low-band alpha < 0.03)."""
     import io, contextlib
     from auralis.engine import materials as mat_lib
     from auralis.engine.geometry import SceneData
@@ -546,8 +542,8 @@ def test_rigid_material_warning():
 
 
 def test_conformal_weights():
-    """Conformal weights: exact area conservation and ~1 weights on an
-    aligned box (zero regression), conservation on a rotated box."""
+    """Conformal weights: exact areas and weights ~1 on an aligned box, conserved areas on a
+    rotated box."""
     from auralis.engine.conformal import face_weights
 
     def boite(X, Y, Z, rot=0.0):
@@ -587,8 +583,8 @@ def test_conformal_weights():
 
 
 def test_engine_reported_is_real():
-    """`info.engine` must name the backend ACTUALLY run, not the one
-    picked before a possible CPU fallback."""
+    """`info.engine` names the backend that actually ran, not the one picked before a CPU
+    fallback."""
     import types as _t
     from auralis.engine import fdtd as _f
     check("_lib_tag: cuda -> gpu",
@@ -600,10 +596,8 @@ def test_engine_reported_is_real():
     check("_lib_tag: plain native lib -> native",
           _f._lib_tag(_t.SimpleNamespace(_name="/x/libauralis.so"))
           == "native")
-    # the marker is set WHERE the compute happens, and `info.engine`
-    # captures it right after the MAIN run (the global marker is then
-    # rewritten by the free-field calibration pass: `info.engine` is
-    # what counts, not the module variable).
+    # the marker is set where the compute happens and `info.engine` reads it right after
+    # the main run (the free-field calibration pass then rewrites the module variable).
     sc = make_shoebox((3.0, 2.5, 2.4), wall_material="brick")
     _f._ENGINE_USED[0] = "sentinel"
     _, info = _f.run_low_band(sc, np.array([1.0, 1.0, 1.2]),

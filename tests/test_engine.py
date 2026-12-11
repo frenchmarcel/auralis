@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Auralis engine validation suite: physics (air, ISM, RT),
-native/python consistency, I/O round trips.
-Run: python3 tests/test_engine.py"""
+"""Engine checks: air, image sources, reverberation, native/Python parity, I/O round trips."""
 
 import math
 import os
@@ -257,7 +255,7 @@ def _full_bake():
     d = float(np.linalg.norm(np.array([6.5, 4.5, 1.6]) - np.array([2.0, 1.5, 1.4])))
     check("first peak ~ direct",
           abs(res.events[0].time - d / res.metrics["speed_of_sound"]) < 1e-6)
-    # mono synthesis energy sanity: direct band energy ~ 1/d^2 within noise
+    # mono synthesis: direct band energy ~ 1/d^2 within noise
     mono = synthesize_mono(res.events[:1], np.zeros_like(res.hist),
                            cfg.bin_dt, cfg.fs)
     check("finite mono synthesis", np.isfinite(mono).all())
@@ -274,8 +272,7 @@ def test_events_hist():
 
 
 def test_wav_float32_headroom():
-    """A float32 WAV keeps |x| > 1 (no hidden clipping); int16 clips
-    by nature."""
+    """A float32 WAV keeps |x| > 1 (no hidden clipping); int16 clips."""
     import tempfile, os
     from auralis.engine.wavio import read_wav, write_wav
     x = np.array([0.5, -2.5, 3.0, -0.1])

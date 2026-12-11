@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Acoustic material database: per octave band (125..8000 Hz), absorption
-alpha, scattering s (share of REFLECTED energy) and transmission tau.
-Reflected energy = E * (1 - alpha - tau), split by s.
-"""
+"""Built-in materials: absorption, scattering and transmission per octave band, 125 Hz to 8 kHz."""
 
 from __future__ import annotations
 
@@ -26,6 +23,7 @@ def _mat(absorption, scattering=0.15, transmission=0.0):
     }
 
 
+# Scattering s splits the reflected energy E (1 - alpha - tau), not the incident energy.
 #                          125   250   500   1k    2k    4k    8k
 PRESETS = {
     "default":       _mat([0.10, 0.10, 0.10, 0.10, 0.10, 0.10, 0.10], 0.15),

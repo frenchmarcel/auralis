@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Custom materials: rename keeps the id, duplicate copies into a new id with the licence of
-the original, and an id is never reused after a delete."""
+"""Custom materials: rename, duplicate with the licence, ids never reused after a delete."""
 
 import os
 import sys

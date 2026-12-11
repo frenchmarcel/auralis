@@ -27,7 +27,7 @@ def _bands7(v, default):
 
 
 def build_materials(mspec: dict):
-    """manifest dict -> (mats:list[engine dict], names, index by name)."""
+    """Engine materials of a manifest: (list of material dicts, names, index by name)."""
     mats, names, index = [], [], {}
     for name, m in mspec.items():
         d = {"scattering": _bands7(m.get("scattering"), 0.15),
@@ -42,9 +42,8 @@ def build_materials(mspec: dict):
                 if m["phys"].get(flag):
                     spec = dict(spec, **{flag: True})
             if "absorption" in m:
-                # explicit alphas (e.g. BRAS fitted) for the geometric
-                # band; the physical spec serves the wave band
-                # (complex admittance / resonant wall)
+                # Explicit alphas (BRAS fitted, for example) serve the geometric band. The
+                # physical spec serves the wave band (complex admittance or resonant wall).
                 d["absorption"] = _bands7(m["absorption"], 0.1)
             else:
                 d["absorption"] = poromat.alpha_bands(spec).astype(
@@ -62,8 +61,9 @@ def build_materials(mspec: dict):
 
 
 def load_obj(path: str, mat_index: dict):
-    """OBJ -> (tri_verts (n,3,3), tri_mat (n,)); every usemtl must be in
-    mat_index, faces before the first usemtl get material 0."""
+    """Read an OBJ as (tri_verts (n, 3, 3), tri_mat (n,)).
+
+    Every usemtl must be in mat_index. Faces before the first usemtl get material 0."""
     v, f, layer = read_obj(path)
     unknown = sorted({n for n in layer if n is not None and n not in mat_index})
     if unknown:
@@ -78,8 +78,10 @@ def load_obj(path: str, mat_index: dict):
 
 
 def apply_surface_materials(tri_mat, entries, mat_index):
-    """Per-triangle material overrides: `entries` = [{"material": manifest material name,
-    "triangles": [indices into the scene's triangles]}]. A triangle may be overridden once."""
+    """Apply per-triangle material overrides.
+
+    entries is [{"material": manifest material name, "triangles": [triangle indices]}].
+    A triangle may be overridden only once."""
     tm = np.array(tri_mat, dtype=np.int32, copy=True)
     seen = np.zeros(len(tm), dtype=bool)
     for k, e in enumerate(entries):
@@ -101,8 +103,10 @@ def apply_surface_materials(tri_mat, entries, mat_index):
 
 
 def build_scene(man: dict, base_dir: str):
-    """Manifest -> SceneData (geometry from 'obj' or inline 'triangles', then the optional
-    per-triangle overrides of 'surface_materials')."""
+    """Build the SceneData of a manifest.
+
+    The geometry comes from 'obj' or inline 'triangles', then the optional per-triangle
+    overrides of 'surface_materials' are applied. base_dir resolves the OBJ path."""
     mats, names, index = build_materials(man["materials"])
     geo = man["geometry"]
     if "obj" in geo:
@@ -121,8 +125,8 @@ def build_scene(man: dict, base_dir: str):
                     scattering=s, transmission=t,
                     mat_phys=[m.get("phys") for m in mats],
                     mat_names=names)
-    # FULL absorption curves (BRAS third-octave, 20 Hz-20 kHz) for the
-    # wave band: avoids the flat clamp below the first octave
+    # Full absorption curves (BRAS third octaves, 20 Hz to 20 kHz) give the wave band its
+    # alpha below the first octave instead of a flat clamp.
     sc.mat_alpha_full = [m.get("alpha_full") for m in mats]
     if man.get("engine", {}).get("infer_materials", BakeConfig.infer_materials):
         infer_physics(sc)
@@ -133,9 +137,11 @@ _TOLD = set()
 
 
 def infer_physics(sc: SceneData) -> list:
-    """Give every alpha-only material the physical model that reproduces its alpha
-    (matinfer), for the wave band and the complex reflections; materials with their own
-    physical description are left alone. Every decision is printed, once per process."""
+    """Give every alpha-only material the physical model that reproduces its alpha.
+
+    The model (matinfer) serves the wave band and the complex reflections. Materials with
+    their own physical description are left alone. Each decision is printed once per
+    process."""
     phys = list(sc.mat_phys or [None] * sc.n_mats)
     full = getattr(sc, "mat_alpha_full", None) or [None] * sc.n_mats
     out = []
@@ -157,7 +163,9 @@ def infer_physics(sc: SceneData) -> list:
 
 
 def build_config(man: dict) -> BakeConfig:
-    """Manifest -> BakeConfig (fs, duration, engine.* fields; never normalized)."""
+    """Build the BakeConfig of a manifest: fs, duration and the engine.* fields.
+
+    The output is never normalized, so levels stay comparable across pairs."""
     cfg = BakeConfig(normalize=False)
     cfg.fs = int(man.get("fs", cfg.fs))
     if man.get("duration"):

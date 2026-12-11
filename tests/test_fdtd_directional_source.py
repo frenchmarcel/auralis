@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Directional source in the wave band: first-order pattern of the measured power,
-from a monopole and a grid dipole run on the same grid."""
+"""Directional source in the wave band: a first-order pattern from a monopole and a dipole."""
 
 import os
 import sys

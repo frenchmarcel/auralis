@@ -30,7 +30,7 @@ def orient_inward(tri):
     return tri[:, ::-1].copy() if signed_volume(tri) > 0.0 else tri.copy()
 
 
-# -- 2D convex polygons (counter-clockwise (k, 2) arrays) ------------------------------
+# 2D convex polygons (counter-clockwise (k, 2) arrays)
 def _area2(p):
     x, y = p[:, 0], p[:, 1]
     return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
@@ -126,7 +126,7 @@ def _planes(tri):
     return groups
 
 
-# -- union of shells that touch along faces ---------------------------------------------
+# Union of shells that touch along faces
 def _weld(points, tol=WELD_TOL):
     """Index of one representative per cluster of points closer than tol (grid hashing)."""
     keys = np.floor(points / tol).astype(np.int64)
@@ -212,8 +212,8 @@ def union(shells, labels=None):
     """One mesh from closed shells that touch along faces but do not overlap in volume
     (rooms side by side, a passage between two rooms). Where faces of two shells lie on one
     plane back to back, the common part is open air: it is removed from both. Faces are
-    oriented into each shell's air first. Returns (verts, faces, face_label, removed_m2);
-    labels are one integer per triangle of each shell (default: the shell index)."""
+    oriented into each shell's air first. labels: one integer per triangle of each shell
+    (default: the shell index). Returns (verts, faces, face_label, removed_m2)."""
     tris, labs, owner = [], [], []
     for k, sh in enumerate(shells):
         sh = orient_inward(sh)
@@ -292,14 +292,16 @@ def union(shells, labels=None):
     return v, f, fl, removed / 2.0
 
 
-# -- passages through a wall between two rooms --------------------------------------------
+# Passages through a wall between two rooms
 def passage(shell_a, shell_b, opening, max_gap=1.0):
     """The air prism of an opening (door, open window) through the wall between two closed
-    rooms -> (triangles, info): info holds the cross-section `area_m2` and the wall
-    thickness `gap_m`, or the `reason` when there is no passage (triangles None). The opening (any triangles, typically an IFC
-    opening element) must reach from a wall face of room A to a parallel wall face of room
-    B at most `max_gap` behind it; its cross-section is its outline on that wall, within
-    both wall faces. The prism ends lie on the two wall faces, so `union` opens them."""
+    rooms -> (triangles, info). info holds the cross-section `area_m2` and the wall
+    thickness `gap_m`, or the `reason` when there is no passage (triangles None).
+
+    The opening (any triangles, typically an IFC opening element) must reach from a wall
+    face of room A to a parallel wall face of room B at most `max_gap` behind it. Its
+    cross-section is its outline on that wall, within both wall faces. The prism ends lie
+    on the two wall faces, so `union` opens them."""
     a, b = orient_inward(shell_a), orient_inward(shell_b)
     op = np.asarray(opening, dtype=np.float64).reshape(-1, 3)
     best = None

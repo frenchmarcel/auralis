@@ -1,13 +1,4 @@
-"""Ground effect of a point source above a porous ground: engine against references.
-
-Compares the excess attenuation (level re free field, third octaves) of the geometrical
-solver (plane-wave and spherical-wave reflection) with the analytic plane-wave and
-Weyl-Van der Pol solutions, and the wave solver alone with the exact solution behind the
-same time gate (the GPU helps: 30-40 M cells).
-Usage: python tools/ground_effect_check.py [--sigma 200e3 [--depth 1.0] | --ground D]
-       [--hs 1.0] [--hr 1.5] [--dist 10 25] [--fc 600] [--no-fdtd]
-       [--box MARGIN] [--conformal aniso|default|staircase] [--pml 14]
-"""
+"""Ground effect of a point source above a porous ground: engine against references."""
 import argparse
 import os
 import sys
@@ -94,9 +85,8 @@ def wave_rows(spec, hs, hr, d, c, fc, gate_ms=40.0, box_margin=None, conformal="
     r2 = np.hypot(d, hr + hs)
     t_gate, taper = r2 / c + gate_ms / 1e3, 0.005
     tiny = plane(d / 2, d / 2 + 0.01, 0.0, 0.01, max(hs, hr) + 1.0)
-    # the anisotropic conformal correction by default, as the app uses for open scenes: the
-    # default one slows the waves that graze a wall (here +50 mm of path over 10 m, the dip
-    # 4 dB off)
+    # anisotropic correction by default, as for open scenes: the default one slows waves that
+    # graze a wall (here +50 mm of path over 10 m, the dip 4 dB off)
     kw = dict(fs=FS, duration=t_gate + taper + 0.02, f_cross=fc, speed_of_sound=c,
               max_cells=80_000_000, conformal_aniso=conformal == "aniso",
               conformal=conformal != "staircase", pml_cells=pml_cells)
@@ -198,6 +188,9 @@ def analytic(spec, hs, hr, d, c, spherical, roughness=0.0):
 
 
 def main():
+    """Excess attenuation in third octaves. The geometrical solver (plane-wave and spherical-wave
+    reflection) is compared with the plane-wave and Weyl-Van der Pol solutions, the wave solver
+    with the exact solution behind the same time gate (30-40 M cells: a GPU helps)."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--sigma", type=float, default=200e3, help="flow resistivity, Pa.s/m2")
     ap.add_argument("--depth", type=float, default=1.0, help="porous layer depth, m")

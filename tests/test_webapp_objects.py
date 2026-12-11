@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Object library: acoustic proxies are closed or open as intended, keep their
-volume, follow the placement transform, and leave the room watertight."""
+"""Object library: acoustic proxies, their volume, placement, and a watertight room."""
 
 import os
 import sys

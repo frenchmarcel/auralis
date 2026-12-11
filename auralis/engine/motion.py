@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Moving sources and receivers: time-varying-filter binaural render.
-Late field baked at key frames then cross-faded, early part recomputed
-at every hop, optional direct path as a delay line (Doppler)."""
+"""Moving sources and receivers: binaural rendering with time-varying filters and Doppler."""
 
 from __future__ import annotations
 
@@ -34,9 +32,7 @@ __all__ = ["Trajectory", "MovingSource", "MovingReceiver", "MotionConfig",
            "render_moving", "render_scene_moving"]
 
 
-# ---------------------------------------------------------------------------
-# Trajectories
-# ---------------------------------------------------------------------------
+# Trajectories.
 
 def _unit_rows(a, fallback):
     a = np.asarray(a, dtype=np.float64).reshape(-1, 3).copy()
@@ -49,8 +45,10 @@ def _unit_rows(a, fallback):
 
 @dataclass
 class Trajectory:
-    """Positions (and optional axes) sampled at increasing times.
-    Sampling at an arbitrary time is linear."""
+    """Positions, and optionally forward and up axes, sampled at increasing times.
+
+    Values between samples are interpolated linearly. The default forward axis is -Z and the
+    default up axis +Z."""
     times: np.ndarray                       # (K,)
     positions: np.ndarray                   # (K, 3)
     forwards: Optional[np.ndarray] = None   # (K, 3)
@@ -72,6 +70,7 @@ class Trajectory:
     @classmethod
     def constant(cls, position, forward=(0.0, 0.0, -1.0),
                  up=(0.0, 0.0, 1.0)) -> "Trajectory":
+        """Trajectory that stays at one position and orientation."""
         p = np.asarray(position, dtype=np.float64)
         return cls(times=np.array([0.0]), positions=p[None, :],
                    forwards=np.asarray(forward, float)[None, :],
@@ -109,6 +108,7 @@ class Trajectory:
 
 @dataclass
 class MovingSource:
+    """Source that follows a trajectory, with a gain in dB, a directivity and a dry file."""
     name: str
     trajectory: Trajectory
     gain_db: float = 0.0
@@ -118,6 +118,7 @@ class MovingSource:
 
 @dataclass
 class MovingReceiver:
+    """Receiver that follows a trajectory."""
     name: str
     trajectory: Trajectory
 
@@ -141,28 +142,27 @@ def _as_moving_source(s) -> MovingSource:
     raise TypeError("invalid source: %r" % (s,))
 
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
+# Configuration.
 
 @dataclass
 class MotionConfig:
+    """Settings of an animated render, on top of the BakeConfig in base."""
     base: BakeConfig = field(default_factory=BakeConfig)
-    hop: int = 2048            # samples per half-window (~43 ms @48k)
+    hop: int = 2048            # samples per half-window (about 43 ms at 48 kHz)
     reverb_dt: float = 0.75    # s between late-field key frames
     doppler: bool = True       # direct path as a variable delay line
-    tail_rays: Optional[int] = None   # rays per key frame (def: base.n_rays)
-    # Late field convolved once per key frame with the input weighted by its
-    # cross-fade: an exact rewrite of the per-hop cross-fade, far cheaper.
-    # False = the per-hop reference (every hop convolves the full-length IR).
+    tail_rays: Optional[int] = None   # rays per key frame (default: base.n_rays)
+    # Late field convolved once per key frame with the input weighted by its cross-fade. It is
+    # an exact rewrite of the per-hop cross-fade and far cheaper. False keeps the per-hop
+    # reference, where every hop convolves the full-length IR.
     tail_by_keys: bool = True
-    # wave band (FDTD) below the crossover, from static IRs at key frames
-    # cross-faded like the late field (render_scene_moving); 0 = key spacing
-    # from the speed: the path moves at most lambda/8 at the crossover
+    # Wave band (FDTD) below the crossover, from static IRs at key frames cross-faded like the
+    # late field (render_scene_moving). wave_dt = 0 sets the key spacing from the speed, so
+    # that the path moves at most lambda/8 at the crossover between keys.
     wave: bool = False
     wave_dt: float = 0.0
-    # source AND receiver moving: two runs (one per ear) per receiver key frame; above this
-    # many runs the receiver keys are spread out, with a loud warning
+    # Source and receiver both moving: two runs (one per ear) per receiver key frame. Above
+    # this many runs the receiver keys are spread out, with a warning.
     wave_max_runs: int = 64
     # Align every key IR on the direct-sound delay of the current geometry before the
     # cross-fade (a variable delay line per key, like the Doppler of the direct path). It is
@@ -176,16 +176,14 @@ class MotionConfig:
     wave_rkey_lambda: float = 0.25
 
 
-# ---------------------------------------------------------------------------
-# Rendering
-# ---------------------------------------------------------------------------
+# Rendering.
 
 def _ir_len(n_bins, bin_dt, fs):
     return int(np.ceil(n_bins * bin_dt * fs)) + FIR_TAPS + 8
 
 
 def _seg(x, a0, L):
-    """x[a0:a0+L] with zero padding out of bounds (a0 may be negative)."""
+    """x[a0:a0+L], zero-padded out of bounds (a0 may be negative)."""
     out = np.zeros(L)
     b0 = max(0, a0)
     b1 = min(len(x), a0 + L)
@@ -208,10 +206,12 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                   progress: Optional[Callable[[float, str],
                                               Optional[bool]]] = None,
                   low_keys=None) -> Tuple[np.ndarray, dict]:
-    """Render `dry` (mono, at base.fs) emitted by a source (static or
-    moving) to a receiver (static or moving). Returns (out (n, 2), info).
-    low_keys = (key times, IRs (K, n, 2), crossover, their rate) from
-    wave_band_keys: the wave band replaces the geometry below the crossover."""
+    """Render the mono signal dry, at base.fs, from a source to a receiver, each static or moving.
+
+    The late field is baked at key frames and cross-faded, the early part is recomputed at
+    every hop, and the direct path can run through a variable delay line (Doppler). low_keys
+    is (key times, IRs (K, n, 2), crossover, their rate) from wave_band_keys. The wave band
+    then replaces the geometrical part below the crossover. Returns (out (n, 2), info)."""
     mc = mconfig or MotionConfig()
     cfg = mc.base
     if getattr(cfg, "weather", None) is not None:
@@ -220,9 +220,9 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         print("[Auralis] turbulence IGNORED in animated renders: coherent paths "
               "(turbulence.render_fluctuating renders a static pair)", flush=True)
     if getattr(cfg, "fdtd", False):
-        print("[Auralis] FDTD skipped in motion (v1: static sources)")
-        import dataclasses as _dc
-        cfg = _dc.replace(cfg, fdtd=False)
+        print("[Auralis] FDTD skipped in render_moving: the wave band of moving scenes comes "
+              "from wave_band_keys")
+        cfg = dataclasses.replace(cfg, fdtd=False)
     fs = int(cfg.fs)
     msrc = _as_moving_source(source)
     mrcv = _as_moving_receiver(receiver)
@@ -236,7 +236,6 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         if progress is not None and progress(fr, st) is False:
             raise KeyboardInterrupt("render cancelled")
 
-    # ---- shared context ---------------------------------------------------
     t0 = _time.time()
     air = air_attenuation_db_per_m(temperature_c=cfg.temperature_c,
                                    humidity_percent=cfg.humidity_percent,
@@ -257,8 +256,8 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     refl_a = np.sqrt(scene.reflectance())
     dirv = as_directivity(msrc.directivity)
     g_lin = 10.0 ** (msrc.gain_db / 20.0)
-    # one seed for the whole render, from the start positions: every key draws the same
-    # noise (no beating between keys), and a static render equals the bake of that pair
+    # One seed for the whole render, from the start positions. Every key draws the same noise
+    # (no beating between keys), and a static render equals the bake of that pair.
     tail_seed = synthesis_seed(cfg, msrc.trajectory.position(0.0), mrcv.trajectory.position(0.0))
     match = tail_match_mode(cfg)
     air_model = synthesis_air_model(cfg, c)
@@ -272,7 +271,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         rbs_dims = surface_dims(scene)
     timings["setup_s"] = _time.time() - t0
 
-    # ---- late-field key frames --------------------------------------------
+    # Late-field key frames.
     t0 = _time.time()
     n_keys = max(2, int(np.ceil(dur / max(mc.reverb_dt, 1e-3))) + 1)
     key_t = np.linspace(0.0, max(dur, 1e-6), n_keys)
@@ -289,8 +288,8 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     tails = []
     wh_on = bool(getattr(cfg, "waterhouse", False) and low_keys is None)
     if wh_on:
-        # geometrical solver alone, as in bake: the room's factor from the start positions,
-        # the near-wall term at each key's receiver position
+        # Geometrical solver only, as in bake: the room's factor from the start positions and
+        # the near-wall term at each key's receiver position.
         from . import waterhouse as _wh
         wh_src0 = np.atleast_2d(msrc.trajectory.position(0.0))[0]
     for j, tj in enumerate(key_t):
@@ -299,7 +298,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
         fw = mrcv.trajectory.forward(tj)
         upv = mrcv.trajectory.up(tj)
         sf = msrc.trajectory.forward(tj)
-        if engine is not None:           # native CPU or CUDA: same trace API
+        if engine is not None:           # native CPU or CUDA, same trace API
             hist, dirs, _st = engine.trace(
                 ps, pr, n_rays, _n_bounce, max_time, cfg.bin_dt,
                 n_bins, c, air, spec_exclude_order=cfg.ism_order,
@@ -344,7 +343,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
              "late field %d / %d" % (j + 1, n_keys))
     timings["tail_keys_s"] = _time.time() - t0
 
-    # ---- hops: early IR + tail cross-fade, time-varying convolution ------
+    # Hops: early IR plus tail cross-fade, in a time-varying convolution.
     t0 = _time.time()
     H = int(max(256, mc.hop))
     win = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(2 * H) / (2 * H))
@@ -357,13 +356,13 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     by_keys = bool(mc.tail_by_keys)
 
     def key_pos(tc):
-        """(key index j0, weight a of key j0 + 1) of the late field at time tc."""
+        """Late-field key index j0 at time tc, and the weight a of key j0 + 1."""
         u = tc / max(key_t[-1], 1e-9) * (n_keys - 1)
         j0 = int(np.clip(np.floor(u), 0, n_keys - 2))
         return j0, float(np.clip(u - j0, 0.0, 1.0))
 
     if by_keys:
-        # cross-fade weight of each key over its own support only (memory ~ 2 x dry)
+        # Cross-fade weight of each key over its own support only (memory about 2 x dry).
         lo = np.full(n_keys, len(dry))
         hi = np.zeros(n_keys, dtype=np.int64)
         for k in range(-1, n_hops):
@@ -377,7 +376,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     dir_time = np.zeros(n_hops)                   # direct arrival time (air above 8 kHz)
     dir_vec = np.zeros((n_hops, 3))               # arrival (rcv -> source)
     itdLR = np.zeros((n_hops, 2))
-    rights = np.zeros((n_hops, 3))    
+    rights = np.zeros((n_hops, 3))
     fwds = np.zeros_like(rights)
     ups = np.zeros_like(rights)
 
@@ -396,7 +395,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
 
         adm = (build_admittance_table(
             scene.absorption,
-            getattr(scene, 'mat_phys', None))   # cached
+            getattr(scene, 'mat_phys', None))   # cached by build_admittance_table
                if getattr(cfg, "complex_reflection", True) else None)
         events = [compute_direct(scene, tracer, ps, pr, air, c)]
         events[0].exact = bool(sph and adm is not None)
@@ -459,7 +458,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
             placed.append((sg * fl, (ev.time + dL) * fs - center - c2,
                            sg * fr2, (ev.time + dR) * fs - center - c2))
             sc = scattered_part(ev, adm, fs, cfg.seed)
-            if sc is not None:                         # the diffuse share of a rough ground
+            if sc is not None:                         # diffuse share of a rough ground
                 if stereo_out:
                     ul, ur, dL, dR = event_fir_stereo(np.ones_like(amps), ev.direction, right,
                                                       fs, cfg.stereo_base_deg,
@@ -473,7 +472,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                                np.convolve(ur, sc[0]), (ev.time + dR) * fs - center - sc[1]))
         n_e = n_ir
         if by_keys:
-            # shortest buffer that changes no placement (place_fir clips at the end)
+            # Shortest buffer that changes no placement (place_fir clips at the end).
             last = max([max(pl, pr) + max(len(f1), len(f2))
                         for f1, pl, f2, pr in placed] + [0.0])
             n_e = int(min(n_ir, np.ceil(last) + 8))
@@ -515,7 +514,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
                 _add(out, y[:len(z) + n_ir - 1], b0, ch)
     timings["hops_s"] = _time.time() - t0
 
-    # ---- direct path: variable delay line (Doppler) -----------------------
+    # Direct path through a variable delay line (Doppler).
     t0 = _time.time()
     if mc.doppler:
         n_dir = len(dry) + int(np.ceil((max_time + 0.05) * fs)) + 2 * H
@@ -597,11 +596,7 @@ def render_moving(scene: SceneData, source, receiver, dry: np.ndarray,
     return out, info
 
 
-# ---------------------------------------------------------------------------
-# Wave band (FDTD) of animated renders
-# ---------------------------------------------------------------------------
-
-
+# Wave band (FDTD) of animated renders.
 
 def _is_static(traj) -> bool:
     if float(np.ptp(traj.positions, axis=0).max()) > 1e-6:
@@ -610,8 +605,9 @@ def _is_static(traj) -> bool:
 
 
 def _ears_at(traj, t, half) -> np.ndarray:
-    """(n, 2, 3) left and right ear probes of a trajectory at times t, `half` metres from
-    the centre (pipeline.wave_ear_half)."""
+    """Left and right ear probes (n, 2, 3) of a trajectory at times t.
+
+    Each is `half` metres from the centre (pipeline.wave_ear_half)."""
     t = np.atleast_1d(np.asarray(t, dtype=np.float64))
     p, fw, up = traj.position(t), traj.forward(t), traj.up(t)
     r = np.cross(fw, up)
@@ -620,9 +616,10 @@ def _ears_at(traj, t, half) -> np.ndarray:
 
 
 def _wave_key_times(traj, dur, fc, c, dt_max, dt_fixed=0.0, frac=0.125) -> np.ndarray:
-    """Key times of the wave band: between two keys the point moves at most `frac`
-    wavelength at the crossover (1/8 by default), so that cross-faded static IRs stay
-    coherent."""
+    """Key times of the wave band.
+
+    Between two keys the point moves at most `frac` of a wavelength at the crossover (1/8 by
+    default), so that cross-faded static IRs stay coherent."""
     if _is_static(traj):
         return np.array([0.0])
     if dt_fixed > 0.0:
@@ -635,8 +632,9 @@ def _wave_key_times(traj, dur, fc, c, dt_max, dt_fixed=0.0, frac=0.125) -> np.nd
 
 
 def _moving_pattern(m, cfg, fc):
-    """Per-band weights a of a moving source's first-order wave-band pattern
-    a + (1 - a) cos(theta) (pipeline.wave_source_pattern), or None: omni."""
+    """Per-band weights a of a moving source's first-order pattern a + (1 - a) cos(theta).
+
+    As in pipeline.wave_source_pattern. None for an omni source."""
     from .pipeline import wave_source_pattern
     _axis, a = wave_source_pattern(SourceDef(name=m.name, position=np.zeros(3),
                                              directivity=m.directivity), cfg, fc)
@@ -644,9 +642,11 @@ def _moving_pattern(m, cfg, fc):
 
 
 def _key_probes(m, tk, a, h):
-    """Probes of a source's key frames tk: its positions; for a directional source (a)
-    also +-h/2 along its forward axis at each key, the reciprocal of the grid dipole
-    of the static source (fdtd._dipole_taps, h = 2 dx): (3K, 3) then."""
+    """Probes of a source's key frames tk: its positions, (K, 3).
+
+    For a directional source (a set), also +-h/2 along its forward axis at each key, the
+    reciprocal of the grid dipole of the static source (fdtd._dipole_taps, h = 2 dx). The
+    result is then (3K, 3)."""
     P = np.atleast_2d(m.trajectory.position(tk))
     if a is None:
         return P
@@ -656,17 +656,20 @@ def _key_probes(m, tk, a, h):
 
 
 def _mono_points(probe_sets, keys):
-    """The key positions alone (first len(k) rows of each _key_probes set): the domain box
-    of the run, so that dipole probes read the grid an omni source would."""
+    """Key positions alone, the first len(k) rows of each _key_probes set.
+
+    They set the domain box of the run, so that dipole probes read the grid an omni source
+    would."""
     return [q for ps, k in zip(probe_sets, keys) for q in ps[:len(k)]]
 
 
 def _key_irs(cols, a, h, c, fs, missing=()):
-    """(K, n) key IRs from the (3K or K, n) probe IRs of _key_probes: the pressure, plus
-    for a directional source the first-order pattern a P + (1 - a) D^-1 (P+ - P-) per
-    frequency, as fdtd.run_low_band combines its monopole and dipole runs. A key whose
-    dipole probes left the air (in `missing`, indices into cols) keeps its pressure:
-    omni there, counted in the second value."""
+    """Key IRs (K, n) from the probe IRs (3K or K, n) of _key_probes.
+
+    The pressure, or for a directional source the first-order pattern
+    a P + (1 - a) D^-1 (P+ - P-) per frequency, as fdtd.run_low_band combines its monopole and
+    dipole runs. A key whose dipole probes left the air (in `missing`, indices into cols)
+    keeps its pressure and is omni there. The second value counts those keys."""
     if a is None:
         return cols, 0
     from .fdtd import _first_order_filters
@@ -685,8 +688,10 @@ def _key_irs(cols, a, h, c, fs, missing=()):
 
 def wave_band_keys(scene, sources, receiver, mc: MotionConfig, durations,
                    progress=None):
-    """_wave_band_keys with the grid kept between its runs (fdtd.keep_grids): uploaded once,
-    each run only places its source and probes; bit for bit the same IRs."""
+    """Wave-band IRs at key frames, with the grid kept between runs (fdtd.keep_grids).
+
+    The grid is uploaded once and each run only places its source and probes. The IRs are
+    bit for bit those of _wave_band_keys."""
     from .fdtd import keep_grids
     with keep_grids():
         return _wave_band_keys(scene, sources, receiver, mc, durations, progress)
@@ -697,13 +702,14 @@ def _wave_band_keys(scene, sources, receiver, mc: MotionConfig, durations,
     """Wave-band IRs at key frames, one entry per source.
 
     Each entry is (key times, IRs (K, n, 2), crossover, their rate), or (None, reason).
-    Static receiver: by reciprocity, one run per ear covers every key of every source
-    (omni wave band, exact to 0.4 % without the conformal correction, 8-11 % with it).
-    Static sources: one run per source, probes at the ears along the receiver's keys.
-    Both moving: reciprocity at the receiver's key frames, two runs (one per ear) per key,
-    probes at the source positions of that key's time window. Each source key cross-fades
-    the two receiver keys around it, and the mix cross-fades the source keys: a bilinear
-    interpolation over the two paths."""
+
+    - Static receiver: by reciprocity, one run per ear covers every key of every source. The
+      omni wave band is exact to 0.4 % without the conformal correction, 8-11 % with it.
+    - Static sources: one run per source, with probes at the ears along the receiver's keys.
+    - Both moving: reciprocity at the receiver's key frames, two runs (one per ear) per key,
+      with probes at the source positions of that key's time window. Each source key
+      cross-fades the two receiver keys around it, and the mix cross-fades the source keys:
+      a bilinear interpolation over the two paths."""
     from .fdtd import run_low_band, wave_dx
     from .pipeline import low_band_setup
     cfg = mc.base
@@ -781,8 +787,8 @@ def _wave_band_keys(scene, sources, receiver, mc: MotionConfig, durations,
                             frac=float(mc.wave_rkey_lambda))
     cap = max(2, int(mc.wave_max_runs) // 2)
     if len(rkeys) > cap:
-        # spread the receiver keys: coherence of the cross-fade is kept up to ~1/8
-        # wavelength of motion between keys, beyond it the crossover region colours
+        # Spread the receiver keys. The cross-fade stays coherent up to about 1/8 wavelength of
+        # motion between keys. Beyond it the crossover region colours.
         step = float(np.max(np.linalg.norm(np.diff(
             mr.trajectory.position(np.linspace(0.0, max(durations), cap)), axis=0), axis=1)))
         print("[Auralis] WARNING: animated wave band: the receiver and a source both move; "
@@ -828,8 +834,8 @@ def _wave_band_keys(scene, sources, receiver, mc: MotionConfig, durations,
                 if e == 0:
                     n_omni[j] += nb
                 if mc.wave_align:
-                    # each source key gets the geometry of its own time: the receiver key's
-                    # IR moved by the change of the direct-path delay (ear at the key time)
+                    # Each source key gets the geometry of its own time: the receiver key's IR
+                    # moved by the change of the direct-path delay (ear at the key time).
                     sp = np.atleast_2d(ms[j].trajectory.position(skeys[j][i]))
                     ear_now = _ears_at(mr.trajectory, skeys[j][i], half)[:, e]
                     d1 = (np.linalg.norm(sp - ear_now, axis=1)
@@ -854,8 +860,9 @@ def _warn_omni_keys(ms, n_omni, keys):
 
 
 def _shift_rows(h, d, fs):
-    """Each row of h delayed by d[row] seconds (fractional, through the spectrum, zero-padded
-    so nothing wraps)."""
+    """Delay each row of h by d[row] seconds, a fractional delay through the spectrum.
+
+    Zero-padded so nothing wraps."""
     h = np.atleast_2d(h)
     n = h.shape[1]
     nf = 1 << int(np.ceil(np.log2(max(2 * n, 2))))
@@ -865,7 +872,7 @@ def _shift_rows(h, d, fs):
 
 
 def _vdelay(y, d_samples):
-    """y read at n - d[n] (variable fractional delay, 4-point Lagrange; zero outside)."""
+    """y read at n - d[n]: a variable fractional delay by 4-point Lagrange, zero outside."""
     n = len(d_samples)
     p = np.arange(n, dtype=np.float64) - d_samples
     i0 = np.floor(p).astype(np.int64)
@@ -881,7 +888,7 @@ def _vdelay(y, d_samples):
 
 
 def _direct_delays(msrc, mrcv, t, c, half):
-    """(len(t), 2) direct-path delays from the source to each ear at times t."""
+    """Direct-path delays (len(t), 2) from the source to each ear at times t."""
     s = np.atleast_2d(msrc.trajectory.position(t))
     ears = _ears_at(mrcv.trajectory, t, half)
     return np.linalg.norm(ears - s[:, None, :], axis=2) / c
@@ -894,10 +901,12 @@ def _fftconv(a, b):
 
 
 def _mix_wave_band(out, dry, low_keys, fs, gain, delays=None):
-    """out (geometric render) high-passed at the crossover, plus the dry signal
-    through the key IRs (low-passed, linearly cross-faded in time), computed at the
-    wave band's own rate and resampled: the static fusion's crossover (fdtd).
-    delays(t) -> (len(t), 2): direct-path delay per ear; given, every key's output goes
+    """Mix the wave band into a geometrical render.
+
+    out is high-passed at the crossover, and the dry signal goes through the key IRs,
+    low-passed and linearly cross-faded in time. The low part is computed at the wave band's
+    own rate and resampled, with the crossover of the static fusion (fdtd). delays(t)
+    optionally returns (len(t), 2) direct-path delays per ear. Every key's output then goes
     through a variable delay line delays(t) - delays(t_key) before the cross-fade."""
     from .fdtd import _resample_fft, design_crossover
     key_t, irs, fc, fs_low = low_keys
@@ -928,7 +937,7 @@ def _mix_wave_band(out, dry, low_keys, fs, gain, delays=None):
             h = np.convolve(irs[j][:, ch], lpl)[dll:dll + irs.shape[1]]
             y = _fftconv(z, h)[:n_low - a]
             if tau is not None:
-                d = (tau[a:, ch] - tau_k[j, ch]) * fs_low       # samples, output time base
+                d = (tau[a:, ch] - tau_k[j, ch]) * fs_low       # in samples of the output time base
                 m = min(int(np.ceil(np.max(np.abs(d)))) + 2, len(d) - len(y))
                 if m > 0:                                      # room for a delayed tail
                     y = np.concatenate([y, np.zeros(m)])
@@ -944,9 +953,10 @@ def render_scene_moving(scene: SceneData,
                                                 np.ndarray]],
                         receiver, mconfig: MotionConfig = None,
                         progress=None, keep_tracks: bool = False) -> Tuple[np.ndarray, dict]:
-    """Sum several moving sources into the same receiver.
-    `sources_dry`: list of (source, mono_dry_signal). `keep_tracks`: also return each
-    source's own stereo render (before any normalisation) in info["tracks"], so that a
+    """Render several moving sources into the same receiver and sum them.
+
+    sources_dry is a list of (source, mono dry signal). With keep_tracks, each source's own
+    two-channel render (before any normalisation) is also returned in info["tracks"], so a
     caller can remix gains later without rendering again (the sum is linear)."""
     mc = mconfig or MotionConfig()
     outs = []
@@ -959,7 +969,7 @@ def render_scene_moving(scene: SceneData,
                 scene, [x[0] for x in sources_dry], receiver, mc,
                 [len(d) / float(mc.base.fs) for _s, d in sources_dry],
                 progress=(lambda fr, st: progress(0.15 * fr, st)) if progress else None)
-        except RuntimeError as exc:                 # watchdog: LOUD fallback
+        except RuntimeError as exc:                 # fall back with a warning
             lows, wave_note = None, "wave band FAILED (%s): geometrical solver only" % exc
         if lows is None:
             print("[Auralis] WARNING: animated render: %s." % wave_note, flush=True)

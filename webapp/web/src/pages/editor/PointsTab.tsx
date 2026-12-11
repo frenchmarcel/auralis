@@ -56,7 +56,7 @@ export function limitMessage(kind: PointKind, wanted: number, room: number): str
 
 /**
  * Copies of the points `ids` (all fields kept, group and trajectory included), `count` each,
- * stepped by `step`, within the room left in the list. The copies are appended.
+ * stepped by `step`, up to the list's limit. The copies are appended.
  */
 export function copiesOf(kind: PointKind, items: Item[], ids: string[], count: number, step: Vec3): { items: Item[]; added: Item[]; wanted: number } {
   const byId = new Map(items.map((it) => [it.id, it]));
@@ -428,7 +428,7 @@ export function PointsTab({
     return it.group ? `g:${it.group.id}` : kind === 'source' && (it as Source).ensemble ? `e:${(it as Source).ensemble}` : 'none';
   };
 
-  // ---- groups ----
+  // Groups.
   const allGroups = useMemo(() => {
     const m = new Map<string, PointGroup>();
     for (const it of [...items, ...others]) if (it.group && !m.has(it.group.id)) m.set(it.group.id, it.group);
@@ -472,7 +472,7 @@ export function PointsTab({
     if (ok) removeIds(ids);
   };
 
-  // ---- aiming ----
+  // Aiming.
   const aimTargets = useMemo(() => {
     const list: { value: string; label: string; position: Vec3 }[] = others.map((o) => ({ value: o.id, label: o.name, position: o.position }));
     if (others.length > 1) list.push({ value: '@centre', label: `Centre of all ${otherNoun}s`, position: centroid(others.map((o) => o.position)) });
@@ -511,7 +511,7 @@ export function PointsTab({
     </select>
   );
 
-  // ---- keyboard: Ctrl+G groups the selection, Ctrl+Shift+G ungroups it, Delete removes several, Alt+Up/Down moves one ----
+  // Keyboard: Ctrl+G groups the selection, Ctrl+Shift+G ungroups it, Delete removes several, Alt+Up/Down moves one.
   const keyState = useRef({ selected, locked, startGroup, ungroup, removeSelected, move });
   keyState.current = { selected, locked, startGroup, ungroup, removeSelected, move };
   useEffect(() => {

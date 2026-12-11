@@ -100,7 +100,7 @@ def write_obj(path, groups):
 
 def convert(skp_path, obj_path, keep=None):
     """Convert in this Python (needs OpenSKP). Returns the report lines: area and triangle
-    count per material, dropped materials (loudly), bounding box."""
+    count per material, dropped materials (with a warning), bounding box."""
     report = []
     groups = triangles_by_material(os.path.abspath(skp_path))
     report.append("materials (area m2, triangles):")
@@ -142,8 +142,8 @@ def available():
 
 def to_obj(skp_path, obj_path):
     """Convert, in this Python when it has OpenSKP (and AURALIS_SKP_PYTHON is unset), else in
-    the separate interpreter. Returns the report lines; ValueError with the reason when no
-    interpreter has OpenSKP or the conversion fails."""
+    the separate interpreter. Returns the report lines. Raises ValueError with the reason
+    when no interpreter has OpenSKP or the conversion fails."""
     py = python()
     if py == sys.executable and not os.environ.get("AURALIS_SKP_PYTHON"):
         try:

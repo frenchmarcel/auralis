@@ -60,7 +60,7 @@ const BEGIN = THREE.ShaderChunk.lights_fragment_begin;
 /**
  * three's light accumulation with the model's own controls: the view's lights (direct and
  * ambient/hemisphere) scaled by aurViewLights, plus a sun that lights the model only (the
- * room surfaces and markers keep the view's fixed lights). Null if the chunk has changed.
+ * geometry's surfaces and markers keep the view's fixed lights). Null if the chunk has changed.
  */
 const PATCHED_BEGIN: string | null =
   BEGIN.includes(DIFFUSE_ANCHOR) && BEGIN.includes(SPECULAR_ANCHOR)
@@ -104,8 +104,8 @@ function Model({ url, opacity, lighting, onLoaded }: { url: string; opacity: num
   const gltf = useGLTF(url, false, true);
   const env = useEnvironment();
   const invalidate = useThree((s) => s.invalidate);
-  // Cut-away of the editor: the model is clipped like the room surfaces; the realistic view's own
-  // environment light (Z-up HDRI) replaces the room environment while it is shown.
+  // Cut-away of the editor: the model is clipped like the geometry's surfaces. The realistic
+  // view's own environment light (Z-up HDRI) replaces the room environment while it is shown.
   const look = useViewLook();
   const clip = look?.cut ?? null;
   const viewEnv = look?.environment ?? null;

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Source spectrum in the wave band: per-octave power taken from the directivity table."""
 import numpy as np
 
 from auralis.engine.bands import CENTERS

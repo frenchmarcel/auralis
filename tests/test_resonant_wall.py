@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests of the RESONANT walls (mass-spring panels) of the FDTD band:
-sections (a, beta, w0^2), waveguide reflection, passivity and parity
-between python / native / CUDA emulation."""
+"""Resonant walls (mass-spring panels) of the wave band: sections, reflection, passivity, parity."""
 
 import ctypes
 import os
@@ -138,8 +136,7 @@ def test_waveguide_reflection():
           % max(errs_z), max(errs_z) < 0.08)
     check("waveguide: |R| vs continuous target max err %.3f"
           % max(errs_c), max(errs_c) < 0.09)
-    # the resonance dip is indeed there: |R|(90) far below
-    # |R|(170)
+    # the resonance dip: |R|(90) far below |R|(170)
     k90 = int(np.argmin(np.abs(f - 90.0)))
     k170 = int(np.argmin(np.abs(f - 170.0)))
     R90 = np.abs(FR[k90 - 2:k90 + 3]).mean() / np.abs(FI[k90 - 2:k90 + 3]).mean()
@@ -303,8 +300,8 @@ def test_run_low_band_panel():
 
 
 def test_gpu_runtime_fallback():
-    """A GPU failure at RUN TIME falls back loudly to native/python and
-    marks the GPU dead for the session (gpu_available() False)."""
+    """A GPU failure at run time falls back loudly to native or Python and marks the GPU dead
+    for the session (gpu_available() False)."""
     import auralis.engine.fdtd as fdtd
     import auralis.engine.native as nat
     # small valid grid for the replay

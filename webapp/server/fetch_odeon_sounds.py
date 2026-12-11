@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Download Odeon's anechoic recordings into data_odeon/anechoic/, extract the WAV files and
-licence notes, and index them. Local use under an Odeon Auditorium/Combined licence only.
-Usage: python -m webapp.server.fetch_odeon_sounds [--extract-only]"""
+"""Fetch and index Odeon's anechoic recordings (Odeon Auditorium/Combined licence, local only)."""
 from __future__ import annotations
 
 import argparse

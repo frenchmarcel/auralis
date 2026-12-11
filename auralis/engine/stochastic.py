@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pure Python stochastic tracer (vectorised NumPy), mirror of the
-native kernel: diffuse rain for the scattered share, sphere detection
-(weight 4/rcv_radius^2) for the specular share past spec_exclude_order."""
+"""Stochastic ray tracer in NumPy, the reference the native kernels mirror."""
 
 from __future__ import annotations
 
@@ -38,12 +36,15 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                  seed: int = 1234, batch: int = 2048, progress=None,
                  src_forward=None, dir_table=None, rcv_radius: float = 0.3,
                  rbs=None, dirs4=None):
-    """Returns (hist (NB, n_bins) float64, dirs (n_bins, 3), stats dict).
+    """Trace n_rays from src. Returns (hist (NB, n_bins), dirs (n_bins, 3), stats).
+
+    The scattered share reaches the receiver as diffuse rain, the specular share past
+    spec_exclude_order through a detection sphere (weight 4 / rcv_radius^2).
     dirs4: an (n_bins, 15) array that receives the energy-weighted degree-4 monomials of the
-    arrival directions (MOMENT4_EXPONENTS); the other outputs do not change.
-    rbs = (tri_l, tri_w) per triangle: reflection-based scattering (rbs.py) instead of
-    the materials' scattering alone; the incident distance is the path since the
-    last diffuse event (the image distance of the specular chain)."""
+    arrival directions (MOMENT4_EXPONENTS). The other outputs do not change.
+    rbs = (tri_l, tri_w) per triangle: reflection-based scattering (rbs.py) instead of the
+    materials' scattering alone. The incident distance is the path since the last diffuse
+    event (the image distance of the specular chain)."""
     rc = NumpyRaycaster(scene)
     rng = np.random.default_rng(seed)
     if rbs is not None:
@@ -118,7 +119,7 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
             tri, t_hit = rc.cast_batch(o[idx], d[idx])
             miss = tri < 0
 
-            # ---- numerical cracks: re-aim before giving up --------------
+            # Numerical cracks: re-aim a missed ray before giving up.
             jit = miss & (retries[idx] < _MAX_RETRY)
             if jit.any():
                 ji = idx[jit]
@@ -129,10 +130,9 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
             final = miss & ~jit
             total_escaped += float(final.sum())
 
-            # ---- sphere detection: energy carried SPECULARLY ------------
-            # final segments only (hit, or confirmed escape); purely
-            # specular chains <= K stay with the image sources; the
-            # launch segment (order 0) is the direct path.
+            # Sphere detection of the energy carried specularly, on final segments only
+            # (hit or confirmed escape). Purely specular chains up to order K belong to the
+            # image sources, and the launch segment (order 0) is the direct path.
             segl = np.full(idx.size, -1.0)
             segl[~miss] = t_hit[~miss]
             segl[final] = np.maximum(0.0, c * (max_time - t_acc[idx[final]]))
@@ -203,9 +203,8 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                     rbs_f, tl, tw, cos_i, (d_in / 4.0)[:, None], c), s_here)
             s_mean = s_cont.mean(axis=1)
 
-            # ---- diffuse rain toward the receiver -----------------------
-            # only the SCATTERED fraction radiates in a Lambert lobe; the
-            # specular share is measured by the sphere detection.
+            # Diffuse rain towards the receiver: only the scattered share radiates in a
+            # Lambert lobe. The sphere detection counts the specular share.
             to_r = rcv[None, :] - hp
             dR = np.linalg.norm(to_r, axis=1)
             okR = dR > 1e-4
@@ -237,7 +236,7 @@ def trace_python(scene: SceneData, src, rcv, n_rays: int, max_bounces: int,
                         np.add.at(dirs4, b, moments4(doa) * w[:, None])
                     total_deposits += float(ci.size)
 
-            # ---- continue rays ------------------------------------------
+            # Roulette and next direction.
             total_bounces += float(hit.size)
             order[hit] += 1
             E[hit] = Eref

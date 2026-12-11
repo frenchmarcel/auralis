@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Odeon anechoic library (local licence), ensembles (one source per player,
-seated like on a stage) and the server-side binaural render of a mix."""
+"""Odeon anechoic library (local licence), stage ensembles and the server-side binaural mix."""
 from __future__ import annotations
 
 import hashlib

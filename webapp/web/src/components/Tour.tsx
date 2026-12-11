@@ -194,7 +194,6 @@ export function Tour() {
     return () => window.removeEventListener(START_EVENT, onStart);
   }, [begin]);
 
-  // go to the step's page
   useEffect(() => {
     if (!step) return;
     const want = pageHref(step.page, target.sim);

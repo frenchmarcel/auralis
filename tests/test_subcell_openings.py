@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Slots narrower than a cell: links between the rooms, their conductance, Helmholtz check."""
 import os
 import sys
 
@@ -126,9 +127,9 @@ def _channel_box(vox):
 
 
 def test_both_rooms_get_the_same_conductance_in_the_same_iterations():
-    """Seen from either room, the channel is the same problem in -v: the same conductance to
-    the last bit, in the same few iterations of the multigrid solve. The Jacobi CG it replaces
-    took 13 times more iterations from one side of a door than from the other."""
+    """Seen from either room, the channel is the same problem in -v: the same conductance to the
+    last bit, in the same few multigrid iterations (a Jacobi CG needs 13 times more on one
+    side of a door)."""
     sc = _rooms(0.04, x0=0.7)
     stats = []
     for p in (SRC, RCV):
@@ -157,9 +158,8 @@ def test_the_solve_on_the_cells_that_carry_flux_matches_the_whole_box():
 
 
 def test_a_gap_that_only_opens_at_h_is_not_left_out():
-    """A 1.6 cm slot is closed on the 2 h grid (h = 1.67 cm) and open at h. Cells kept around
-    the wide slot only: the check sees the path through the cells left out, and the whole box
-    is solved."""
+    """A 1.6 cm slot closed on the 2 h grid (h = 1.67 cm) and open at h: the check sees the path
+    through the cells left out, and the whole box is solved."""
     sc = _rooms_two_slots(0.04, 0.016)
     vox = F.voxelize(sc, DX, SRC)
     pk, lo, hi = _channel_box(vox)
@@ -195,9 +195,8 @@ def _log_sinkhorn(X, a, Y, b, eps, n_iter=2000, tol=1e-9):
 
 @pytest.mark.parametrize("eps", [0.02, 0.0005])
 def test_the_pairing_of_the_mouths_follows_the_log_domain_iterates(eps):
-    """The scaling form of the transport plan is the log-domain iteration computed with
-    matrix-vector products. At the small regularisation the kernel underflows far from the
-    plan, and the steps that need it are done in the log domain."""
+    """The scaling form of the transport plan equals the log-domain iteration. At small
+    regularisation the kernel underflows far from the plan, so those steps run in the log domain."""
     rng = np.random.default_rng(5)
     X = rng.random((60, 3))
     Y = rng.random((45, 3)) + np.array([0.3, 0.0, 0.0])
@@ -211,8 +210,8 @@ def test_the_pairing_of_the_mouths_follows_the_log_domain_iterates(eps):
 
 @pytest.mark.parametrize("gap", [0.03, 0.04, 0.047])
 def test_the_widened_slot_is_as_wide_as_the_real_one_on_any_fine_grid(gap):
-    """Across the slot, the fine rule leaves an open width that jumps with the alignment of
-    the fine grid. With the air it dropped given back, the open width is the slot's."""
+    """Across the slot the fine rule leaves an open width that jumps with the fine grid's
+    alignment; with the dropped air given back, the open width is the slot's."""
     sc = _rooms(gap)
     vox = F.voxelize(sc, DX, SRC)
     pk, lo, hi = _channel_box(vox)

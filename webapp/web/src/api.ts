@@ -71,14 +71,14 @@ export interface Finding {
   excluded?: boolean;
   excluded_by?: 'finding' | 'layer';
   length_m?: number;
-  /** overlapping_faces */
+  /** overlapping_faces only. */
   overlap?: 'duplicate' | 'partial';
   contact?: boolean;
   area_m2?: number;
   n_triangles?: number;
   centroid?: Vec3;
   triangles?: [Vec3, Vec3, Vec3][];
-  /** small_gap */
+  /** small_gap only. */
   gap_type?: 'slit' | 'layer';
   gap_m?: number;
   gap_max_m?: number;
@@ -720,9 +720,13 @@ export interface Receiver {
 
 export type SettingsMode = 'survey' | 'default' | 'advanced';
 export type SolverChoice = 'both' | 'wave' | 'geometrical';
+/** Where the STI takes the speech level at the listener: a talker at 1 m, or the source's own level (public address). */
+export type StiMode = 'talker' | 'source';
 
 export interface SimulationSettings {
   mode: SettingsMode;
+  /** STI only: "talker" (default, speech_effort at 1 m + G − 20 dB) or "source" (the source's SPL at the listener: a PA loudspeaker). */
+  sti_mode?: StiMode;
   transition_hz: number | null;
   ir_length_s: number | null;
   ism_order: number;
@@ -986,11 +990,11 @@ export type PairMetrics = Partial<Record<MetricKey, BandValues>> &
   Partial<Record<ScalarKey, number | null>> & {
     /** Decay reached by the end of the IR per band (dB); above -45 dB T30 is unreliable. */
     decay_range_db?: BandValues;
-    /** IEC 60268-16 qualification band of the STI ("A+" … "J", "U"); absent before it existed. */
+    /** IEC 60268-16 qualification band of the STI ("A+" … "J", "U"); absent in older results. */
     STI_band?: string | null;
     /** 63 Hz octave (44-88 Hz) from the wave band alone; only when the wave solver ran with a transition >= 125 Hz. */
     band63?: Band63 | null;
-    /** Same parameters on the geometrical solver alone and on the wave band alone (wave-solver runs, v0.6+). */
+    /** Same parameters on the geometrical solver alone and on the wave band alone (runs with a wave band). */
     by_solver?: BySolver | null;
   };
 
@@ -998,7 +1002,7 @@ export type PairMetrics = Partial<Record<MetricKey, BandValues>> &
 export type SolverMetricKey = 'T20' | 'T30' | 'EDT' | 'C50' | 'C80' | 'D50' | 'Ts_ms';
 /** geo: full band, geometrical solver alone; wave: wave band alone (bands above the transition are null). */
 export type BySolver = Partial<Record<'geo' | 'wave', Partial<Record<SolverMetricKey, BandValues>>>>;
-/** Treble's "result type": hybrid (default), geometrical solver alone, wave band alone. */
+/** Result type: hybrid (default), geometrical solver alone, wave band alone. */
 export type ResultPart = 'hybrid' | 'geo' | 'wave';
 
 /** Single values of the 63 Hz octave (wave band only); no G/SPL. */
@@ -1013,6 +1017,8 @@ export interface ResultPair {
 
 export interface Results {
   bands_hz: number[];
+  /** EQ (7 octave gains, dB) each source had for this run; null = flat, absent in older results. */
+  source_eq?: Record<string, number[] | null>;
   fs: number;
   transition_hz: number | null;
   engine_used: string;
@@ -1021,7 +1027,7 @@ export interface Results {
   duration_s?: number;
   settings: SimulationSettings;
   pairs: ResultPair[];
-  /** "omni": ISO 3382 parameters from the omnidirectional IR; "binaural mean": runs before v0.5. */
+  /** "omni": ISO 3382 parameters from the omnidirectional IR; "binaural mean": older runs. */
   metrics_ir?: 'omni' | 'binaural mean';
   /** Order of the ambisonic IRs of the run (absent: 2). */
   ambisonic_order?: number;
@@ -1477,7 +1483,7 @@ export const api = {
   putUiStateKeepalive: (simId: string, key: UiStateKey, body: Record<string, unknown>) =>
     fetch(`/api/simulations/${enc(simId)}/ui-state/${key}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }),
 
-  // -- room generator (API "Generate a room") --
+  // Room generator
   roomgenShapes: () => request<RoomgenShapes>('GET', '/roomgen/shapes'),
   roomgenPreview: (body: RoomgenBody) => request<RoomgenPreview>('POST', '/roomgen/preview', body),
   generateGeometry: (sid: string, body: RoomgenBody & { name: string }) =>
@@ -1491,7 +1497,7 @@ export interface MaterialDetails {
   alpha_table: number[];
   /** The material's 63 Hz value, or null (the wall then holds its 125 Hz behaviour). */
   alpha_table_63: number | null;
-  /** Admittance fit BEFORE the per-band anchoring that makes rays and reflections match alpha_table. */
+  /** Admittance fit before the per-band anchoring that makes rays and reflections match alpha_table. */
   alpha_fit_random: number[];
   /** The fit at 63 Hz: what the wave band sees there (no anchoring below 125 Hz). */
   alpha_fit_63: number;
@@ -1662,7 +1668,7 @@ export function errorMessage(e: unknown): string {
   return String(e);
 }
 
-// -- materials: per-surface assignment, physical models, alpha files ----------------------------
+// Materials: per-surface assignment, physical models, alpha files
 
 /** One surface of a layer with its own material (PUT /simulations: layers[name].surfaces). */
 export interface SurfaceAssignment {
@@ -1745,7 +1751,7 @@ export function editableOf(sim: Simulation): SimulationEditable {
   };
 }
 
-// -- room generator (API "Generate a room") --
+// Room generator
 export type RoomgenLayers = 'surfaces' | 'single' | 'each_wall';
 
 export interface RoomgenShape {
@@ -1777,19 +1783,4 @@ export interface RoomgenPreview extends MeshData {
   bbox: { min: Vec3; max: Vec3 };
   layer_areas: { name: string; n_triangles: number; area_m2: number }[];
   notes: string[];
-}
-
-// --- Results: STI qualification bands, public-address STI, source EQ of a run ---
-
-/** Where the STI takes the speech level at the listener: a talker at 1 m, or the source's own level (public address). */
-export type StiMode = 'talker' | 'source';
-
-export interface SimulationSettings {
-  /** STI only: "talker" (default, speech_effort at 1 m + G − 20 dB) or "source" (the source's SPL at the listener: a PA loudspeaker). */
-  sti_mode?: StiMode;
-}
-
-export interface Results {
-  /** EQ (7 octave gains, dB) each source had for this run; null = flat. Absent on runs before it was recorded. */
-  source_eq?: Record<string, number[] | null>;
 }

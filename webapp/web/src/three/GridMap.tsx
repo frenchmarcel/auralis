@@ -92,7 +92,7 @@ export interface GridMapProps {
   points: Vec3[];
   frames: PointFrame[];
   spacing: number;
-  /** Displayed value per point (null: no value; drawn grey). */
+  /** Displayed value per point (null: no value, drawn grey). */
   values: Num[];
   lo: number;
   hi: number;

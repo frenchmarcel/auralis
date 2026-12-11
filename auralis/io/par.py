@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Odeon room model (.Par) and material (.Mat) reader; parametric commands are refused loudly."""
+"""Odeon room model (.Par) and material (.Mat) reader. Parametric commands raise a clear error."""
 from __future__ import annotations
 
 import ast
@@ -89,7 +89,7 @@ def _cuts(m, n):
 
 
 def _triangulate(poly):
-    """Ear clipping of a planar polygon (n, 3) -> index triplets; handles concave
+    """Ear clipping of a planar polygon (n, 3) -> index triplets. Handles concave
     polygons and Odeon's zero-width 'keyhole' bridges."""
     n = len(poly)
     if n < 3:

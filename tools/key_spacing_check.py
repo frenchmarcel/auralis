@@ -1,9 +1,4 @@
-"""Wave band of a walking listener: error of the cross-fade between key positions against the
-response computed at every position. One FDTD run (reciprocity: the source fixed, probes every
-2 cm along the walk), then key spacings of lambda/8 to 2 lambda at the crossover, cross-faded
-as the renderer does (plain) or after aligning each key on the direct-sound delay of the
-current position (aligned, what a variable delay line does).
-python tools/key_spacing_check.py [--fc 250] [--walk 6] [--length 30]"""
+"""Wave band of a walking listener: cross-fade between key positions against every position."""
 import argparse
 import os
 import sys
@@ -40,6 +35,10 @@ def shift(h, d, fs):
 
 
 def main():
+    """One FDTD run by reciprocity (source fixed, probes every 2 cm along the walk), then key
+    spacings of lambda/8 to 2 lambda at the crossover. Keys are cross-faded as the renderer does
+    (plain) or after aligning each on the direct delay of the current position (aligned, as a
+    variable delay line would)."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fc", type=float, default=250.0)
     ap.add_argument("--walk", type=float, default=6.0, help="walked length (m)")

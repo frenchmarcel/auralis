@@ -10,7 +10,7 @@ import numpy as np
 
 from .bands import CENTERS
 
-BAND63_HZ = 63.0        # nominal centre of the 63 Hz octave (same as the band63 metrics)
+BAND63_HZ = 63.0        # nominal centre of the 63 Hz octave, as in the band63 metrics
 PERFORATED_KEYS = ("kind", "size_mm", "t_mm", "open_pct", "plenum_mm", "wool_mm", "wool_sigma",
                    "fleece_rayl")
 MODES = ("survey", "default", "advanced")
@@ -18,17 +18,19 @@ AMBI_ORDERS = (1, 2, 3, 4, 5)
 WEATHER_LIMITS = {"temperature_gradient": (-0.2, 0.2), "wind_speed": (0.0, 30.0),
                   "wind_toward_deg": (-360.0, 360.0)}
 
-# unit costs measured on a laptop GPU (RTX 2000 Ada). pair_fixed_s includes the order-2
-# ambisonic synthesis; each further channel costs ambi_channel_s per second of IR (measured on
-# a 3.3 s IR: 0.84 s at order 2, 2.97 s at order 5)
+# Unit costs measured on a laptop GPU (RTX 2000 Ada). pair_fixed_s includes the order-2
+# ambisonic synthesis. Each further channel costs ambi_channel_s per second of IR (on a 3.3 s
+# IR: 0.84 s at order 2, 2.97 s at order 5).
 COST = {"pair_fixed_s": 1.0, "trace_200k_gpu_s": 0.4, "trace_200k_cpu_s": 3.5,
         "ism_order2_s": 0.4, "fdtd_gcell_per_s_gpu": 2.0, "fdtd_gcell_per_s_cpu": 0.04,
         "fdtd_setup_s": 15.0, "grid_point_s": 0.15, "ambi_channel_s": 0.024}
 
 
 def default_settings():
-    """The settings of a new simulation (a fresh dict): survey mode, 2nd-order image sources,
-    200 000 rays, 20 C and 50 % relative humidity, model head, second-order ambisonics."""
+    """Settings of a new simulation, as a fresh dict.
+
+    Survey mode, image sources of order 2, 200 000 rays, 20 C and 50 % relative humidity,
+    model head, second-order ambisonics."""
     return {"mode": "survey", "transition_hz": None, "ir_length_s": None,
             "ism_order": 2, "n_rays": 200000, "solvers": "both",
             "temperature_c": 20.0, "humidity_percent": 50.0,
@@ -62,7 +64,7 @@ def wave_only(settings):
 
 
 def ambisonic_order(settings):
-    """Ambisonic order of the saved responses (1-5, default 2)."""
+    """Ambisonic order of the saved responses, 1 to 5 (default 2)."""
     order = settings.get("ambisonic_order", 2)
     if isinstance(order, bool) or order not in AMBI_ORDERS:
         raise ValueError("ambisonic_order must be one of %s"
@@ -71,13 +73,15 @@ def ambisonic_order(settings):
 
 
 def ambi_channels(order):
-    """Channels of an ambisonic signal of that order: (order + 1)^2."""
+    """Number of channels of an ambisonic signal of that order, (order + 1)^2."""
     return (int(order) + 1) ** 2
 
 
 def clean_weather(w):
-    """The Weather block of the settings, checked: None, or a dict of the engine's weather keys
-    (temperature gradient in K/m, wind speed in m/s at 10 m, azimuth it blows towards)."""
+    """Check the weather block of the settings.
+
+    Returns None, or a dict of the engine's weather keys: temperature gradient in K/m, wind
+    speed in m/s at 10 m, and the azimuth the wind blows towards."""
     if w is None:
         return None
     if not isinstance(w, dict):
@@ -95,15 +99,18 @@ def clean_weather(w):
 
 
 def engine_settings(settings, open_scene=False, hrtf_path=""):
-    """Settings -> (engine dict of BakeConfig fields, IR length in s or None).
+    """Engine settings of a simulation: (dict of BakeConfig fields, IR length in s or None).
 
-    survey: geometrical solver only. default: hybrid, automatic transition. advanced: every
-    setting as given. An open scene gets the ANISOTROPIC conformal correction (cut layer +
-    tangential apertures). The default one degrades open scenes with sharp edges. This one is
-    better on RS7 and neutral on RS6. Closed rooms keep the default (CR2 1.07 against 1.24
-    JND). An open scene also gets spherical-wave reflections on its image sources: the ground
-    effect of a point source, which plane-wave reflections miss by up to 10 dB. `hrtf_path` is
-    the measured head (.npz), '' for the model head."""
+    Mode "survey" runs the geometrical solver only, "default" the hybrid with an automatic
+    transition, and "advanced" takes every setting as given. hrtf_path is the measured head
+    (.npz), or '' for the model head.
+
+    An open scene gets the anisotropic conformal correction (cut layer and tangential
+    apertures). The default correction degrades open scenes with sharp edges, while this one
+    is better on RS7 and neutral on RS6. Closed rooms keep the default (CR2: 1.07 against
+    1.24 JND). An open scene also gets spherical-wave reflections on its image sources. They
+    carry the ground effect of a point source, which plane-wave reflections miss by up to
+    10 dB."""
     mode = settings.get("mode", "survey")
     if mode not in MODES:
         raise ValueError("unknown mode '%s'" % mode)
@@ -117,34 +124,34 @@ def engine_settings(settings, open_scene=False, hrtf_path=""):
            "spherical_reflection": bool(settings.get("spherical_reflection", open_scene)),
            "fdtd": uses_wave(settings),
            "fdtd_fcross": 0.0,
-           # never below 2: the engine draws the late noise of degrees 0-2 the same way at
-           # every order from 2 up, so W and the parameters do not depend on the order chosen
-           # (order 1 keeps the first 4 channels)
+           # Never below 2: the late noise of degrees 0-2 is drawn the same way at every order
+           # from 2 up, so W and the parameters do not depend on the order chosen. Order 1
+           # keeps the first 4 channels.
            "ambisonic_order": max(2, ambisonic_order(settings))}
     if hrtf_path:
         eng["hrtf_path"] = hrtf_path
     if mode == "advanced" and settings.get("transition_hz"):
         eng["fdtd_fcross"] = float(settings["transition_hz"])
     if mode == "advanced":
-        # surface-size scattering and specular-share image sources (Christensen & Rindel
-        # 2005): the engine default, off only on request
+        # Surface-size scattering and specular-share image sources (Christensen and Rindel,
+        # 2005) are the engine default, off only on request.
         eng["rbs_scattering"] = bool(settings.get("rbs_scattering", True))
         if settings.get("waterhouse") is not None:
-            # the geometrical solver alone: its diffuse energy far from the walls (Waterhouse)
+            # Geometrical solver only: the Waterhouse correction of its diffuse energy.
             eng["waterhouse"] = bool(settings["waterhouse"])
         w = clean_weather(settings.get("weather"))
         if w is not None and open_scene:
-            # refraction is an outdoor effect: curved rays and the parabolic equation
+            # Refraction is an outdoor effect: curved rays and the parabolic equation.
             eng["weather"] = w
     if mode != "advanced":
         eng["ism_order"], eng["n_rays"] = 2, 200000
     cap = os.environ.get("AURALIS_FDTD_MAX_CELLS")
     if cap:
-        # a deployment knob, not a setting: the default cap (12 M cells) suits a laptop GPU; a
-        # node of large GPUs raises it (the Paris street at 250 Hz: 1.08 G cells on 4 B200)
+        # A deployment knob, not a setting. The default cap (12 M cells) suits a laptop GPU,
+        # and a node of large GPUs raises it (a 200 m street at 250 Hz needs 1.08 G cells).
         eng["fdtd_max_cells"] = int(float(cap))
     if wave_only(settings):
-        # the geometrical part is computed and dropped: a light pass is enough
+        # The geometrical part is computed and dropped, so a light pass is enough.
         eng.update(wave_only=True, n_rays=min(eng["n_rays"], 5000), ism_order=1)
     duration = settings.get("ir_length_s") if mode == "advanced" else None
     return eng, (float(duration) if duration else None)
@@ -157,10 +164,11 @@ def triangle_areas(verts, faces):
 
 
 def ir_length_for_decay(verts, faces, face_layer, layer_absorption, volume_m3, decay_db):
-    """IR length (s) for a decay of `decay_db` + 10 dB of margin in EVERY band: Eyring
-    per band (the automatic rule only looks at 500 Hz - 1 kHz), plus the room's diagonal
-    in flight time. `layer_absorption`: the 7 octave alphas of each layer, in layer order;
-    `volume_m3` None takes the bounding box. Clamped to 0.3-8 s."""
+    """IR length in s for a decay of decay_db plus a 10 dB margin in every band.
+
+    Eyring per band (the automatic rule only looks at 500 Hz to 1 kHz), plus the flight time
+    over the model's diagonal. layer_absorption holds the 7 octave alphas of each layer, in
+    layer order. volume_m3 None takes the bounding box. Clamped to 0.3 to 8 s."""
     tri = verts[faces]
     area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
     A = np.zeros(len(CENTERS))
@@ -176,9 +184,10 @@ def ir_length_for_decay(verts, faces, face_layer, layer_absorption, volume_m3, d
 
 
 def rt_estimate(layer_areas, layer_absorption, volume_m3, surface_m2):
-    """(Sabine, Eyring) reverberation times (s) per octave, 125 Hz - 8 kHz, without air
-    absorption: `layer_areas` (m^2) and `layer_absorption` (7 alphas) in layer order, the air
-    volume (m^3) and the whole boundary area (m^2)."""
+    """Sabine and Eyring reverberation times in s per octave, 125 Hz to 8 kHz, without air.
+
+    layer_areas (m^2) and layer_absorption (7 alphas) are in layer order. volume_m3 is the
+    air volume and surface_m2 the whole boundary area."""
     A = np.zeros(len(CENTERS))
     for area, a in zip(layer_areas, layer_absorption):
         A += area * np.asarray(a)
@@ -188,17 +197,18 @@ def rt_estimate(layer_areas, layer_absorption, volume_m3, surface_m2):
 
 
 def manifest_material(m, scattering=None, perforated_spec=None):
-    """Manifest entry of a library material `m` (dict: absorption, absorption_63, scattering,
-    physical), with an optional per-layer `scattering` override (one or 7 values).
-    `perforated_spec(**params)` builds the stack of a perforated panel (the material
-    library's builder); a perforated material needs it."""
+    """Manifest entry of a library material m.
+
+    m is a dict with absorption, absorption_63, scattering and physical. scattering is an
+    optional per-layer override (one or 7 values). perforated_spec(**params) is the material
+    library's builder for the stack of a perforated panel, needed by perforated materials."""
     sc = scattering
     if sc is None:
         sc = m["scattering"]
     d = {"scattering": [float(x) for x in sc] if isinstance(sc, (list, tuple)) else float(sc)}
     phys = m.get("physical")
     if phys and phys.get("type") == "porous":
-        # anchor_alpha: the wave band keeps the model's alphas and takes its phase
+        # anchor_alpha: the wave band keeps the model's alphas and takes its phase.
         d["phys"] = {"model": phys["model"], "sigma": phys["sigma"],
                      "thickness_mm": phys["thickness_mm"], "air_gap_mm": phys["air_gap_mm"],
                      "anchor_alpha": True}
@@ -209,32 +219,32 @@ def manifest_material(m, scattering=None, perforated_spec=None):
                          anchor_alpha=True)
         d["absorption"] = list(m["absorption"])
     elif phys and phys.get("type") == "ground":
-        # a ground's own model: the wave band, the complex and spherical-wave
-        # reflections; the rays its random-incidence alphas
+        # The ground model serves the wave band and the complex and spherical-wave
+        # reflections. The rays take its random-incidence alphas.
         from .ground import ground_spec
         d["phys"] = ground_spec(float(phys["sigma"]), roughness=phys.get("roughness"),
                                 alpha_e=phys.get("alpha_e"), bosses=phys.get("bosses"))
         d["absorption"] = list(m["absorption"])
     elif phys and phys.get("type") == "spec":
-        # the engine's own description (JCA, layered stack, resonant panel), passed as it is
-        # stored; the rays take the material's random-incidence alphas
+        # The engine's own description (JCA, layered stack, resonant panel), passed as stored.
+        # The rays take the material's random-incidence alphas.
         d["phys"] = json.loads(json.dumps(phys["spec"]))
         d["absorption"] = list(m["absorption"])
     elif phys and phys.get("type") == "table":
-        # measured complex admittance: the wave band and the complex reflections
-        # use it, the rays its random-incidence alphas
+        # Measured complex admittance for the wave band and the complex reflections. The
+        # rays take its random-incidence alphas.
         d["phys"] = {"gamma_table": phys["gamma_table"]}
         d["absorption"] = list(m["absorption"])
     else:
         d["absorption"] = list(m["absorption"])
         if m.get("absorption_thirds"):
-            # third-octave table: the wave band follows it, as in the BRAS manifests
+            # Third-octave table: the wave band follows it, as in the BRAS manifests.
             th = m["absorption_thirds"]
             d["absorption_full"] = {"f": [float(x) for x in th["f"]],
                                     "alpha": [float(x) for x in th["alpha"]]}
         elif m.get("absorption_63") is not None:
-            # the wave band follows the material down to 63 Hz instead of holding
-            # its 125 Hz value below 125 Hz. The rays keep the 7 octaves.
+            # The wave band follows the material down to 63 Hz instead of holding its 125 Hz
+            # value. The rays keep the 7 octaves.
             d["absorption_full"] = {"f": [BAND63_HZ] + [float(c) for c in CENTERS],
                                     "alpha": [float(m["absorption_63"])]
                                     + [float(x) for x in m["absorption"]]}
@@ -249,12 +259,12 @@ def build_manifest(name, settings, verts, faces, face_layer, layer_names, materi
                    surfaces=None):
     """Engine manifest (the format of auralis.engine.project) of a mesh and its settings.
 
-    `materials`: {layer name: library material dict}; `scattering`: {layer name: override or
-    None}. One manifest material per layer. `surfaces`: optional per-surface materials,
-    [(manifest material name, library material dict, scattering override or None, triangle
-    indices into `faces`)]; each adds a material after those of the layers and an entry of
-    `geometry.surface_materials`. In advanced mode, `stop_decay_db` without an IR length sets
-    the length from the decay (ir_length_for_decay)."""
+    materials maps each layer name to a library material dict, and scattering maps it to an
+    override or None. Each layer becomes one manifest material. surfaces optionally lists
+    per-surface materials as (manifest material name, library material dict, scattering
+    override or None, triangle indices into faces). Each adds a material after those of the
+    layers and an entry of geometry.surface_materials. In advanced mode, stop_decay_db without
+    an IR length sets the length from the decay (ir_length_for_decay)."""
     scattering = scattering or {}
     mats = {}
     for lname in layer_names:
@@ -286,9 +296,11 @@ def build_manifest(name, settings, verts, faces, face_layer, layer_names, materi
 
 
 def receiver_radii(receivers, tri, nominal):
-    """Ray receiver sphere (m) per receiver name: the nominal radius, shrunk to the distance
-    of the nearest surface (0.1 m min). A sphere cut by a wall under-counts: measured
-    -0.8 dB at 0.10 m with 0.3 m, ~0 once the radius <= distance. `tri`: (n, 3, 3) triangles."""
+    """Radius in m of the ray receiver sphere of each receiver, by name.
+
+    The nominal radius, shrunk to the distance of the nearest surface (at least 0.1 m). A
+    sphere cut by a wall under-counts: -0.8 dB for a 0.3 m sphere at 0.10 m from a wall, and
+    about 0 once the radius is within the distance. tri is (n, 3, 3)."""
     from .geometry import distance_to_surfaces
     if not receivers:
         return {}
@@ -304,8 +316,10 @@ def receiver_radii(receivers, tri, nominal):
 
 
 def pair_seconds(eng, duration, gpu):
-    """Rough time (s) of one pair's geometrical part from the unit costs (COST): tracer, image
-    sources and the ambisonic channels above order 2 over an IR of `duration` s."""
+    """Rough time in s of the geometrical part of one pair, from the unit costs in COST.
+
+    Counts the tracer, the image sources and the ambisonic channels above order 2 over an IR
+    of duration s."""
     rays = eng["n_rays"] / 200000.0
     n_ambi = ambi_channels(eng["ambisonic_order"])
     return (COST["pair_fixed_s"] + rays * COST["trace_200k_gpu_s" if gpu else "trace_200k_cpu_s"]
@@ -314,16 +328,20 @@ def pair_seconds(eng, duration, gpu):
 
 
 def wave_gcells(volume_m3, duration, c, fc):
-    """Cell updates (G) of one wave run: air volume, IR length (s), speed of sound (m/s) and
-    transition (Hz), with 30 % for the absorbing layer and the walls."""
+    """Cell updates, in billions, of one wave run.
+
+    From the air volume, the IR length in s, the speed of sound in m/s and the transition in
+    Hz, plus 30 % for the absorbing layer and the walls."""
     from .fdtd import _LAMBDA4
     h = c / (13.5 * float(fc))
     return 1.3 * volume_m3 * duration * c / (_LAMBDA4 * h ** 4) / 1e9
 
 
 def wave_runs_of(directivity, fc):
-    """FDTD runs of a point source: 2 when it is directional below ~2 fc (monopole and
-    dipole, as pipeline.wave_source_pattern), else 1."""
+    """Number of FDTD runs of a point source.
+
+    2 when it is directional below about 2 fc (monopole and dipole, as in
+    pipeline.wave_source_pattern), else 1."""
     from .directivity import as_directivity
     d = as_directivity(directivity)
     if d is None:
@@ -333,14 +351,15 @@ def wave_runs_of(directivity, fc):
 
 def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu, n_probes=2,
                          gpus="auto", wave_time=None):
-    """GPU and host memory of the wave run, from the mesh alone (no voxelization), against
-    what this machine has free now. 'refusal' says why the run would skip its wave band.
-    `mesh`: (vertices, faces, ...).
+    """GPU and host memory of the wave run, from the mesh alone, against what is free now.
+
+    No voxelization is done. mesh is (vertices, faces, ...). 'refusal' in the result says why
+    the run would skip its wave band.
 
     On a GPU, 'gpu_plan' says how many GPUs the run takes (gpuplan.choose_gpu_count: the
-    fewest that hold it, then more while they pay): `gpus` is 'auto' or a count (1, 2, 4);
-    AURALIS_FDTD_GPUS, when set, fixes the GPUs instead. `wave_time` (setup s, solver s on
-    one GPU) feeds the time rule; None counts the solver alone."""
+    fewest that hold it, then more while they pay). gpus is 'auto' or a count (1, 2, 4).
+    AURALIS_FDTD_GPUS, when set, fixes the GPUs instead. wave_time, as (setup s, solver s on
+    one GPU), feeds the time rule. None counts the solver alone."""
     from . import gpuplan
     from . import memory as mem
     from .fdtd import _LAMBDA, _LAMBDA4, _fdtd_devices
@@ -388,9 +407,11 @@ def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu,
 
 
 def _gpu_plan(counts, n_steps, need_on, request, wave_time, cap):
-    """The GPU choice of a wave run on this machine's visible GPUs (memory.visible_gpus), with
-    '_ordinals' the CUDA ordinals of the chosen ones (None: no GPU listed, the default one).
-    Each count takes the GPUs with the most free memory (gpuplan.gpu_env sets them)."""
+    """GPU choice of a wave run among the visible GPUs (memory.visible_gpus).
+
+    '_ordinals' holds the CUDA ordinals of the chosen GPUs, or None when no GPU is listed and
+    the default one is used. Each count takes the GPUs with the most free memory
+    (gpuplan.gpu_env sets them)."""
     from . import gpuplan
     from . import memory as mem
     gpus = mem.visible_gpus()
@@ -431,8 +452,10 @@ def _gpu_plan(counts, n_steps, need_on, request, wave_time, cap):
 
 
 def results_bytes(settings, eng, n_pairs, ir_length_s):
-    """Disk use of the pairs' IRs (float32): binaural, ambisonic, and the omni IR of each
-    solver when the wave band is fused."""
+    """Disk use in bytes of the pairs' IRs in float32.
+
+    Counts the binaural and ambisonic channels, plus the omni IR of each solver when the
+    wave band is fused."""
     if not n_pairs or not ir_length_s:
         return 0.0
     ch = 2 + ambi_channels(ambisonic_order(settings))

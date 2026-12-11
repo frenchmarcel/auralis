@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Target level at a listener: the gain that brings sources to N dB(A) at a receiver."""
+"""Gains that bring a set of sources to a target level at a receiver."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import numpy as np
 from auralis.engine.level import A_WEIGHT_DB, C_WEIGHT_DB
 
 WEIGHTS = {"A": A_WEIGHT_DB, "C": C_WEIGHT_DB, "Z": np.zeros(len(A_WEIGHT_DB))}
-# the editor's gain field range
+# range of the editor's gain field
 GAIN_MIN_DB, GAIN_MAX_DB = -60.0, 40.0
 
 
@@ -68,7 +68,7 @@ def level_target(store, mid, source_ids, receiver_id, target_db, weighting="A"):
     if not ok.all():
         notes.append("octaves without a level in the results are left out: %s Hz"
                      % ", ".join("%g" % f for f, k in zip(bands, ok) if not k))
-    energy = (10.0 ** (spl[:, ok] / 10.0)).sum(axis=0)          # incoherent sum per octave
+    energy = (10.0 ** (spl[:, ok] / 10.0)).sum(axis=0)
     w = WEIGHTS[weighting][ok]
     current = float(10.0 * np.log10(np.sum(energy * 10.0 ** (w / 10.0))))
     delta = target_db - current

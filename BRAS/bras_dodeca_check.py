@@ -1,6 +1,7 @@
-"""ITA dodecahedron: radiated power from the BRAS unit spectra against the bench's table, and
-the source spectrum seen in the rooms (direct sound and whole response, simulated minus
-measured, re 1 kHz): python BRAS/bras_dodeca_check.py [run_dir_name]"""
+"""ITA dodecahedron: radiated power from the BRAS unit spectra against the bench's table.
+
+Also prints the source spectrum seen in the rooms: direct sound and whole response, simulated
+minus measured, re 1 kHz. Usage: python BRAS/bras_dodeca_check.py [run_dir_name]"""
 import json
 import os
 import re

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Object library: realistic CC0 visual models for display, simplified
-acoustic proxies for the solvers. Local object frame: x = width, y = depth
-(front towards -y), z = height, origin at the floor, centre of the footprint."""
+"""Object library: CC0 visual models for display, simplified acoustic proxies for the solvers."""
 from __future__ import annotations
 
 import json
@@ -43,7 +41,10 @@ def _extrude_l(w, d, h, hs, tb):
 
 
 def proxy_parts(kind, dims):
-    """Acoustic proxy of one object in its local frame: {part: triangles (n,3,3)}."""
+    """Acoustic proxy of one object in its local frame: {part: triangles (n,3,3)}.
+
+    Local frame: x = width, y = depth (front towards -y), z = height, origin on the floor at
+    the centre of the footprint."""
     w, d, h = (max(float(v), 1e-3) for v in dims)
     if kind == "none":
         return {}
@@ -113,7 +114,7 @@ def instance_triangles(obj, entry):
 
 
 def assemble(room, objects, catalog):
-    """Room mesh + every object's proxy -> (verts, faces, face_layer, names, owners)."""
+    """Imported mesh + every object's proxy -> (verts, faces, face_layer, names, owners)."""
     v, f, fl, names = room
     by_id = {e["id"]: e for e in catalog["objects"]}
     names = list(names)

@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ear probes of the wave band: spaced from the head (HRTF set or rigid sphere), and used
-at that spacing by the static bake, the per-source precompute and animated renders."""
+"""Ear probes of the wave band: spacing from the head, used by bakes and animated renders."""
 
 import os
 import sys

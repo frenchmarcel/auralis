@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The built-in material libraries as dicts: engine presets, grounds, pyroomacoustics, local Odeon."""
+"""Built-in material libraries as dicts: presets, grounds, pyroomacoustics, local tables."""
 from __future__ import annotations
 
 import json
@@ -59,7 +59,7 @@ _PRESET_CATEGORY = {
 def material_dict(mid, library, name, category, absorption, scattering, source,
                   description="", a63=None, physical=None):
     """One library entry. Absorption is clipped to ALPHA_MAX (flagged by `clipped`) and
-    rounded to 4 decimals; `scattering` is one broadband value."""
+    rounded to 4 decimals. `scattering` is one broadband value."""
     a = np.asarray(absorption, dtype=float)
     clipped = bool((a > ALPHA_MAX).any() or (a63 is not None and a63 > ALPHA_MAX))
     return {"id": mid, "library": library, "name": name, "category": category,
@@ -105,7 +105,7 @@ def ground_materials():
 
 def pyroomacoustics_materials(path=PRA_FILE):
     """Vorländer's tables as shipped by pyroomacoustics (MIT). A table without 8 kHz repeats
-    its 4 kHz value, said in the description; other lengths are skipped."""
+    its 4 kHz value, and its description says so. Other lengths are skipped."""
     if not os.path.exists(path):
         print("[Auralis] WARNING: the pyroomacoustics material table is missing (%s): "
               "that library is empty" % path)
@@ -174,8 +174,8 @@ def odeon_materials(path=None):
 
 def bras_room_materials(path=BRAS_ROOMS_FILE):
     """The BRAS room materials (CR1-CR4, initial and fitted estimates) when the table of a
-    checkout is present, else []. Each keeps its third-octave table (the wave band follows
-    it); its octaves are the means of their thirds, as the BRAS bench manifests."""
+    checkout is present, else []. Each keeps its third-octave table, which the wave band
+    follows. Its octaves are the means of their thirds, as in the BRAS bench manifests."""
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as fh:
@@ -196,7 +196,7 @@ def bras_room_materials(path=BRAS_ROOMS_FILE):
 
 
 def builtin_materials(local=True):
-    """Every built-in entry, in library order; `local` adds what a checkout holds besides the
+    """Every built-in entry, in library order. `local` adds what a checkout holds besides the
     package: the Odeon library if present, and the BRAS room materials."""
     out = preset_materials() + ground_materials() + pyroomacoustics_materials()
     return out + odeon_materials() + bras_room_materials() if local else out

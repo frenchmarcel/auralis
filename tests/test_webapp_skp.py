@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SketchUp import: the bench converter run in its own environment, its areas kept, and a
-clear refusal when OpenSKP is missing."""
+"""SketchUp import through the bench converter, and a clear refusal without OpenSKP."""
 
 import os
 import sys

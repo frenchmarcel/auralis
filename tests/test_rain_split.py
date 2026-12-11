@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split estimator (sphere detection + s*E rain): the simulated-energy
-to EXACT image-lattice ratio must stay FLAT over time at zero
-scattering, in python, C kernel and emulated CUDA kernel.
-"""
+"""Split estimator (sphere detection + s*E rain): flat ratio to the exact image lattice."""
 import os
 import sys
 
@@ -41,8 +38,8 @@ def check(name, cond, detail=""):
 
 
 def _ratio(engine, n_rays, seed, lib_path=None):
-    """(mean tail, max deviation, stats) of the windowed simulation to
-    exact-lattice ratio (zero scattering), normalised to window 1."""
+    """(mean tail, max deviation, stats) of the windowed ratio of the simulation to the exact
+    lattice (zero scattering), normalised to window 1."""
     sc = flat_box(SIZE, 0.15, 0.0)
     exact = lattice_hist(SIZE, SRC, RCV, 0.15, T, BIN, C)
     if lib_path is None:

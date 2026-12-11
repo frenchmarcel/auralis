@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Physical material tests: exact air layer, transfer-matrix
-composition, JCA and Miki limits, passivity, gamma_normal consistency
-and FDTD walls against the TMM."""
+"""Physical materials: air layer, transfer matrices, JCA and Miki limits, FDTD walls vs TMM."""
 import os
 import sys
 
@@ -82,8 +80,8 @@ def test_jca_limits():
     darcy = 1j * w * rho_eff
     err = float(np.abs(darcy[0] - sig) / sig)
     check("Darcy: |j w rho phi - sigma|/sigma = %.3f" % err, err < 0.02)
-    # high frequency: k -> k0 sqrt(alpha_inf) (1/sqrt(w) convergence:
-    # we test the asymptote of the FORMULA, very high up)
+    # high frequency: k -> k0 sqrt(alpha_inf), with 1/sqrt(w) convergence, so the
+    # formula's asymptote is checked very high up
     f = np.array([3.0e6])
     _, k = pm.jca(f, phi, sig, ai, lv, lt)
     k0 = 2.0 * np.pi * f / pm.C0
@@ -177,8 +175,8 @@ def test_fit_wall_discrete():
 
 
 def test_fdtd_wall_vs_tmm():
-    """240x5x5 waveguide: |R|(f) MEASURED from FDTD propagation against
-    the discrete model and the TMM analytics (porous + air gap). ~90 s."""
+    """240x5x5 waveguide: |R|(f) measured on the FDTD against the discrete model and the TMM
+    (porous layer + air gap). About 90 s."""
     import auralis.engine.reflection as rf
     from auralis.engine.fdtd import (VoxelGrid, FdtdGrid,
                                      run_grid_python, source_pulse,

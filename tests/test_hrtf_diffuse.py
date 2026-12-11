@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Measured HRTF sets and the diffuse tail: solid-angle weights, diffuse-field colour
-and interaural coherence taken from the set, applied to the stochastic tail."""
+"""Measured HRTF sets and the diffuse tail: solid-angle weights, diffuse colour, coherence."""
 
 import os
 import sys
@@ -132,10 +131,8 @@ def _band_coherence(x, fs, lo, hi):
 
 
 def test_diffuse_tail_keeps_its_coherence_and_a_directional_one_its_side():
-    """A diffuse echogram whose 1 ms bins each hold a few deposits has a random mean
-    direction per bin. The tail must keep the coherence it is given (0.9 in the
-    125 Hz band) instead of being lateralised at random from bin to bin. A field that
-    really comes from one side keeps its interaural level difference."""
+    """A diffuse echogram with a few deposits per 1 ms bin keeps the coherence it is given (0.9
+    at 125 Hz) instead of a random lateralisation; a one-sided field keeps its level difference."""
     from auralis.engine.bands import N_BANDS
     from auralis.engine.hrtf import late_tail_binaural
     rng = np.random.default_rng(5)

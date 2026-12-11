@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Engine test (slow, ~2 min): open domain (CPML) vs analytic image
-solution. No external data required."""
+"""Open domain (CPML) against the analytic image solution (slow, about 2 min)."""
 import os
 import sys
 import types

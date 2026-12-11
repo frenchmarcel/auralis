@@ -30,9 +30,9 @@ commands, the experiment script, and the figures in `figures/`.
 | Medium room (chamber music hall) | `CR3/` | 1.50 JND, 41 % | ears, older default: 1.85 JND, 38 %. Blind materials: 2.86 JND, 29 % (omni), 3.08 JND, 30 % (ears) |
 | Large room (auditorium) | `CR4/` | 1.84 JND, 34 % | ears, older default: 2.06 JND, 26 %. Blind materials: 2.35 JND, 25 % (omni), 2.52 JND, 20 % (ears) |
 | Coupled rooms | `CR1/` | door at 30.4°: 2.81 JND, 27 %. Door at 4.1°: 3.75 JND, 22 % | blind materials: 4.13 JND, 22 % and 4.75 JND, 21 % |
-| Diffraction (infinite edge) | `RS5/` | hybrid FDTD + UTD, source at the woofer: IL 0.76 (0.91 in 1/3 oct) | absolute TF 0.64. Until 2026-12-01: IL 0.71, TF 0.52 |
-| Diffraction (finite object) | `RS6/` | FDTD fc=2000, anisotropic conformal, source at the woofer: IL 0.89 in 1/3 oct | narrowband TF 0.67. Until 2026-12-01: IL 0.84, TF 0.61 |
-| Seat-dip effect | `RS7/` | FDTD fc=2000, resonant walls, anisotropic conformal, source at the woofer: IL 0.90 in 1/3 oct | narrowband TF 0.77. Until 2026-12-01: IL 0.89 |
+| Diffraction (infinite edge) | `RS5/` | hybrid FDTD + UTD, source at the woofer: IL 0.76 (0.91 in 1/3 oct) | absolute TF 0.64. Earlier configuration: IL 0.71, TF 0.52 |
+| Diffraction (finite object) | `RS6/` | FDTD fc=2000, anisotropic conformal, source at the woofer: IL 0.89 in 1/3 oct | narrowband TF 0.67. Earlier configuration: IL 0.84, TF 0.61 |
+| Seat-dip effect | `RS7/` | FDTD fc=2000, resonant walls, anisotropic conformal, source at the woofer: IL 0.90 in 1/3 oct | narrowband TF 0.77. Earlier configuration: IL 0.89 |
 
 CR1, CR3 and CR4 also run with `CR2/cr2_run.py <manifest>`. The known
 errors are summed up in `../docs/validation/index.md`.
@@ -43,7 +43,7 @@ errors are summed up in `../docs/validation/index.md`.
   solution (no data, ~2 min).
 - `tests/test_bras_data_checks.py`: five checks against external data
   (Rockfon fit, Genelec phase, scene 01 SOFA erratum, dodecahedron Lvl
-  note, 8k note). Each one SKIPS cleanly if its environment variable is not
+  note, 8k note). Each one is skipped if its environment variable is not
   set. The variables are listed at the top of the file.
 
 ## Licence

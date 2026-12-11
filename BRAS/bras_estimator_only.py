@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Room bench with the tracer's two estimator corrections ALONE: per-band specular weight
-(1 - s_b)/(1 - s_mean) and image sources weighted by (1 - s), without the finite-size
-diffraction. Runs the rbs_scattering mode with every surface infinitely large, so that
-s_d = 0. Usage: bras_estimator_only.py manifest_rbs.json -o out_dir"""
+"""Room bench with only the tracer's two estimator corrections, without finite-size scattering.
+
+The corrections are the per-band specular weight (1 - s_b)/(1 - s_mean) and image sources
+weighted by (1 - s). Runs the rbs_scattering mode with every surface infinitely large, so
+that s_d = 0. Usage: bras_estimator_only.py manifest_rbs.json -o out_dir"""
 import os
 import sys
 

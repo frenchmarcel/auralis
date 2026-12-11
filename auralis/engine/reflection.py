@@ -1,6 +1,4 @@
-"""Complex angle-dependent specular reflection: R(theta, w) =
-(cos theta - gamma) / (cos theta + gamma), gamma fitted on diffuse-field
-alphas (Paris) then anchored per band on the tables."""
+"""Complex angle-dependent reflection R = (cos theta - gamma) / (cos theta + gamma), wall fits."""
 from __future__ import annotations
 
 import contextlib
@@ -26,14 +24,15 @@ ALPHA_RAND_MAX = _A_MAX - 0.002
 
 
 def paris_alpha_real(g):
-    """Diffuse-field alpha of a REAL admittance g (closed form)."""
+    """Diffuse-field alpha of a real admittance g, in closed form (Paris)."""
     g = np.asarray(g, dtype=np.float64)
     return 8.0 * g * (1.0 + g / (1.0 + g) - 2.0 * g * np.log1p(1.0 / g))
 
 
 def alpha_random(gamma):
-    """Diffuse-field alpha of a COMPLEX admittance (Paris quadrature).
-    gamma: scalar or array (...,); returns the same shape."""
+    """Diffuse-field alpha of a complex admittance, by quadrature of Paris' formula.
+
+    gamma is a scalar or an array, and the result has the same shape."""
     gm = np.asarray(gamma, dtype=np.complex128)
     mu = _MU.reshape((1,) * gm.ndim + (-1,))
     g = gm[..., None]
@@ -42,8 +41,9 @@ def alpha_random(gamma):
 
 
 def invert_paris(alpha: float) -> float:
-    """Real admittance g such that paris_alpha_real(g) = alpha
-    (bisection; alpha saturates at ALPHA_RAND_MAX)."""
+    """Real admittance g such that paris_alpha_real(g) = alpha, by bisection.
+
+    alpha saturates at ALPHA_RAND_MAX."""
     a = float(np.clip(alpha, 0.0, ALPHA_RAND_MAX))
     if a <= 0.0:
         return 0.0
@@ -64,8 +64,9 @@ def _gamma_of(f, gi, A, l):
 
 
 def invert_beta_multiangle(alphas_by_angle, angles_deg):
-    """Per-band inversion of the complex admittance beta (locally
-    reacting) from alphas (n_angles, n_bands). Returns beta, per-band rms."""
+    """Complex admittance beta of a locally reacting surface per band, from alphas at angles.
+
+    alphas_by_angle is (n_angles, n_bands). Returns beta and the rms misfit per band."""
     A = np.asarray(alphas_by_angle, dtype=np.float64)
     cs = np.cos(np.radians(np.asarray(angles_deg, dtype=np.float64)))
     n_b = A.shape[1]
@@ -78,7 +79,7 @@ def invert_beta_multiangle(alphas_by_angle, angles_deg):
 
     for i in range(n_b):
         av = A[:, i]
-        # coarse grid then descent with adaptive steps
+        # Coarse grid, then descent with adaptive steps.
         best, bb = np.inf, 0.2 + 0.0j
         for br in np.linspace(0.02, 2.0, 40):
             for bi in np.linspace(-1.5, 1.5, 41):
@@ -103,8 +104,10 @@ def invert_beta_multiangle(alphas_by_angle, angles_deg):
 def fit_admittance_multiangle(alphas_by_angle, angles_deg, band_centers,
                               f_hi: float = 8000.0, f_lo: float = 100.0,
                               n_desc: int = 2, n_mont: int = 1):
-    """Fit a passive admittance on multi-angle alphas (phase-blind).
-    Returns (gi, A, l), decaying branches first."""
+    """Fit a passive admittance on alphas at several angles.
+
+    Alphas carry no phase, so the fit is blind to it. Returns (gi, A, l), decaying branches
+    first."""
     Aa = np.asarray(alphas_by_angle, dtype=np.float64)
     fb = np.asarray(band_centers, dtype=np.float64)
     m = (fb >= f_lo) & (fb <= f_hi)
@@ -125,9 +128,8 @@ def fit_admittance_multiangle(alphas_by_angle, angles_deg, band_centers,
             g = g + p[j0] * jw / (jw + p[j0 + 1])
         return g
 
-    l_min = 2.0 * np.pi * 8.0     # floor: no pure integrator
-                                   # (l=0 -> state with no decay,
-                                   # DC drift in the grid)
+    l_min = 2.0 * np.pi * 8.0     # no pure integrator: l = 0 never decays and drifts at DC
+                                   # in the grid
 
     def cost(p):
         q = np.asarray(p)
@@ -147,7 +149,7 @@ def fit_admittance_multiangle(alphas_by_angle, angles_deg, band_centers,
             e += float(np.mean((1.0 - np.abs(R) ** 2 - tgt[k]) ** 2))
         return e
 
-    # init: gi = mean top-of-band beta, branches spread in log f
+    # Start from gi near the top-of-band beta, with branches spread in log f.
     hi_a = float(np.mean(tgt[:, -20:]))
     gi0 = max(0.05, 1.0 - np.sqrt(max(1.0 - hi_a, 1e-3)))
     p = [gi0]
@@ -186,8 +188,9 @@ def fit_admittance_multiangle(alphas_by_angle, angles_deg, band_centers,
 
 
 def _min_re_discrete(gi, a1, l1, b2, n2, dt, n=256):
-    """Smallest real part of the admittance the grid realizes for the branch form
-    (coarse fdtd.wall_passivity, kept here to avoid an import cycle)."""
+    """Smallest real part of the admittance the grid realizes for the branch form.
+
+    A coarse fdtd.wall_passivity, kept here to avoid an import cycle."""
     w = np.linspace(0.0, np.pi / dt, n + 2)[1:-1]
     z = np.exp(1j * w * dt)
     acc = np.zeros(len(w), dtype=np.complex128)
@@ -204,13 +207,12 @@ def fit_admittance_random(alpha_bands, band_centers, f_hi: float = 8000.0,
                           dt: float = None):
     """Fit a passive admittance so that alpha_rand(gamma(f)) follows the tabulated alphas.
 
-    Returns the FDTD format (gi_eff, A(2,), l(2,)).
-    l_max (rad/s) caps both poles: the grid's explicit branches stay passive
-    only for l dt well below 1 (fdtd.wall_passivity).
-    gamma_target(f) (optional): a physical model's normal admittance (matinfer
-    materials). The fit is pulled toward its normal R with weight w_r, the alphas
-    staying the anchor, and with dt the grid's passivity is enforced in the cost.
-    Without gamma_target the fit is unchanged, bit for bit."""
+    Returns the FDTD form (gi_eff, A(2,), l(2,)). l_max (rad/s) caps both poles, since the
+    grid's explicit branches stay passive only for l dt well below 1 (fdtd.wall_passivity).
+    gamma_target(f) is an optional normal admittance of a physical model (matinfer
+    materials). The fit is then pulled toward its normal R with weight w_r, while the alphas
+    stay the anchor, and with dt the grid's passivity is enforced in the cost. Without
+    gamma_target the result does not depend on w_r or dt."""
     fb = np.asarray(band_centers, dtype=np.float64)
     ab = np.clip(np.asarray(alpha_bands, dtype=np.float64),
                  0.0, ALPHA_RAND_MAX)
@@ -281,13 +283,14 @@ def fit_admittance_random(alpha_bands, band_centers, f_hi: float = 8000.0,
             if step.max() < 1e-4:
                 break
     gi, a1, l1, b2, n2 = best[1]
-    # FDTD format: gi_eff, A = (a1, -b2*n2), l = (l1, n2)
+    # FDTD form: gi_eff, A = (a1, -b2*n2), l = (l1, n2).
     return (float(gi + b2), np.array([a1, -b2 * n2]),
             np.array([l1, n2]))
 
 
 def _res_five(sec):
-    """Normalize a section: (a, b, w2) -> (a, a w2, a b, b, w2);
+    """Expand a section (a, b, w2) to (a, a w2, a b, b, w2).
+
     5-tuples (rA, rc1, rc2, b, w2) pass through unchanged."""
     if len(sec) == 3:
         a, b, w2 = sec
@@ -296,7 +299,8 @@ def _res_five(sec):
 
 
 def _res_B_z(res, z, dt):
-    """z-EXACT drive of the resonant sections, summed over sections:
+    """Exact z-domain drive of the resonant sections, summed over sections.
+
     B_r/p = rA - (rc1 psi1 + rc2 psi2)/p."""
     from .fdtd import _soss_prop
     B = np.zeros(np.shape(z), dtype=np.complex128)
@@ -316,8 +320,10 @@ _WALL_CLOSURE = ["order2"]
 
 @contextlib.contextmanager
 def wall_closure(kind: str):
-    """Within this block, wall_R_discrete models the wall closure of the grid: 'order2' (the
-    default, second-order cells next to the walls) or 'order4' (FdtdGrid wall_order4)."""
+    """Context in which wall_R_discrete models the given wall closure of the grid.
+
+    'order2' is the default, with second-order cells next to the walls. 'order4' matches
+    FdtdGrid wall_order4."""
     prev = _WALL_CLOSURE[0]
     _WALL_CLOSURE[0] = "order4" if kind == "order4" else "order2"
     try:
@@ -327,7 +333,7 @@ def wall_closure(kind: str):
 
 
 def current_wall_closure() -> str:
-    """The wall closure wall_R_discrete models now."""
+    """Wall closure that wall_R_discrete currently models."""
     return _WALL_CLOSURE[0]
 
 
@@ -347,10 +353,12 @@ def _wall_B(f, A, l, dt, res):
 
 
 def _wall_R_discrete4(f, gi, A, l, dt, lam, res=None):
-    """wall_R_discrete for the 4th-order wall closure: normal plane wave on the order-4
-    lattice whose two cells next to the wall read their mirror images, the wall flux on the
-    first cell; the evanescent mode of the order-4 stencil is kept. Same reference as the
-    order-2 model (amplitudes at the first cell centre)."""
+    """wall_R_discrete for the 4th-order wall closure.
+
+    A normal plane wave on the order-4 lattice, whose two cells next to the wall read their
+    mirror images, with the wall flux on the first cell. The evanescent mode of the order-4
+    stencil is kept. Same reference as the order-2 model: amplitudes at the first cell
+    centre."""
     w = 2.0 * np.pi * np.asarray(f, dtype=np.float64)
     z, B = _wall_B(f, A, l, dt, res)
     lam2 = lam * lam
@@ -376,8 +384,8 @@ def _wall_R_discrete4(f, gi, A, l, dt, lam, res=None):
 
 
 def wall_R_discrete(f, gi, A, l, dt, lam, res=None):
-    """EXACT discrete NORMAL reflection of the filtering wall (axial
-    plane wave). lam: Courant number of the RUN."""
+    """Exact discrete reflection of the filtering wall for an axial plane wave at normal
+    incidence. lam is the Courant number of the run."""
     if _WALL_CLOSURE[0] == "order4":
         return _wall_R_discrete4(f, gi, A, l, dt, lam, res=res)
     f = np.asarray(f, dtype=np.float64)
@@ -403,8 +411,9 @@ def wall_R_discrete(f, gi, A, l, dt, lam, res=None):
 
 def fit_admittance_complex(f, gamma_target, l_max=None, dt=None,
                            lam=None, res_sections=None, pass_weight: float = 10.0):
-    """Fit the passive form on a COMPLEX gamma(f) target; with dt/lam the
-    cost applies to discrete R. Returns (gi_eff, A(2,), l(2,))."""
+    """Fit the passive form on a complex target gamma(f).
+
+    With dt and lam the cost applies to the discrete R. Returns (gi_eff, A(2,), l(2,))."""
     f = np.asarray(f, dtype=np.float64)
     gt = np.asarray(gamma_target, dtype=np.complex128)
     w = 2.0 * np.pi * f
@@ -413,16 +422,13 @@ def fit_admittance_complex(f, gamma_target, l_max=None, dt=None,
     lam_run = float(lam) if lam else (1.0 / np.sqrt(3.0))
     if dt:
         f_ext = np.geomspace(f[0], 0.45 / dt, 40)
-        # low-end weighting: the FDTD band exists for the bottom of the
-        # spectrum, where the cost spends its budget (energy ~ sqrt(fmax/f))
+        # Weight the low end, where the FDTD band matters (weight ~ sqrt(fmax/f)).
         w_lo = np.clip(np.sqrt(f[-1] / np.maximum(f, 1.0)), 1.0, 4.0)
         w_lo = w_lo / w_lo.mean()
-        # reference PLANE phase of the discrete rigid wall:
-        # wall_R_discrete uses reference planes different from the
-        # continuous target (half cell + dispersion). We remove that
-        # convention phase before the cost, otherwise the high-frequency
-        # tail dominates with an artifact error that free zeros can
-        # exploit by over-absorbing.
+        # Reference-plane phase of the discrete rigid wall. wall_R_discrete uses other
+        # reference planes than the continuous target (half a cell plus dispersion). Without
+        # removing that phase, the high-frequency tail dominates the cost with an artifact
+        # that free zeros exploit by over-absorbing.
         R0 = wall_R_discrete(f, 0.0, np.zeros(1), np.ones(1), dt,
                              lam_run)
         ph_ref = np.conj(R0 / np.maximum(np.abs(R0), 1e-12))
@@ -439,10 +445,9 @@ def fit_admittance_complex(f, gamma_target, l_max=None, dt=None,
                                res=res_sections)
 
     def cost(p):
-        # cost in the REFLECTION plane: what is heard is R (magnitude
-        # AND phase); the gamma plane is ill-conditioned when gamma is
-        # small (hard walls) or large (matched walls). In discrete form,
-        # the phase is referred back to the rigid-wall plane.
+        # The cost works on R, magnitude and phase, which is what is heard. The gamma plane
+        # is ill-conditioned when gamma is small (hard walls) or large (matched walls). In
+        # discrete form the phase is referred back to the rigid-wall plane.
         Rm = R_model(p, f)
         if dt is not None:
             Rm = Rm * ph_ref
@@ -450,7 +455,7 @@ def fit_admittance_complex(f, gamma_target, l_max=None, dt=None,
         d2 = d.real ** 2 + d.imag ** 2
         c = float(np.mean(d2 if dt is None else w_lo * d2))
         if dt is not None:
-            # passivity of the REALIZED response up to near Nyquist
+            # Passivity of the realized response up to near Nyquist.
             ex = float(np.maximum(np.abs(R_model(p, f_ext)) - 1.0,
                                   0.0).max())
             c += pass_weight * ex * ex
@@ -461,8 +466,8 @@ def fit_admittance_complex(f, gamma_target, l_max=None, dt=None,
     g_lo = float(np.median(re[:q]))
     g_hi = float(np.median(re[-q:]))
     g_mid = float(np.median(re))
-    # slope of the reactive part: gamma ~ j w slope at low frequency
-    # (air-gap stiffness) -> seed of the rising branch
+    # Slope of the reactive part, gamma ~ j w slope at low frequency (air-gap stiffness),
+    # seeds the rising branch.
     slope = float(np.median(np.clip(gt.imag, 0.0, None)[:2 * q]
                             / w[:2 * q]))
     grid = 2.0 * np.pi * np.array([40.0, 120.0, 350.0, 900.0,
@@ -510,8 +515,9 @@ _TABLE_CACHE = {}
 
 
 def build_admittance_table(absorption, mat_phys=None) -> dict:
-    """Bake admittance table: per-material fit plus per-band energy
-    anchors. mat_phys: poromat specs -> complex fit."""
+    """Admittance table of a bake: a fit per material plus per-band energy anchors.
+
+    Materials with a poromat spec in mat_phys get a complex fit on their model."""
     ab = np.asarray(absorption, dtype=np.float64)
     key = (ab.tobytes(), repr(mat_phys))
     hit = _TABLE_CACHE.get(key)
@@ -552,7 +558,7 @@ def exact_gamma(spec: dict, f):
 
 
 def _cached_gamma(table: dict, mat: int, spec: dict, f):
-    """exact_gamma on a frequency grid, kept in the table: every event reuses the grid."""
+    """exact_gamma on a frequency grid, cached in the table since every event reuses the grid."""
     f = np.asarray(f, dtype=np.float64)
     key = (mat, len(f), float(f[0]), float(f[-1]))
     cache = table.setdefault("_gamma_cache", {})
@@ -590,15 +596,15 @@ def bounce_coeff(bounce, table: dict, f):
     q = spherical_reflection(f, g, mu, bounce[2], bounce[3])
     sr = float(spec.get("roughness", 0.0)) if spec else 0.0
     if sr > 0.0:
-        q = q * roughness_coherence(f, sr, mu, bounce[3])   # the coherent part only
+        q = q * roughness_coherence(f, sr, mu, bounce[3])   # coherent part only
     return q, anc
 
 
 def incoherent_energy(bounces, table: dict):
-    """Per-band energy that rough bounces move out of the coherent reflection, relative to the
-    event's path factor (air, distance), or None without a rough bounce.
+    """Energy per band that rough bounces move out of the coherent reflection.
 
-    Each rough bounce keeps Fr^2 |Q|^2 coherent and sends (1 - Fr^2) R^2 to the diffuse field,
+    Relative to the event's path factor (air, distance). None without a rough bounce. Each
+    rough bounce keeps Fr^2 |Q|^2 coherent and sends (1 - Fr^2) R^2 to the diffuse field,
     with R^2 = 1 - alpha at random incidence (Nord2000 Part 1, Eqs. 136-139). Several bounces
     give every combination with at least one incoherent bounce."""
     from .ground import roughness_coherence
@@ -623,7 +629,7 @@ def incoherent_energy(bounces, table: dict):
 
 
 def _cached_alpha(table: dict, mat: int, spec: dict, f):
-    """Random-incidence alpha of a physical material on a grid, kept in the table."""
+    """Random-incidence alpha of a physical material on a grid, cached in the table."""
     f = np.asarray(f, dtype=np.float64)
     key = (mat, len(f), float(f[0]), float(f[-1]))
     cache = table.setdefault("_alpha_cache", {})
@@ -661,11 +667,11 @@ def scattered_event_fir(incoherent, bounces, table: dict, fs: float, seed: int,
                         spread: float = 0.010):
     """FIR of the diffuse share of a rough-ground reflection, and the tap of its arrival.
 
-    Noise with the energy spectrum of incoherent_spectrum times the event's path factor
-    (taken from its band energies `incoherent`, which hold air, distance and directivity),
-    spread over `spread` s after the arrival. A short burst would stay coherent with the
-    direct sound over a narrow band and beat with it, where the share should add as energy.
-    Deterministic for a given seed. None without a rough bounce."""
+    Noise with the energy spectrum of incoherent_spectrum times the event's path factor, taken
+    from its band energies `incoherent` (air, distance and directivity). It is spread over
+    `spread` s after the arrival. A short burst would stay coherent with the direct sound over
+    a narrow band and beat with it, where the share should add as energy. Deterministic for a
+    given seed. None without a rough bounce."""
     pre = int(round(0.012 * fs))
     n_s = max(int(round(spread * fs)), 8)
     nfft = 1 << int(np.ceil(np.log2(4 * (pre + n_s))))
@@ -686,8 +692,9 @@ def scattered_event_fir(incoherent, bounces, table: dict, fs: float, seed: int,
 
 
 def band_R_mag(bounces, table: dict) -> np.ndarray:
-    """Per-band product of the ANCHORED |R| at the octave centers (for
-    event amplitudes and the energy echogram)."""
+    """Product per band of the anchored |R| of the bounces at the octave centres.
+
+    Used for the event amplitudes and the energy echogram."""
     out = np.ones(N_BANDS)
     for b in bounces:
         r, anc = bounce_coeff(b, table, CENTERS)
@@ -705,8 +712,10 @@ def _bounce_product(fq, bounces, table: dict) -> np.ndarray:
 
 
 def event_reflection_spectrum(freqs, bounces, table: dict) -> np.ndarray:
-    """Complex spectral correction U(f) of an event's smooth spectrum:
-    exact anchored product / interpolation at centers (|U| = 1 there)."""
+    """Complex correction U(f) of an event's smooth spectrum.
+
+    The exact anchored product divided by its interpolation from the band centres, so
+    |U| = 1 at the centres."""
     f = np.asarray(freqs, dtype=np.float64)
     fq = np.maximum(f, 1.0)
     P = _bounce_product(fq, bounces, table)
@@ -719,8 +728,9 @@ _CAP_WARNED = []
 
 
 def _lead_window(n, pre):
-    """Flat over the last half of the `pre` samples before the arrival and after it, with a
-    Hann rise before them and a Hann fall over the last fifth."""
+    """Window flat from half of the `pre` samples before the arrival onwards.
+
+    A Hann rise precedes the flat part, and a Hann fall covers the last fifth."""
     w = np.ones(n)
     rise = pre // 2
     w[:rise] = 0.5 - 0.5 * np.cos(np.pi * np.arange(rise) / rise)
@@ -730,9 +740,10 @@ def _lead_window(n, pre):
 
 
 def _wedge_spectrum(fq, wedge):
-    """Complex diffraction coefficient of a diffracted event on the grid fq (UTD, or the
-    uniform coefficient of a path over two edges), and its magnitude at the band centres
-    (already in the event's band amplitudes)."""
+    """Complex diffraction coefficient of a diffracted event on the grid fq.
+
+    UTD for one edge, or the uniform coefficient of a path over two edges. Also returns its
+    magnitude at the band centres, which the event's band amplitudes already hold."""
     from .diffraction import utd_coefficient
     if hasattr(wedge, "spectrum"):                 # a path over two edges
         return wedge.spectrum(fq, interp_band_gains)
@@ -746,7 +757,7 @@ def _wedge_spectrum(fq, wedge):
 
 
 def _fill_ratio(amps, mags):
-    """amps / mags per band, bands where mags vanishes taking the nearest valid ratio."""
+    """amps / mags per band. Bands where mags vanishes take the nearest valid ratio."""
     ok = mags > 1e-12 * max(float(np.max(mags)), 1e-300)
     if not np.any(ok):
         return np.zeros_like(amps)
@@ -760,15 +771,17 @@ def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=Non
     """FIR of an event's whole spectrum with low-frequency detail, and the tap of its arrival.
 
     The spectrum is the exact product of the reflection coefficients (none for the direct
-    sound) and, for a diffracted event, of its complex UTD coefficient, times the smooth rest
-    of the band amplitudes (air, distance, directivity). Near grazing incidence the
-    low-frequency detail of a spherical-wave reflection (the ground effect) lasts tens of
-    milliseconds, which the short event filters would smooth away: at 25 m over grass they
-    keep a third of the 50 Hz reflection. The direct sound needs the same precision, or the
-    deep interference dips of a grazing path move by several dB. The window keeps 12 ms
-    before the arrival (the smooth part is zero-phase) and lasts at least 43 ms. Its length
-    doubles until the product alone is within `tol` from 40 Hz to 1 kHz. spectrum: an extra
-    complex factor of frequency (its modulus at the band centres is in amps).
+    sound) and, for a diffracted event, of its complex UTD coefficient. It is multiplied by
+    the smooth rest of the band amplitudes (air, distance, directivity). Near grazing
+    incidence the low-frequency detail of a spherical-wave reflection (the ground effect)
+    lasts tens of milliseconds, which the short event filters would smooth away: at 25 m over
+    grass they keep a third of the 50 Hz reflection. The direct sound needs the same
+    precision, or the deep interference dips of a grazing path move by several dB.
+
+    The window keeps 12 ms before the arrival, since the smooth part is zero-phase, and lasts
+    at least 43 ms. Its length doubles until the product alone is within `tol` from 40 Hz to
+    1 kHz. spectrum is an extra complex factor of frequency, whose modulus at the band
+    centres is already in amps.
     """
     pre = int(round(0.012 * fs))
     amps = np.asarray(amps, dtype=np.float64)
@@ -776,9 +789,9 @@ def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=Non
     n_max = 1 << int(np.ceil(np.log2(0.2 * fs)))
     support = getattr(spectrum, "support", None)
     if support is not None and not bounces and wedge is None:
-        # a spectrum that is exactly a kernel over (-before, after) s: the window is flat over
-        # all of it, so the filter is that kernel (a relative stopping test would let a weak
-        # band, a shadow zone at 100 Hz beside its 40 Hz, carry tens of dB of error)
+        # A spectrum that is exactly a kernel over (-before, after) s: the window is flat over
+        # all of it, so the filter is that kernel. A relative stopping test would let a weak
+        # band (a shadow zone at 100 Hz beside its 40 Hz) carry tens of dB of error.
         pre = max(pre, 2 * int(np.ceil(support[0] * fs)) + 16)
         n = 1 << int(np.ceil(np.log2(1.25 * (pre + support[1] * fs) + 16)))
         f = np.fft.rfftfreq(4 * n, 1.0 / fs)
@@ -817,7 +830,7 @@ def long_event_fir(amps, bounces, table, fs: float, tol: float = 1e-3, wedge=Non
             if spectrum is None:
                 u = interp_band_gains(fq, amps / np.maximum(mags, 1e-12)) * prod
             else:
-                # a band the factor silences (a crossover) has no smooth part in amps
+                # A band the factor silences (a crossover) has no smooth part in amps.
                 u = interp_band_gains(fq, _fill_ratio(amps, mags)) * prod
             break
         n *= 2
@@ -830,24 +843,24 @@ _NO_SCIPY_TOLD = False
 
 def fit_wall_table(f_tgt, gamma_tgt, dt, lam, n_sections: int = 3,
                    f_pass_hi=None, iters: int = 400):
-    """Passive vector fitting of the discrete wall on gamma(f), |R|<=1
-    enforced. Returns (gi, A(2), l(2), second-order sections, rms)."""
+    """Passive fit of the discrete wall on gamma(f), with |R| <= 1 enforced.
+
+    Returns (gi, A(2), l(2), second-order sections, rms)."""
     f_tgt = np.asarray(f_tgt, float)
     g_t = np.asarray(gamma_tgt, complex)
     R_t = (1.0 - g_t) / (1.0 + g_t)
     if f_pass_hi is None:
         f_pass_hi = 0.45 / dt
     f_pass = np.geomspace(max(f_tgt[0] * 0.5, 10.0), f_pass_hi, 220)
-    # normalize by the plane phase of the discrete RIGID wall: without it, the
-    # cost chases a grid phase that no passive parameter can compensate
+    # Normalise by the plane phase of the discrete rigid wall. Without it, the cost chases a
+    # grid phase that no passive parameter can compensate.
     R_rig = wall_R_discrete(f_tgt, 0.0, np.zeros(2), np.ones(2), dt, lam)
     ph_rig = np.conj(R_rig / np.abs(R_rig))
 
     w1 = 2 * np.pi * f_tgt[len(f_tgt) // 3]
     w2 = 2 * np.pi * f_tgt[2 * len(f_tgt) // 3]
     f0s = np.geomspace(f_tgt[2], f_tgt[-3], max(n_sections, 1))
-    # parameters: [gi, A1, A2, log l1, log l2,
-    #               (rA, rc1n, rc2n, log beta, log w0)*k]
+    # Parameters: [gi, A1, A2, log l1, log l2, (rA, rc1n, rc2n, log beta, log w0) * k].
     x = [0.05, 0.05, -0.05, np.log(w1), np.log(w2)]
     for f0 in f0s:
         w0 = 2 * np.pi * float(f0)
@@ -901,11 +914,9 @@ def fit_wall_table(f_tgt, gamma_tgt, dt, lam, n_sections: int = 3,
         best_x, best_c = x, float(np.sum(residuals(x) ** 2))
         rng = np.random.default_rng(7)
         for trial in range(4):
-            x0 = x if trial == 0 else                 x * (1.0 + 0.3 * rng.standard_normal(len(x)))
+            x0 = x if trial == 0 else x * (1.0 + 0.3 * rng.standard_normal(len(x)))
             try:
-                sol = least_squares(residuals, x0, method="lm"
-                                    if False else "trf",
-                                    max_nfev=4000)
+                sol = least_squares(residuals, x0, method="trf", max_nfev=4000)
                 if sol.cost * 2 < best_c:
                     best_x, best_c = sol.x, sol.cost * 2
             except Exception:
@@ -913,8 +924,8 @@ def fit_wall_table(f_tgt, gamma_tgt, dt, lam, n_sections: int = 3,
         x = best_x
         c_best = best_c / (2 * len(f_tgt))
     except ImportError:
-        # without scipy the fit falls back to a coordinate search: its sections differ slightly,
-        # so a run without scipy does not reproduce one with it
+        # Without scipy the fit falls back to a coordinate search. Its sections differ
+        # slightly, so a run without scipy does not reproduce one with it.
         global _NO_SCIPY_TOLD
         if not _NO_SCIPY_TOLD:
             _NO_SCIPY_TOLD = True
@@ -943,8 +954,9 @@ def fit_wall_table(f_tgt, gamma_tgt, dt, lam, n_sections: int = 3,
 
 def polish_resonant(f, gamma_target, secs, gi, A, l, dt, lam,
                     fixed=None):
-    """Pre-compensate the resonant section for the GRID (free poles and
-    zeros) on discrete R; |R| <= 1 enforced up to 0.45/dt."""
+    """Pre-compensate the resonant section for the grid, on the discrete R.
+
+    Poles and zeros are free, and |R| <= 1 is enforced up to 0.45/dt."""
     f = np.asarray(f, dtype=np.float64)
     gt = np.asarray(gamma_target, dtype=np.complex128)
     R_t = (1.0 - gt) / (1.0 + gt)

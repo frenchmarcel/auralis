@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FFT convolution of dry signals with (binaural) impulse responses, plus a
-few synthetic test signals for auditioning rooms without source material."""
+"""FFT convolution of dry signals with impulse responses, and synthetic test signals."""
 
 from __future__ import annotations
 

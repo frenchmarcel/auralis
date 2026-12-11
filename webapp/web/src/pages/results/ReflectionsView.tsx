@@ -16,7 +16,7 @@ import { ORDER_COLORS } from '../../lib/orderColors';
 import { getSlice, setSlice } from '../../lib/savedViews';
 
 const ORDER_NAMES = ['Direct', '1st order', '2nd order', '3rd order', '4th order'];
-/** Neutral room under the coloured paths. */
+/** Neutral model under the coloured paths. */
 const ROOM_COLOR = '#7f8a94';
 /** Default number of paths drawn in 3D (the strongest). */
 const DEFAULT_MAX_PATHS = 60;
@@ -593,7 +593,7 @@ export function ReflectionsView({
     const r = id !== null ? rowById.get(id) : undefined;
     return new Map((r?.e.surfaces ?? []).map((sname) => [sname, orderColor(r!.e.order)]));
   }, [hovered, selected, rowById]);
-  // The surfaces a selected or hovered path touches light up; the rest keep the room view's look.
+  // The surfaces a selected or hovered path touches light up; the rest keep the model view's look.
   const layerStyle = useCallback(
     (name: string, base: LayerStyle): LayerStyle => {
       const c = hitLayers.get(name);

@@ -35,7 +35,7 @@ OVERLAP_FRACTION = 1e-3
 # they touch, as at a T-junction). Parallel faces within GAP_DEG bound a thin air layer.
 GAP_MIN = 1e-3
 GAP_DEG = 10.0
-PAIR_BUDGET = 4e7        # candidate pairs of one broad phase before it gives up (noisily)
+PAIR_BUDGET = 4e7        # candidate pairs of one broad phase before it gives up (with a warning)
 PAIR_CHUNK = 4e6
 SEVERITIES = ("info", "warning", "error")
 TAGS = {"open_edge": "oe", "nonmanifold_edge": "nm", "short_edge": "se",
@@ -74,7 +74,7 @@ def _components(nf, a, b):
 def _orientation(nf, fa, sa, fb, sb):
     """Per-face sign (+1/-1) making each component consistently oriented: across a
     manifold edge, two faces must traverse it in opposite directions. Faces and their
-    flipped copies form a doubled graph; a face keeps its winding when it shares a
+    flipped copies form a doubled graph. A face keeps its winding when it shares a
     component with the smallest face of its own (orientable) part."""
     same = sa == sb
     lab = _roots(2 * nf, np.concatenate([fa, fa + nf]),
@@ -88,7 +88,7 @@ def triangle_areas(tri):
 
 def voxel_closure(v, f):
     """Flood the outside air on a voxel grid from beyond the model: what it cannot
-    reach is enclosed. Robust to T-junctions and to gaps smaller than dx, like the
+    reach is enclosed. Tolerates T-junctions and gaps smaller than dx, like the
     wave solver's own grid. Returns the closure (closed, volume, grid)."""
     from auralis.engine.fdtd import voxelize
     from auralis.engine.project import build_scene
@@ -215,7 +215,7 @@ def _box_pairs(lo_a, hi_a, lo_b=None, hi_b=None, keep=None, budget=PAIR_BUDGET,
     extent (<= 8 cells), and a pair is reported once, at the coarser level of its two
     boxes, in the cell holding the lower corner of their overlap (the cell where neither
     box is past its own lower cell on any axis). `keep(i, j)` filters the candidates
-    chunk by chunk; past `budget` raw candidates, raises _Budget. With classes (ints
+    chunk by chunk. Past `budget` raw candidates, raises _Budget. With classes (ints
     below 128, A x B only), only boxes of the same class meet."""
     self_join = lo_b is None
     if self_join:
@@ -441,10 +441,10 @@ def _in_closure(points, closure, dilated):
 
 def _air_sides(tri, nrm, cidx, flip, c_open, shell_k, room_closed, closure, vol_c, lo_c, hi_c):
     """Side of each face's air along its own normal: +1, -1, or 0 (both sides, or unknown).
-    Closed components by their signed volume (outward; the room shell inward); a face of
-    another component with thickness that lies on one side of the face's plane (a seat
-    with an open backrest) has its air away from it; other faces are probed on both
-    sides in the voxel closure when there is one (room side inside, outside air beyond)."""
+    Closed components go by their signed volume (outward, the room shell inward). A face
+    of another component with thickness that lies on one side of the face's plane (a seat
+    with an open backrest) has its air away from it. Other faces are probed on both sides
+    in the voxel closure when there is one (room side inside, outside air beyond)."""
     side = np.zeros(len(tri), dtype=np.int8)
     closed = ~c_open[cidx] & (np.abs(vol_c)[cidx] > 1e-9)
     out = (np.sign(vol_c)[cidx] * flip).astype(np.int8)
@@ -614,7 +614,7 @@ def _overlaps(tri, nrm, areas, fw, side, adj, hug, comp_area, notes):
 
 def _slits(tri, nrm, vw, fw, ea, eb, F, thr, hug, notes):
     """Open edges facing another surface across a gap in [GAP_MIN, thr), sampled at 1/4,
-    1/2 and 3/4 of their length; a sample touching anything (< GAP_MIN) is in contact.
+    1/2 and 3/4 of their length. A sample touching anything (< GAP_MIN) is in contact.
     -> (edge rows, gap, near point, far point, target face, outward direction) or None."""
     a, b = vw[ea], vw[eb]
     t = b - a
@@ -692,7 +692,7 @@ def _ray_triangles(o, d, tri):
 
 def _air_layers(tri, nrm, areas, fw, side, adj, thr, hug, notes):
     """Thin air layers between parallel faces: a probe from each face centroid along its
-    air side(s), as long as the threshold; its first hit must be a near-parallel face that
+    air side(s), as long as the threshold. Its first hit must be a near-parallel face that
     sees it back through air. Clustered: [(faces, min gap, max gap, area, near, far)]."""
     good = np.flatnonzero(areas > 1e-8)
     src, dirs = [], []
@@ -806,13 +806,14 @@ def _csr_hit(owner, starts):
 
 def analyse(v, f, fl, names, closure=None, closure_out=None, transition_hz=None,
             transition_source=None, exclusions=None):
-    """Layer stats + closure check; returns (summary dict, closed-solid face mask).
-    A model is closed if its edges match (topology) or, failing that, if it encloses
-    air at the voxel scale (`closure`: reuse a room's voxel closure; `closure_out`
-    receives the one computed here). Short edges and small gaps are judged against
-    lambda/4 at `transition_hz` (the fixed SHORT_EDGE without it); `exclusions`
-    ({"findings": [ids], "layers": [names]}) mark findings as known, they never change
-    `watertight` nor what the solvers accept."""
+    """Layer stats and closure check. Returns (summary dict, closed-solid face mask).
+
+    A model is closed if its edges match (topology) or, failing that, if it encloses air
+    at the voxel scale. `closure` reuses a room's voxel closure, `closure_out` receives the
+    one computed here. Short edges and small gaps are judged against lambda/4 at
+    `transition_hz` (the fixed SHORT_EDGE without it). `exclusions` ({"findings": [ids],
+    "layers": [names]}) mark findings as known. They never change `watertight` nor what
+    the solvers accept."""
     tri = v[f]
     areas = triangle_areas(tri)
     nrm = _unit(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))

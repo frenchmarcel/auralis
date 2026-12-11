@@ -1,11 +1,4 @@
-"""Refraction by weather: the parabolic equation and the curved rays against references.
-
-Parts (--part): "homogeneous" (PE against the exact spherical-wave ground reflection),
-"modes" (PE against the exact normal modes and residue series of a linear k^2 profile; needs
-scipy), "benchmark" (PE against the digitised curves of the 1995 benchmark paper), "rays"
-(eigenrays against the ray equations and against the PE).
-Usage: python tools/outdoor_refraction_check.py [--part all|homogeneous|modes|benchmark|rays]
-"""
+"""Refraction by weather: the parabolic equation and the curved rays against references."""
 import argparse
 import json
 import os
@@ -50,6 +43,7 @@ def window_means(r, level, ref_r, ref_level, width=1000.0):
 
 
 def part_homogeneous():
+    """Parabolic equation against the exact spherical-wave ground reflection."""
     print("== PE against the exact spherical-wave reflection (uniform still air) ==")
     print("ground  f (Hz)  geometry        ranges (m)   max |dL| (dB)  mean (dB)")
     bench = {10: 38.79 + 38.41j, 100: 12.81 + 11.62j, 1000: 5.96 + 2.46j}
@@ -103,6 +97,7 @@ def _modes(f, a, beta_lit, zs, zr, r, upward):
 
 
 def part_modes():
+    """Parabolic equation against the normal modes and residue series of a linear k^2 profile."""
     print("== PE against exact modes, k^2 = k0^2 (1 -/+ 2 a z), a = 0.1 / c0 (benchmark ground) ==")
     a = 0.1 / C0
     bench = {10: 38.79 + 38.41j, 100: 12.81 + 11.62j}
@@ -128,6 +123,7 @@ def part_modes():
 
 
 def part_benchmark():
+    """Parabolic equation against the digitised curves of the 1995 benchmark paper."""
     with open(REF) as fh:
         ref = json.load(fh)
     zlit = {int(k): complex(*v) for k, v in ref["impedance"].items()}
@@ -192,6 +188,7 @@ def _rk4_ray(theta, zs, g, xr, ds=0.01):
 
 
 def part_rays():
+    """Eigenrays against the ray equations and against the parabolic equation."""
     print("== eigenrays against the ray equations (RK4, exact bounces) ==")
     worst = [0.0, 0.0, 0.0]
     for g, r in ((0.1, 200.0), (0.1, 1000.0), (-0.1, 150.0), (-0.1, 250.0)):

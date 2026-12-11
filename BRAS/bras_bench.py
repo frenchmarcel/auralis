@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """BRAS bench: Auralis simulation against measured impulse responses.
 The JSON manifest describes geometry, materials and source/receiver pairs.
-Outputs: <label>_sim.wav per pair, report.txt and report.csv.
+Writes <label>_sim.wav per pair, report.txt and report.csv.
 """
 from __future__ import annotations
 
@@ -24,9 +23,7 @@ from auralis.engine.wavio import read_wav, write_wav     # noqa: E402
 from auralis.engine.air import config_speed_of_sound     # noqa: E402
 
 
-# ---------------------------------------------------------------------------
 # Measured references
-# ---------------------------------------------------------------------------
 
 def load_reference(path: str, fs: int):
     """Read a reference WAV, mix down to mono, resample (linear) to fs
@@ -43,9 +40,7 @@ def load_reference(path: str, fs: int):
     return x, note
 
 
-# ---------------------------------------------------------------------------
 # Bench
-# ---------------------------------------------------------------------------
 
 def _event_geometry(pair, cfg):
     """(t_direct, t_reflect, r_direct, r_reflect) for the 'events'
@@ -127,10 +122,8 @@ def run_bench(manifest_path: str, out_dir: str = None,
                     % (pr.get("label", "?"), key, np.round(p, 2)))
     csv_rows = []
 
-    # ---- FDTD low band per SOURCE (multi-mic batch) ----------------
-    # One wave grid per source instead of one per pair: on the BRAS
-    # campaigns (1 source -> N mics), the FDTD cost is divided by N.
-    # Pairs already served by --reuse do not count.
+    # One wave grid per source instead of one per pair. The BRAS campaigns have one source
+    # for N mics, so the FDTD cost is divided by N. Pairs served by --reuse do not count.
     low_cache = {}
     sdef = man.get("source", {})
     dirv, fwd = None, None
@@ -177,7 +170,7 @@ def run_bench(manifest_path: str, out_dir: str = None,
         if reuse and os.path.exists(sim_path):
             data, fs_sim = read_wav(sim_path)
             ir_sim = data.mean(axis=1)
-            class _R:  # noqa: N801 - minimal carrier
+            class _R:  # noqa: N801
                 pass
             res = _R()
             res.fs = fs_sim

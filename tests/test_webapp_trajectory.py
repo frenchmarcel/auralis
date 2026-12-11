@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Trajectories in the web app: path rules, sampling handed to the engine, checks
-along the whole path, and an animated render whose Doppler shift is the physical one."""
+"""Trajectories in the app: path rules, sampling, checks, and the Doppler shift of a render."""
 
 import os
 import sys

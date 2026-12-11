@@ -1,7 +1,4 @@
-"""Perforated-sheet model (poromat 'perforated', two sheets in series for the stepped holes)
-against the impedance-tube data of Chen & Ren (Zenodo 23494742, CC BY 4.0, in data_materials/):
-eight face-sheets with stepped apertures over a 20 mm empty cavity, 340-1600 Hz (their range):
-python tools/perforated_check.py"""
+"""Perforated-sheet model against impedance-tube data of Chen & Ren (Zenodo 23494742, CC BY 4.0)."""
 import csv
 import os
 import sys
@@ -41,6 +38,8 @@ def spec_of(s):
 
 
 def main():
+    """Eight face-sheets with stepped holes (two perforated sheets in series) over a 20 mm empty
+    cavity, 340-1600 Hz, the measured range. The data live in data_materials/."""
     print("face-sheet  peak alpha_n measured / model (Hz, value)     |R - R_meas| 340-1600 Hz")
     errs = []
     for s in sheets():

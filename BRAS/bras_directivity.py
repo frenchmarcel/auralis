@@ -1,7 +1,7 @@
 """Read a BRAS loudspeaker directivity (third-octave MPS CSV, front pole)."""
 import numpy as np
 
-OCT = [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0]   # N_BANDS=7
+OCT = [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0]
 
 
 def parse_complex(s):
@@ -13,7 +13,7 @@ def parse_complex(s):
 
 
 def read_mps(csv):
-    """(third-octave freqs, energy (181, F) per polar angle T, azimuth mean)."""
+    """(third-octave freqs, energy (181, F) per polar angle T, mean over azimuth)."""
     lines = open(csv, encoding="utf-8-sig").read().splitlines()
     freqs = np.array([float(x) for x in lines[0].split(",")[1:] if x.strip()])
     nT = 181
@@ -26,7 +26,7 @@ def read_mps(csv):
             continue
         T = int(lab[lab.index("T") + 1:])
         v = np.array([parse_complex(x) for x in p[1:1 + len(freqs)]])
-        # NaNs in the low third octaves (25 Hz...): NaN -> 0, keep the row
+        # the lowest third octaves (25 Hz...) hold NaNs: zero them and keep the row
         acc[T] += np.nan_to_num(np.abs(v) ** 2, nan=0.0)
         cnt[T] += 1
     cnt[cnt == 0] = 1

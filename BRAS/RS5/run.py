@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS5 - single entry point: replays the published experiment (FDTD
-finite screen, UTD + Genelec directivity, 700 Hz hybrid, raw and
-third-octave insertion loss). Re-running resumes from the npz cache.
-"""
+"""RS5 entry point: FDTD finite screen, UTD with the Genelec directivity, 700 Hz hybrid, insertion loss.
+
+Insertion loss raw and in third octaves. Re-running resumes from the npz cache."""
 import argparse
 import os
 import subprocess
@@ -38,21 +36,21 @@ def main():
     fdtd, utd, hyb = a.out + "_fdtd", a.out + "_utd", a.out + "_hybride"
     py = sys.executable
 
-    # 1. FDTD, real FINITE screen (4.75 m width measured on the scene). The wave-band source
+    # 1. FDTD, real finite screen (4.75 m width measured on the scene). The wave-band source
     #    sits at the Genelec woofer, along the loudspeaker's vertical (LS4 is tilted 34.6 degrees
-    #    up; RS5_SRC_DZ=0 restores the BRAS point). The UTD and the insertion loss's free field
-    #    stay at the BRAS point.
+    #    up). RS5_SRC_DZ=0 restores the BRAS point. The UTD and the free field of the insertion
+    #    loss stay at the BRAS point.
     run([py, os.path.join(_HERE, "rs5_diffraction_edge.py"), a.scene,
          "--fc", str(a.fc), "--margin", "1.3", "--screen-width", "4.75",
          "--max-cells", "70000000", "--out", fdtd] + pairs)
     # 2. UTD + measured directivity
     run([py, os.path.join(_HERE, "rs5_diffraction_utd.py"), a.scene,
          "--directivity", DIRV, "--out", utd] + pairs)
-    # 3. Hybrid: merge of both, PHYSICAL 700 Hz crossover
+    # 3. Hybrid of both, at the physical 700 Hz crossover
     run([py, os.path.join(_BRAS, "bras_hybrid.py"), a.scene,
          "--geom", "rs5", "--fdtd-dir", fdtd, "--utd-dir", utd,
          "--fcross", "700", "--fmax", "1500", "--out", hyb] + pairs)
-    # 4. Insertion loss of the hybrid: raw AND third-octave
+    # 4. Insertion loss of the hybrid, raw and in third octaves
     for sm, lbl in (("0", "raw"), ("3", "third_octave")):
         run([py, os.path.join(_BRAS, "bras_insertion_loss.py"), a.scene,
              "--geom", "rs5", "--sim-dir", hyb, "--npz-prefix", "rs5hyb",

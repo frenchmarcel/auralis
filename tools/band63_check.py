@@ -1,5 +1,4 @@
-"""63 Hz alpha of a material in the wave band: box 10 x 8 x 4 m, one light panel everywhere.
-python tools/band63_check.py [a63 ...]   (default: none, 0.10, 0.30)"""
+"""63 Hz alpha of a material in the wave band: a 10 x 8 x 4 m box lined with one light panel."""
 import os
 import sys
 
@@ -42,6 +41,7 @@ def run(a63):
 
 
 def main():
+    """Usage: python tools/band63_check.py [a63 ...] (default: none, 0.10, 0.30)."""
     cases = [None if a in ("none", "-") else float(a) for a in sys.argv[1:]] or [None, 0.10, 0.30]
     irs = {}
     print("a63   fc    alpha seen 63/125   T30 63 Hz (Eyring)   T30 125 Hz (Eyring)   EDT 63")

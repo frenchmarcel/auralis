@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS1 -- Reflection off an (infinite) plane: bare floor / Rockfon
-20 mm / diffuser; delegates to the bras_simple harness (Pearson 160-2000 Hz).
+"""RS1 reflection off a plane (bare floor, 20 mm Rockfon, diffuser) through bras_simple.
 Usage: rs1_reflection.py <scene 01 dir> [bras_simple options]
 Defaults: --pairs LS1-MP1 LS2-MP1 LS3-MP3
           --conditions Rigid Absorbing --fc 2000"""

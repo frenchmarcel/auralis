@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Check the per-material areas of an OBJ against reference areas.
-Without --ref: list areas per usemtl; with --ref cr2: compare with the
-official BRAS scene 09 areas and flag the deviations."""
+"""Per-material areas of an OBJ, optionally checked against the official BRAS areas.
+Without --ref: list the areas per usemtl. With --ref cr2: compare with scene 09 and flag
+the deviations."""
 import argparse
 import sys
 

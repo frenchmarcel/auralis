@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests of UTD edge diffraction: continuity at the shadow and
-reflection boundaries, screen insertion loss, reciprocity, edge
-extraction and sound bending in a scene."""
+"""UTD edge diffraction: boundary continuity, screen insertion loss, reciprocity, edges, scenes."""
 
 import os
 import sys
@@ -203,10 +201,9 @@ def test_scene_continuity():
           % min(n_ev), min(n_ev) >= 1)
     check("direct only: abrupt cutoff",
           e_dir[shadowed].max() == 0.0 and e_dir[~shadowed].min() > 1e-6)
-    # Incoherent energies: strict continuity belongs to the COHERENT
-    # field (proved analytically above). Here the GO cutoff becomes ONE
-    # bounded step (~8 dB instead of -inf), and the field is smooth
-    # everywhere else.
+    # Incoherent energies: strict continuity belongs to the coherent field (checked
+    # analytically above). Here the GO cutoff becomes one bounded step (~8 dB instead of
+    # -inf) and the field is smooth everywhere else.
     r = e_dd[1:] / np.maximum(e_dd[:-1], 1e-20)
     r = np.maximum(r, 1.0 / np.maximum(r, 1e-20))
     n_big = int((r > 1.25).sum())
@@ -229,8 +226,8 @@ def test_scene_continuity():
         sc, rc, edges, rcv, src, air, C, refl_amp=refl))
     check("reciprocity S <-> R", e2 > 0 and abs(e1 / e2 - 1.0) < 1e-6)
 
-    # Known first-order limit: around a THICK obstacle reaching the
-    # ceiling, bending around it needs two diffractions -> no path here.
+    # First-order limit: around a thick obstacle reaching the ceiling, bending needs two
+    # diffractions, so there is no path here.
     sc2 = make_shoebox((20.0, 14.0, 6.0))
     sc2 = add_box(sc2, (0.6, 0.6, 6.0), (9.7, 6.7, 0.0),
                   mat_lib.get_preset("concrete"))
@@ -243,9 +240,8 @@ def test_scene_continuity():
 
 
 def test_a_slab_standing_on_a_ground_has_no_foot_path():
-    """The edges of a slab that lie on the ground are concave corners with it. No path may
-    graze the ground to reach them: the merged foot of a 2 cm screen used to give the strongest
-    path behind it, about 10 dB too much."""
+    """Slab edges on the ground are concave corners, so no path grazes the ground to reach them.
+    As an edge, the foot of a 2 cm screen would give the strongest path, about 10 dB too much."""
     tv, _ = box_triangles((0.02, 40.0, 3.0), (4.99, -20.0, 0.0), inward=False)
     g = np.array([[[-30, -30, 0], [40, -30, 0], [40, 30, 0]],
                   [[-30, -30, 0], [40, 30, 0], [-30, 30, 0]]], float)
@@ -267,8 +263,8 @@ def test_a_slab_standing_on_a_ground_has_no_foot_path():
 
 
 def test_open_doorway():
-    """Brick building, open door, off-axis receiver: direct blocked,
-    diffraction must fill the 24-35 ms window."""
+    """Brick building, open door, off-axis receiver: the direct sound is blocked and
+    diffraction fills the 24-35 ms window."""
     L, W, H, T = 8.0, 6.0, 3.0, 0.05
     DY0, DY1, DZ = 2.5, 3.5, 2.1
     names = ["brick", "concrete", "plaster"]

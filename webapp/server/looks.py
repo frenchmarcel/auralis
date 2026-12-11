@@ -40,7 +40,7 @@ def set_surface_looks(store, gid, body):
             if not isinstance(looks, dict):
                 raise ValueError("looks: an object {layer name: look}")
             new = clean_looks(g, looks)
-            # Layers that left the geometry since (removed objects) drop their old choice.
+            # Layers no longer in the geometry (removed objects) lose their choice.
             known = {x["name"] for x in g.get("layers") or []}
             cur = {k: v for k, v in (g.get("surface_looks") or {}).items()
                    if k in known and v in SURFACE_KINDS and looks.get(k, v) is not None}

@@ -16,36 +16,37 @@ def _grid(centers):
 
 
 def band_alpha(spec: dict, centers=CENTERS) -> np.ndarray:
-    """Random-incidence alpha per octave of a stack under LOCAL reaction on its normal
-    impedance, which is what the FDTD boundary does with it."""
+    """Random-incidence alpha per octave of a stack under local reaction on its normal
+    impedance, which is how the FDTD boundary uses it."""
     centers = np.asarray(centers, dtype=np.float64)
     g = poromat.gamma_normal(spec, _grid(centers))
     return alpha_random(g).reshape(len(centers), _PTS).mean(axis=1)
 
 
 def porous(sigma, d_mm, gap_mm):
-    """Miki layer (flow resistivity Pa.s/m2, thickness mm) over an air gap, rigid backing."""
+    """Miki layer (flow resistivity in Pa.s/m2, thickness in mm) over an air gap and a rigid
+    backing."""
     return poromat.spec_from_params("miki", sigma, d_mm, gap_mm)
 
 
 def screen(r, m, gap_mm):
-    """Resistive screen (flow resistance Pa.s/m, inertia kg/m2) over an air gap."""
+    """Resistive screen (flow resistance in Pa.s/m, inertia in kg/m2) over an air gap."""
     return {"layers": [{"model": "screen", "r": float(r), "m": float(m)},
                        {"model": "air", "d": max(float(gap_mm), 1.0) * 1e-3}]}
 
 
 def panel(m, cav_mm, q):
-    """Limp panel (kg/m2) over an air cavity (mm) with resonance quality q."""
+    """Limp panel (kg/m2) over an air cavity (mm), with resonance quality q."""
     spec = poromat.panel_spec(m, cav_mm, q=q)
     return {"layers": spec["layers"]}
 
 
-# family: (builder, coarse grid, bounds of the parameters for the local search). The bounds
-# are PHYSICAL ranges, not fitting freedom: without them a flexible family mimics any flat,
-# low alpha (concrete as "a 7.8 kg/m2 panel over 13 mm", a floor as "a 21 Pa.s/m screen over
-# 0.93 m of air"). Screens: woven / non-woven fabrics and films measure ~100-3000 Pa.s/m,
-# and their inertia is that of the air in their pores (<= 0.05 kg/m2, heavier "screens"
-# mimic airtight panels). Panels: 2-60 kg/m2, Q 1-15 and at least 25 mm of cavity.
+# family: (builder, coarse grid, parameter bounds of the local search). The bounds are
+# physical ranges, not fitting freedom. Without them a flexible family mimics any flat, low
+# alpha: concrete became "a 7.8 kg/m2 panel over 13 mm", a floor "a 21 Pa.s/m screen over
+# 0.93 m of air". Woven and non-woven fabrics and films measure about 100-3000 Pa.s/m, and
+# their inertia is that of the air in their pores (<= 0.05 kg/m2). Heavier "screens" mimic
+# airtight panels. Panels: 2-60 kg/m2, Q 1-15 and at least 25 mm of cavity.
 FAMILIES = {
     "porous": (porous,
                [(s, d, g) for d in (10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 150, 200)
@@ -63,8 +64,9 @@ FAMILIES = {
 
 
 def _refine(cost, make, start, bounds, iters=60):
-    """Coordinate descent in log space from the best grid point; a parameter whose lower
-    bound is 0 (an air gap) may also switch to exactly 0."""
+    """Coordinate descent in log space from the best grid point.
+
+    A parameter whose lower bound is 0 (an air gap) may also switch to exactly 0."""
     c0, x = start[0], list(start[1:])
     step = [0.3] * len(x)
     for _ in range(iters):
@@ -92,13 +94,13 @@ def _refine(cost, make, start, bounds, iters=60):
 
 
 def infer(alpha, centers=CENTERS, max_rms=0.035, max_low=0.03, min_alpha=0.2) -> dict:
-    """Best physical model whose random-incidence alpha reproduces `alpha` per octave.
+    """Best physical model whose random-incidence alpha reproduces alpha per octave.
 
-    Families: porous layer, resistive screen or panel over a cavity. Identification uses
-    the whole spectrum (the treble betrays a wrong model). Acceptance also requires the
-    bands up to 1 kHz, where the wave band lives. Returns {"family": None, "reason"} when
-    no model explains the curve, or when it is near-rigid (its phase is then not
-    identifiable). Checked against 172 impedance-tube samples
+    The families are a porous layer, a resistive screen, or a panel over a cavity. The
+    identification uses the whole spectrum, since the treble betrays a wrong model. Acceptance
+    also requires a match up to 1 kHz, where the wave band lives. Returns {"family": None,
+    "reason": ...} when no model explains the curve, or when the surface is near-rigid and its
+    phase cannot be identified. Checked against 172 impedance-tube samples
     (tools/material_inference_check.py)."""
     a = np.clip(np.asarray(alpha, dtype=np.float64), 0.0, 0.99)
     c = np.asarray(centers, dtype=np.float64)
@@ -134,7 +136,7 @@ def infer(alpha, centers=CENTERS, max_rms=0.035, max_low=0.03, min_alpha=0.2) ->
 
 
 def describe(res: dict) -> str:
-    """One line for logs and the app."""
+    """One-line description of an inference result, for logs and the app."""
     if res.get("family") is None:
         return "alpha-only fit kept: " + res["reason"]
     p = res["params"]
@@ -148,8 +150,10 @@ def describe(res: dict) -> str:
 
 
 def octave_targets(absorption, alpha_full=None, a63=None):
-    """(centers, alpha) to infer from: the material's octaves, the 63 Hz octave when known,
-    or its full curve (e.g. BRAS third octaves) averaged per octave from 63 Hz."""
+    """Target (centers, alpha) of the inference.
+
+    The material's octaves, plus the 63 Hz octave when known, or its full curve (BRAS third
+    octaves, for example) averaged per octave from 63 Hz."""
     if alpha_full is not None:
         fb, ab = (np.asarray(v, dtype=np.float64) for v in alpha_full)
         c = np.concatenate([[63.0], CENTERS])

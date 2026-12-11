@@ -21,9 +21,7 @@ FIG_DIR = os.path.join(ROOT, "docs", "figures", "convergence")
 LAM = {2: F._LAMBDA, 4: F._LAMBDA4}
 
 
-# ---------------------------------------------------------------------------------------------
 # 1. Numerical dispersion
-# ---------------------------------------------------------------------------------------------
 
 def symbol(q, order):
     """Fourier symbol (times dx^2) of the 1-D second difference of the scheme at q = k dx."""
@@ -160,9 +158,7 @@ def settings_table():
               % (p, 1.5 * p, 100 * at_fc, 1e4 * at_fc, 100 * at_top, (p / 9.0) ** 4))
 
 
-# ---------------------------------------------------------------------------------------------
 # 2. Room modes of a rigid box against the grid step
-# ---------------------------------------------------------------------------------------------
 
 def _box(alpha, deg):
     CC = _load("conformal_convergence", os.path.join(TOOLS, "conformal_convergence.py"))
@@ -240,9 +236,7 @@ def plot_modes(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 3. T20 per octave in an absorbing box against the grid step
-# ---------------------------------------------------------------------------------------------
 
 def case_decay(quick=False):
     """alpha = 0.12 on every wall of the same box (conformal_convergence.decay through the
@@ -324,9 +318,7 @@ def plot_decay(res, plt, fig_dir):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------------------------
 # 4. Geometrical solver: rays and receiver size
-# ---------------------------------------------------------------------------------------------
 
 def case_rays(quick=False):
     """The box of ga_reference_box at 1 kHz, surfaces of infinite size, against its exact

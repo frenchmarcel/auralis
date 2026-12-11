@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The geometrical solver against two exact references of a box with an absorbing floor:
-image sources of all orders (specular walls) and radiosity (Lambertian walls)."""
+"""Geometrical solver against exact image sources and radiosity, box with an absorbing floor."""
 
 import os
 import sys

@@ -1,3 +1,4 @@
+"""GPU wave solver against the native CPU one with more taps and receivers than one CUDA block."""
 import os
 import sys
 import time

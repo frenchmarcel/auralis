@@ -35,14 +35,15 @@ def faddeeva(z):
 
 
 def spherical_reflection(f, beta, cos_theta, r2, c):
-    """Q(f) of a point source above a locally reacting plane (Weyl-Van der Pol).
+    """Reflection coefficient Q(f) of a point source above a locally reacting plane.
 
-    Q = Rp + (1 - Rp) F(w), with Rp the plane-wave coefficient, F the boundary loss factor and
-    w the numerical distance. beta is the normalised surface admittance rho c / Zs at each
-    frequency, cos_theta the cosine of the incidence angle from the normal, r2 the length of
-    the reflected path (image source to receiver). Engine convention exp(+j w t): the
-    textbook form (exp(-i w t), Attenborough et al., Predicting Outdoor Sound) is applied to
-    the conjugate and conjugated back. Accurate for k r2 >> 1, the usual outdoor case.
+    Weyl-Van der Pol: Q = Rp + (1 - Rp) F(w), with Rp the plane-wave coefficient, F the
+    boundary loss factor and w the numerical distance. beta is the normalised surface
+    admittance rho c / Zs at each frequency, cos_theta the cosine of the incidence angle from
+    the normal, and r2 the length of the reflected path (image source to receiver). The
+    engine uses exp(+j w t). The textbook form in exp(-i w t) (Attenborough et al., Predicting
+    Outdoor Sound) is applied to the conjugate and conjugated back. Accurate for k r2 >> 1,
+    the usual outdoor case.
     """
     f = np.asarray(f, dtype=np.float64)
     b = np.conj(np.asarray(beta, dtype=np.complex128))
@@ -76,8 +77,9 @@ _EMBLETON = ("Embleton, Piercy and Daigle, J. Acoust. Soc. Am. 74 (1983), as tab
 
 
 def _two_param(group, table, rows):
-    """Presets of published two-parameter fits: (key, label, sigma_e kPa.s/m2, alpha_e 1/m,
-    fit error dB)."""
+    """Presets from published two-parameter fits.
+
+    Each row is (key, label, sigma_e in kPa.s/m2, alpha_e in 1/m, fit error in dB)."""
     return {key: {"label": label, "group": group, "model": "variable_porosity",
                   "sigma": round(sigma * 1e3, 3), "alpha_e": alpha_e, "fit_error_db": err,
                   "source": _ABT2011 + table}
@@ -85,7 +87,9 @@ def _two_param(group, table, rows):
 
 
 def _db_range(rows):
-    """Presets of published Delany-Bazley ranges, both ends: (key, label, low, high kPa.s/m2)."""
+    """Presets at both ends of published Delany-Bazley ranges, rows (key, label, low, high).
+
+    low and high are in kPa.s/m2. high None gives a single preset."""
     out = {}
     for key, label, lo, hi in rows:
         ends = [("", lo)] if hi is None else [("-low", lo), ("-high", hi)]
@@ -99,10 +103,10 @@ def _db_range(rows):
     return out
 
 
-# Published ground parameters by site or ground type. Two-parameter (variable porosity) fits of
-# level difference spectra go with poromat.variable_porosity; negative alpha_e means a porosity
-# that grows with depth. The fit error (Eq. 12a of the paper, dB) says how well the model
-# followed the measurement: large errors mean the model suits that ground poorly.
+# Published ground parameters by site or ground type. The two-parameter (variable porosity)
+# fits of level difference spectra go with poromat.variable_porosity. A negative alpha_e means
+# a porosity that grows with depth. The fit error (Eq. 12a of the paper, in dB) says how well
+# the model followed the measurement: a large error means the model suits that ground poorly.
 GROUND_PRESETS = {
     **_two_param("Two-parameter: grassland (Nordtest data)", "Table II", [
         ("grass-1", "Lawn, site 1", 75.3, 46.8, 6.3),
@@ -175,9 +179,11 @@ ROUGHNESS_CLASSES = {"N": 0.0, "S": 0.25, "M": 0.5, "L": 1.0}
 
 
 def roughness_coherence(f, sigma_r, sin_grazing, c):
-    """Coherence coefficient Fr of a reflection on terrain with random height variations of
-    standard deviation sigma_r (m), Nord2000 Part 1 Eqs. 148-150: X = k sigma_r sin(psi),
-    Fr = exp(g(X) / 2). Fr = 1 for a smooth ground and falls towards 0 when X grows."""
+    """Coherence coefficient Fr of a reflection on terrain with random height variations.
+
+    sigma_r is their standard deviation in m. Nord2000 Part 1, Eqs. 148-150:
+    X = k sigma_r sin(psi) and Fr = exp(g(X) / 2). Fr is 1 on a smooth ground and falls
+    towards 0 as X grows."""
     X = 2.0 * np.pi * np.asarray(f, dtype=np.float64) / float(c) * float(sigma_r) \
         * float(sin_grazing)
     g = np.zeros_like(X)
@@ -204,14 +210,16 @@ def _sigma_of(ground):
 def ground_spec(ground, roughness=None, alpha_e=None, bosses=None) -> dict:
     """Physical material of a ground.
 
-    ground: a Nord2000 class letter, an effective flow resistivity in Pa.s/m2, or a key of
-    GROUND_PRESETS (which then gives alpha_e too). Without alpha_e: the Delany-Bazley model on
-    a semi-infinite ground (the Nord2000 classes). With alpha_e (1/m, the effective rate at
-    which the porosity falls with depth, negative if it grows): Attenborough's two-parameter
-    variable porosity model. roughness: a Nord2000 roughness class (N, S, M, L) or the
-    standard deviation of the height variations in m; it makes the reflection partly
-    incoherent (spherical-wave reflections only). bosses: small hemispheres or semi-cylinders
-    on the surface (poromat.boss_parameters), which change the admittance itself."""
+    ground is a Nord2000 class letter, an effective flow resistivity in Pa.s/m2, or a key of
+    GROUND_PRESETS, which then gives alpha_e too. Without alpha_e the ground follows the
+    Delany-Bazley model on a semi-infinite layer, as the Nord2000 classes do. alpha_e, in 1/m,
+    is the effective rate at which the porosity falls with depth (negative if it grows). With
+    it, the ground follows Attenborough's two-parameter variable porosity model.
+
+    roughness is a Nord2000 roughness class (N, S, M, L) or the standard deviation of the
+    height variations in m. It makes the reflection partly incoherent, in spherical-wave
+    reflections only. bosses describes small hemispheres or semi-cylinders on the surface
+    (poromat.boss_parameters), which change the admittance itself."""
     if isinstance(ground, str) and ground.strip() in GROUND_PRESETS:
         preset = GROUND_PRESETS[ground.strip()]
         ground = preset["sigma"]

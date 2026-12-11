@@ -1,5 +1,4 @@
-"""Memory model of the wave run: fit against measured peaks, the free-memory limit, the fixed
-override, and the bench configurations under both."""
+"""Memory model of the wave run against measured peaks, the free-memory limit, the override."""
 import os
 import sys
 import types
@@ -167,8 +166,8 @@ def test_default_config_uses_the_automatic_limit():
 @pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "BRAS", "CR2", "CR2_RIR.obj")),
                     reason="CR2 model not here")
 def test_bench_room_fits_a_laptop_gpu_and_the_old_limit():
-    """CR2 as the bench runs it: under the old fixed limit (so it ran the same way before) and
-    within an 8 GB card and 16 GB of host memory under the new one."""
+    """CR2 as the bench runs it: under the fixed cell limit, and within an 8 GB card and 16 GB
+    of host memory under the memory model."""
     import json
     from auralis.engine.project import build_config, build_scene
     from auralis.engine.pipeline import low_band_setup

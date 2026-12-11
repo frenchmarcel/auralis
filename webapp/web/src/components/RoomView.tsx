@@ -14,10 +14,10 @@ import { LayerMeshes, SceneCanvas, type FrameRequest, type LayerStyle } from '..
 import { VisualModel } from '../three/VisualModel';
 import { Segmented, Spinner } from './ui';
 
-/** What the scene children of a RoomView may need to know about the room drawn under them. */
+/** What the scene children of a RoomView may need to know about the geometry drawn under them. */
 export interface RoomViewInfo {
   bounds: Bounds;
-  /** The room surfaces write depth (realistic or shaded): "through walls" has a meaning. */
+  /** The surfaces write depth (realistic or shaded), so "through walls" has a meaning. */
   solid: boolean;
   realistic: boolean;
   topView: boolean;
@@ -26,7 +26,7 @@ export interface RoomViewInfo {
 type CameraMode = 'top' | '3d';
 
 /**
- * The room of a simulation as the editor shows it, for the other pages: realistic look
+ * The geometry of a simulation as the editor shows it, for the other pages: realistic look
  * (textures from the materials or chosen by hand), cut-away, isometric preset, the visual
  * model, and the shading choices. Markers, paths and the like are its children.
  */

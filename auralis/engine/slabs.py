@@ -1,3 +1,4 @@
+"""Wave grid built and run slab by slab over several GPUs, for scenes beyond 2^31 air cells."""
 import ctypes as ct
 import gc
 import os

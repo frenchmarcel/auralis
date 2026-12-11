@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Replay a scene from nan_dump.npz on the GPU FDTD with the divergence
-scanner armed (AUR_FDTD_DEBUG): names the offending array and step.
-
-Usage:
-    python3 tools/fdtd_gpu_probe.py nan_dump.npz [f_cross] [dur_s] [engine]
-
-engine: gpu (default) | native -- native has no step-by-step scanner.
-"""
+"""Replay nan_dump.npz with the FDTD divergence scanner: fdtd_gpu_probe.py dump.npz [f_cross] [dur_s] [gpu|native]."""
 from __future__ import annotations
 
 import os
@@ -24,6 +17,8 @@ from auralis.engine import gpu_available              # noqa: E402
 
 
 def main():
+    """Report the array and step where the run diverges (AUR_FDTD_DEBUG). The native engine has no
+    step-by-step scanner."""
     if len(sys.argv) < 2:
         print(__doc__)
         return 1

@@ -1,6 +1,4 @@
-"""Geometrical solver against two exact references of a box, uniform absorption or an absorbing
-floor (an audience): image sources of all orders (specular walls) and radiosity (Lambertian
-walls): python tools/ga_reference_box.py [scattering ...] [--old] [--no-refs]"""
+"""Geometrical solver against image sources of all orders and radiosity in a box."""
 import os
 import sys
 
@@ -76,7 +74,7 @@ def _patches(h):
 
 
 def radiosity_hist(alpha, t_max, air_db_m, c, h=2.0):
-    """Energy echogram of the same box with LAMBERTIAN walls (scattering 1): time-domain
+    """Energy echogram of the same box with Lambertian walls (scattering 1): time-domain
     radiosity on patches of side h, form factors from 4 x 4 sub-points, 1 ms steps."""
     cen, nrm, area, kind, sub = _patches(h)
     rho = 1.0 - np.asarray(alpha)[kind]
@@ -174,6 +172,11 @@ def eyring(alpha, air_db_m):
 
 
 def main():
+    """Usage: python tools/ga_reference_box.py [scattering ...] [--old] [--no-refs].
+
+    Two cases: uniform absorption, and an absorbing floor (an audience). Image sources are exact
+    for specular walls, radiosity for Lambertian ones. --old turns rbs_scattering off, so the
+    image sources keep their full energy."""
     c = speed_of_sound(T_C)
     air = float(air_attenuation_db_per_m(temperature_c=T_C, humidity_percent=HR)[BAND])
     # surfaces of infinite size: the estimator alone, without finite-size scattering

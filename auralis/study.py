@@ -70,7 +70,7 @@ class Vary:
     def __repr__(self):
         return "Vary(%s, %d values)" % (self.label, len(self.values))
 
-    # -- constructors ---------------------------------------------------------
+    # Constructors
     @classmethod
     def material(cls, layer, materials):
         """The material of a layer: a list of Material objects or library names."""
@@ -84,7 +84,7 @@ class Vary:
 
     @classmethod
     def flow_resistivity(cls, layer, sigma):
-        """The flow resistivity (Pa s/m^2) of the layer's porous material; its thickness and
+        """The flow resistivity (Pa s/m^2) of the layer's porous material. Its thickness and
         air gap are kept."""
         return cls("flow_resistivity", layer, [_positive(x, "sigma") for x in sigma])
 
@@ -96,8 +96,8 @@ class Vary:
     @classmethod
     def source_position(cls, source, positions=None, x=None, y=None, z=None):
         """The position of a source (by name): full positions [(x, y, z), ...], or the values
-        of one coordinate (x=, y= or z=, metres; the others stay). line() and grid() make
-        positions."""
+        of one coordinate (x=, y= or z=, in metres, the other coordinates stay). line() and
+        grid() make positions."""
         return cls._position("source_position", source, positions, x, y, z)
 
     @classmethod
@@ -132,7 +132,7 @@ class Vary:
             raise ValueError("%s: finite coordinates" % kind)
         return cls(kind, target, vals, axis=axis)
 
-    # -- descriptions ----------------------------------------------------------
+    # Descriptions
     @property
     def label(self):
         """Short name of the varied parameter, for tables and axes."""
@@ -218,7 +218,7 @@ class Vary:
             return make(target, positions=vals)
         raise ValueError("%s field %r: x, y, z or positions" % (key, field))
 
-    # -- text form (the command line) -------------------------------------------
+    # Text form (the command line)
     @classmethod
     def parse(cls, text):
         """A Vary from its text form, as the command line takes it:
@@ -298,7 +298,7 @@ def _numbers(text, what):
     return out
 
 
-# -- variants of a simulation ----------------------------------------------------
+# Variants of a simulation
 def _clone(sim):
     """A copy of a Simulation that variants can change without touching the original."""
     out = copy.copy(sim)
@@ -394,14 +394,15 @@ class Study:
     """A parametric study: the simulation run once for every value of one or two parameters.
 
     simulation: an auralis.Simulation (built in Python or from a manifest). vary: a Vary, or a
-    list of one or two (two make a grid: every combination). batch_positions: when only
-    positions differ between variants, run them as one simulation with every position (the
-    wave solver then runs once per source, or once per receiver probe by reciprocity, for all
-    of them); False runs each variant on its own.
+    list of one or two (two make a grid: every combination). name: shown in reports (default
+    "<room name> study"). batch_positions: when only positions differ between variants, run
+    them as one simulation with every position. The wave solver then runs once per source, or
+    once per receiver probe by reciprocity, for all of them. False runs each variant on its
+    own.
 
-    Variants that share the geometry reuse the engine's caches (edges and surface sizes; the
-    voxel grid, conformal corrections and calibration of the wave solver when the cell size is
-    the same). StudyResults.reuse reports what was reused."""
+    Variants that share the geometry reuse the engine's caches: edges and surface sizes, and
+    the voxel grid, conformal corrections and calibration of the wave solver when the cell size
+    is the same. StudyResults.reuse reports what was reused."""
 
     def __init__(self, simulation, vary, name=None, batch_positions=True):
         from .simulation import Simulation
@@ -487,7 +488,7 @@ class Study:
                for idx in self.variants]
         return {"total_s": round(float(sum(per)), 1), "variants": per}
 
-    # -- run --------------------------------------------------------------------
+    # Run
     def run(self, progress=True):
         """Run every variant and return the StudyResults."""
         from .engine import cachestats
@@ -613,7 +614,7 @@ def _split(res, mapping):
 
 def mean_parameters(pairs):
     """Mean of the parameters of several pairs (receivers): arithmetic for times, ratios and
-    STI, energetic for levels in dB (the app's rule); None where no pair has a value."""
+    STI, energetic for levels in dB (the app's rule). None where no pair has a value."""
     out = {}
     params = [p.parameters if isinstance(p, PairResult) else p for p in pairs]
     for k in BAND_KEYS + SINGLE_KEYS:
@@ -685,7 +686,7 @@ class StudyResults:
             " (positions batched)" if r["batched_positions"] else "",
             ", ".join(parts) if parts else "nothing (no cached stage ran)"))
 
-    # -- values -------------------------------------------------------------------
+    # Values
     def _pairs(self, k, source, receiver):
         pairs = self.results[k].pairs
         if source is not None:
@@ -707,7 +708,8 @@ class StudyResults:
 
     def values(self, parameter, source=None, receiver="mean"):
         """A parameter per variant: an array (variants, 7 octaves) for a per-octave parameter,
-        (variants,) for a single number (STI, SPL_dba ...); NaN where undefined."""
+        (variants,) for a single number (STI, SPL_dba ...). NaN where undefined. source and
+        receiver: one of them, or None and "mean" for the mean over all of them."""
         rows = []
         for k in range(len(self.variants)):
             v = self.parameters(k, source, receiver).get(parameter)
@@ -748,12 +750,12 @@ class StudyResults:
                                         dict(head, source=s, receiver="mean"))
         return rows
 
-    # -- plots and files --------------------------------------------------------------
+    # Plots and files
     def plot(self, parameter="T30", bands=None, source=None, receiver="mean", ax=None):
-        """A parameter against the varied value. One Vary: one line per octave band (bands:
-        labels like "500" or "1k", default all; a single number has one line). Two Vary: the
-        first on the x axis, one line per value of the second, at one band (default 1k).
-        Needs matplotlib; returns the axes."""
+        """A parameter against the varied value. With one Vary: one line per octave band
+        (bands: labels like "500" or "1k", default all), or one line for a single number. With
+        two Vary: the first on the x axis, one line per value of the second, at one band
+        (default 1k). source, receiver: as in values(). Needs matplotlib. Returns the axes."""
         plt = _need_matplotlib()
         if ax is None:
             _fig, ax = plt.subplots()
@@ -804,7 +806,7 @@ class StudyResults:
 
     def save(self, folder, wav=False):
         """Write study.json, study.csv (every row of table()) and each variant's Results in
-        variant_NN/ (results.json, parameters.csv; WAV files with wav=True)."""
+        variant_NN/ (results.json, parameters.csv, and WAV files with wav=True)."""
         os.makedirs(folder, exist_ok=True)
         doc = self.to_dict()
         for k, res in enumerate(self.results):

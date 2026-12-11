@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Anchor of the vectorised image-source method: it must return EXACTLY the
-events of the per-candidate reference (same set, same order, same bits), with
-occluders, split patches and the complex-reflection table, orders 1-3."""
+"""Vectorised image sources against the per-candidate reference: the same events, bit for bit."""
 
 import os
 import sys

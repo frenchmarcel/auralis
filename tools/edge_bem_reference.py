@@ -18,9 +18,7 @@ from auralis.engine.geometry import (NumpyRaycaster, SceneData,             # no
 _GL = {n: np.polynomial.legendre.leggauss(n) for n in (4, 8, 16)}
 
 
-# ---------------------------------------------------------------------------
 # 2D boundary elements: rigid polygons over a rigid ground, line source, e^{jwt}
-# ---------------------------------------------------------------------------
 
 def _dG(k, r):
     from scipy.special import hankel2
@@ -136,9 +134,7 @@ def field_3d(k, polys, src, rcv, dy, chief, free=False):
     return tot / np.pi
 
 
-# ---------------------------------------------------------------------------
 # The same scene for the engine
-# ---------------------------------------------------------------------------
 
 def shapes(shape, H, xs, width, gap, H2=None):
     """Rectangles (x0, x1, height) of the screens; thin screens are 2 cm thick."""

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Parametric binaural rendering (HRTF-lite): linear-phase FIR per ear
-(band amplitudes, Brown-Duda head shadow, Woodworth ITD); stochastic
-tail from band noises with diffuse-field coherence."""
+"""Binaural rendering: per-ear event FIRs (Brown-Duda head shadow, Woodworth ITD) and late tails."""
 
 from __future__ import annotations
 
@@ -61,10 +59,9 @@ def event_fir_pair(band_amps, direction, right, fs, speed_of_sound,
     if spec_mul is not None:
         base = base * spec_mul   # complex reflection R(theta, f) (phase)
     if hrtf_set is not None and basis is not None:
-        # measured HRTFs: aligned ear responses + separate delays.
-        # No full window (it would crush the causal onset): short head
-        # and tail ramps only, content rolled to n_taps//2 to honour
-        # the placement contract of the caller.
+        # Measured HRTFs: aligned ear responses plus separate delays. A full window
+        # would crush the causal onset, so only short ramps at both ends. The content
+        # is rolled to n_taps//2, where the caller expects it.
         HL, HR, dl, dr = hrtf_set.ear_responses(direction, basis,
                                                 _FIR_NFFT)
         firs = []
@@ -169,7 +166,7 @@ def expected_power(p, edges, match: str):
 
 def late_tail_stereo(hist, dirs, bin_dt, fs, n_samples, right, base_deg,
                      rng, match: str = "window", air_model=None):
-    """Stochastic tail for loudspeakers: two INDEPENDENT noises per band,
+    """Stochastic tail for loudspeakers: two independent noises per band,
     energy matched over NOISE_NORM_BINS-bin windows (match 'window') or in expectation
     only ('expected', see expected_power), panned by the arrival vector. air_model: in-band air
     absorption (air.air_subbands), None = off."""
@@ -253,10 +250,9 @@ def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
     if rho is None:
         rho = interaural_coherence(speed_of_sound)
 
-    # lateralisation weights from the smoothed mean direction of arrival, scaled by its
-    # directional fraction (as the ambisonic tail does). The raw mean of one 1 ms bin,
-    # normalised to unit length, swung the weights at random from bin to bin in a
-    # diffuse field: a different amplitude modulation at each ear
+    # Lateralisation from the smoothed mean direction of arrival, scaled by its directional
+    # fraction, as in the ambisonic tail. The raw mean of a single 1 ms bin is noise in a
+    # diffuse field and would modulate each ear differently.
     from .metrics import smoothed_directions
     frac, unit = smoothed_directions(hist, dirs)
     proj = frac * (unit @ np.asarray(right, dtype=np.float64))
@@ -301,11 +297,9 @@ def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
             nr_out = rb * nl_air + qb * ny_air
         fac_b = float(band_energy_fraction(n_samples, fs)[b])
 
-        # energy match on the mean of the two ears, the noise's energy per bin smoothed
-        # first (as the ambisonic tail does). A 1 ms bin holds less than one period of
-        # the low bands: matching each bin to its own realisation normalised the
-        # instantaneous power, a different amplitude modulation for each ear, which
-        # brought a coherence of 0.9 down to about 0.6
+        # Energy match on the mean of the two ears, after smoothing the noise energy per bin.
+        # A 1 ms bin holds less than one period of the low bands: matching each bin alone
+        # modulates each ear differently and drops a coherence of 0.9 to about 0.6.
         p_ref = 0.5 * (nl * nl + nr * nr)
         filled = edges[1:] > edges[:-1]
         p_mean = expected_power(p_ref, edges, match)
@@ -319,7 +313,6 @@ def late_tail_binaural(hist, dirs, bin_dt, fs, n_samples, right,
         # integrated energy -> event units (see bands)
         gain = np.where(filled & (p_s > 1e-30) & (hist[b] > 0.0),
                         np.sqrt(hist[b] * fac_b / np.maximum(p_s, 1e-30)), 0.0)
-        # smooth bin-to-bin gain over samples (linear interp at bin centres)
         g = np.interp(np.arange(n_samples), centers, gain,
                       left=gain[0] if n_bins else 0.0,
                       right=gain[-1] if n_bins else 0.0)

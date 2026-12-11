@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Per-octave source EQ: each octave gets its gain, the filter is minimum phase, and a run
-with an EQ is the run without it, filtered (levels follow, G and the other sources do not)."""
+"""Per-octave source EQ: minimum-phase filter, and a run with it is the run without, filtered."""
 
 import json
 import os

@@ -16,8 +16,8 @@ export interface Compatibility {
 const angleDiff = (a: number, b: number) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 
 /**
- * Can simulation B replace A in the auralizer? Same space is checked by the caller;
- * here: same source and receiver ids at the same positions, and every pair of A computed in B.
+ * Can simulation B replace A in the auralizer? The caller checks that the space is the same.
+ * This checks the source and receiver ids and positions, and that B computed every pair of A.
  */
 export function compatibility(a: Simulation, aRes: Results, b: Simulation, bRes: Results | null): Compatibility {
   const reasons: string[] = [];

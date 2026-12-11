@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Minimal WAV I/O (no external dependencies): read PCM 8/16/24/32-bit and
-IEEE float 32/64, write float32 (default) or PCM16.
-Arrays are float64, shaped (n, channels), in [-1, 1]."""
+"""Minimal WAV I/O without dependencies."""
 
 from __future__ import annotations
 
@@ -11,6 +9,7 @@ import numpy as np
 
 
 def read_wav(path):
+    """Read PCM 8/16/24/32-bit or float 32/64. Returns (float64 (n, channels) in [-1, 1], fs)."""
     with open(path, "rb") as f:
         data = f.read()
     if len(data) < 12 or data[0:4] != b"RIFF" or data[8:12] != b"WAVE":
@@ -73,6 +72,7 @@ WRITE_BLOCK = 1 << 16      # rows converted at a time: a many-channel file never
 
 
 def write_wav(path, data, fs, float32: bool = True):
+    """Write (n,) or (n, channels) data as float32 (default) or clipped PCM16."""
     x = np.asarray(data)
     if x.ndim == 1:
         x = x[:, None]
@@ -92,8 +92,8 @@ def write_wav(path, data, fs, float32: bool = True):
         for i in range(0, n, WRITE_BLOCK):
             b = np.asarray(x[i:i + WRITE_BLOCK], dtype=np.float64)
             if float32:
-                # float32 WAV legitimately stores |x| > 1: NEVER clip here, silent
-                # clipping would turn unnormalised mixes into crackle
+                # float32 WAV may store |x| > 1: clipping here would turn
+                # unnormalised mixes into crackle
                 f.write(b.astype("<f4").tobytes())
             else:
                 f.write((np.clip(b, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())

@@ -271,7 +271,7 @@ def fig_joint(plt, joint, out):
                  fontsize=11)
     ax.legend(frameon=False, fontsize=8)
     style(ax)
-    fig.suptitle("CR2: is the hybrid joint seamless? (wave solver alone up to 2 kHz)",
+    fig.suptitle("CR2: hybrid against the wave solver alone up to 2 kHz",
                  color=INK, fontsize=12)
     fig.savefig(out, dpi=130)
     plt.close(fig)

@@ -1,3 +1,4 @@
+"""Octave-band metrics of rirmetrics: true octaves, levels, Ts from the direct sound."""
 import numpy as np
 
 from auralis.engine import rirmetrics as rm

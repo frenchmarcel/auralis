@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Speech Transmission Index, indirect method (IEC 60268-16:2020, edition 5):
-MTF from the band-filtered impulse response (or its energy envelope), then
-noise, level-dependent auditory masking and the reception threshold."""
+"""Speech Transmission Index from an impulse response, indirect method (IEC 60268-16:2020)."""
 from __future__ import annotations
 
 import numpy as np

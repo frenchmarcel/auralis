@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Receiver maps with the wave band: levels and decays as at a point receiver."""
 import numpy as np
 
 from auralis.engine import make_shoebox

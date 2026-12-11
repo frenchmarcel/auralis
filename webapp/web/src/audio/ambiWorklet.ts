@@ -4,8 +4,8 @@ export const ROTATION_WORKLET = 'auralis-ambi-rotation';
 /**
  * The rotation as one AudioWorklet: out_i = sum_j g_ij in_j over the entries of the diagonal
  * blocks, each gain gliding to its target as setTargetAtTime does (one pole, time constant tau).
- * One input and one output per channel group. Hundreds of automated GainNodes cost more than
- * the convolvers from order 4 up; this costs a few multiply-adds per sample and entry.
+ * One input and one output per channel group. From order 4 up, hundreds of automated GainNodes
+ * cost more than the convolvers. This costs a few multiply-adds per sample and entry.
  */
 export const ROTATION_WORKLET_SOURCE = `
 class AmbiRotation extends AudioWorkletProcessor {

@@ -32,7 +32,7 @@ def _run(g, src, rcvs, n, f_peak, engine, threads=4):
     return np.asarray(F.run_grid_python(g, pu, st, rt, n), np.float64)
 
 
-# ---- point source above a flat ground -------------------------------------------------------
+# Point source above a flat ground
 
 def _plate_grid(dx, d, beta, top, half_y, margin, npml, zshift, kind):
     """Ground plate z = 0 from triangles, larger than the domain (it runs through the
@@ -164,7 +164,7 @@ def ground(a):
     return rows
 
 
-# ---- plane wave on a flat wall: discrete reflection coefficient -----------------------------
+# Plane wave on a flat wall: discrete reflection coefficient
 
 def _s4(th):
     return -2.5 + (8.0 / 3.0) * np.cos(th) - np.cos(2 * th) / 6.0
@@ -236,7 +236,7 @@ def plane(a):
             print("  ppw %5.1f\n    " % ppw + "\n    ".join(line))
 
 
-# ---- rigid box with faces on the grid: axial modes ------------------------------------------
+# Rigid box with faces on the grid: axial modes
 
 def modes(a):
     """Axial x modes of a rigid box whose walls are grid faces, started from the sampled
@@ -301,7 +301,7 @@ def _step(g, p1, p0):
     return p2
 
 
-# ---- reciprocity in a closed room with an obstacle ------------------------------------------
+# Reciprocity in a closed room with an obstacle
 
 def _room(alpha, obstacle=True, deg=0.0):
     from dataclasses import replace
@@ -354,7 +354,7 @@ def recip(a):
                                                      / np.linalg.norm(sr), 4)}), flush=True)
 
 
-# ---- true geometry: box modes with the conformal corrections ---------------------------------
+# True geometry: box modes with the conformal corrections
 
 def conformal(a):
     """Rigid 4 x 3 x 2.5 m box from triangles (aligned or turned): first axial modes."""

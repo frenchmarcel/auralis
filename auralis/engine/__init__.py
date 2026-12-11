@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Auralis engine: hybrid wave and geometrical room-acoustics core.
-Pure NumPy, with optional native C++ and CUDA kernels."""
+"""Auralis engine: hybrid wave and geometrical acoustics, with optional C++ and CUDA kernels."""
 
 from .air import air_attenuation_db_per_m, air_energy_factor, speed_of_sound
 from .bands import CENTERS, LABELS, N_BANDS

@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Validation of the CUDA kernel through its EMULATION build
-(g++ -DAUR_EMU). Bit-exact parity of raycast and permeation with the
-CPU kernel, statistical tracer equivalence, determinism, directivity.
-"""
+"""CUDA kernel through its emulation build (g++ -DAUR_EMU) against the CPU kernel."""
 
 import os
 import subprocess
@@ -130,7 +127,7 @@ def test_tracer_equivalence():
     emu = NativeEngine(sc, lib_path=EMU)
 
     # The split estimator (sphere detection + s*E rain) has low bias but
-    # detection is a RARE-EVENT estimator: the per-band variance decays
+    # detection is a rare-event estimator: the per-band variance decays
     # as 1/sqrt(N_detections). Measured (2 seeds, identical conditions):
     # 60k rays give max|rel-1| 3.5-8.2 % and r 0.976-0.979. 480k give
     # <= 1.2 % and r >= 0.997. Hence 480k rays with a 2x margin.
@@ -162,7 +159,7 @@ def test_tracer_equivalence():
     # directivity
     sp = get_directivity("speaker_2way")
     fwd = (rcv - src) / np.linalg.norm(rcv - src)
-    # 480 k rays like the other parity checks: detection is a RARE-event
+    # 480 k rays like the other parity checks: detection is a rare-event
     # estimator, its per-band variance decays as 1/sqrt(N) (measured:
     # 60 k -> 5.5 %, 480 k -> 1.5 %).
     hd1, _, _ = _trace(cpu, sc, src, rcv, 480000, seed=42, dirv=sp, fwd=fwd)
@@ -181,7 +178,7 @@ def test_tracer_equivalence():
                      scattering=np.full((1, 7), 0.2, np.float32),
                      transmission=np.zeros((1, 7), np.float32),
                      mat_names=["far"])
-    # rays hitting the plate at ~200 m break on max_time BEFORE they
+    # rays hitting the plate at ~200 m break on max_time before they
     # escape, so CPU and EMU are compared against each other.
     ec = NativeEngine(free)
     ee = NativeEngine(free, lib_path=EMU)

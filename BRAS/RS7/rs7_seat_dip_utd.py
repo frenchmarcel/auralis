@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS7 (geometric/UTD path) -- control run on the array of 15 MDF beams
-(0.34 m pitch, official BRAS OBJ) laid on a rigid floor; also carries
-the beam geometry, reused by the FDTD harness."""
+"""RS7 with UTD over 15 MDF beams (0.34 m pitch) on a rigid floor. Holds the beam geometry too."""
 import argparse
 import json
 import math
@@ -24,11 +21,10 @@ from auralis.engine.ir_synthesis import synthesize_mono   # noqa: E402
 
 TEMP_C, HUMID = 19.2, 40.3     # BRAS Documentation.pdf, RS7 page -> c=342.9
 FLOOR_HALF = 12.0
-# array -- dimensions from the OFFICIAL BRAS OBJ (data_bras/obj/.../
-# RS7_RIR.obj, SketchUp y-up frame -> z-up scene). Measured leading
-# edges: 3.9584, 4.2984, ..., 8.7184 -> pitch 0.34 (the "0.22" of the
-# diagram is the 0.34-0.12 free gap). Section 0.12 x 0.24 (0.108 ruled
-# out).
+# Beam array from the official BRAS OBJ (data_bras/obj/.../RS7_RIR.obj,
+# SketchUp y-up frame turned to z-up). Leading edges 3.9584, 4.2984, ...,
+# 8.7184, so the pitch is 0.34 (the "0.22" of the diagram is the
+# 0.34-0.12 free gap). Section 0.12 x 0.24 (not 0.108).
 N_BEAMS, PITCH = 15, 0.34
 X_FIRST = 4.0184               # x centre of the 1st beam (edge 3.9584)
 BEAM_DX, BEAM_LY, BEAM_H = 0.12, 4.1408, 0.24   # depth x, width y, height z
@@ -65,9 +61,9 @@ def build_scene():
              BEAM_H, 1)
     tv = np.asarray(tv, np.float32)
     tm = np.asarray(mats, np.int32)
-    # MEASURED MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
+    # measured MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
     # descriptions/_csv/initial_estimates/mat_MDF12mm_plane_00deg.csv,
-    # banded via bras_material.py)
+    # bands via bras_material.py)
     absn = np.array([[0, 0, 0, 0, 0, 0, 0],
                      [0.027, 0.031, 0.037, 0.043, 0.053, 0.072, 0.061]],
                     np.float32)

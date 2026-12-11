@@ -214,7 +214,7 @@ export function useViewTools({
     return s;
   }, [density.onlySelected, trace, selLayers]);
 
-  // ---------- visual model ----------
+  // Visual model.
   const visualInfo = geometry?.visual ?? null;
   const gid = geometry?.id ?? null;
   const [visualShown, setVisualShown] = useState(true);
@@ -304,7 +304,7 @@ export function useViewTools({
     }
   };
 
-  /** Model centred on the room in plan, its lowest point on the room's floor level (scale and rotation kept). */
+  /** Visual model centred on the acoustic geometry in plan, its lowest point at the geometry's floor level (scale and rotation kept). */
   const centreOnRoom = () => {
     if (!draft || !modelBox || !geometry) return;
     const m = placementMatrix({ ...draft, position: [0, 0, 0] });
@@ -378,7 +378,7 @@ export function useViewTools({
     [changeLighting],
   );
 
-  // ---------- capture ----------
+  // Capture.
   const exportPng = async (simName: string) => {
     const fn = captureApi.current;
     if (!fn) return;
@@ -579,7 +579,7 @@ function BandPills({ value, onChange, with63 }: { value: number; onChange: (b: n
   );
 }
 
-/** Notes shared by the tools that use the layer α: fallbacks are said out loud. */
+/** Notes shared by the tools that use the layer α: any fallback is shown, not hidden. */
 function AlphaNotes({ alphas, band, labelOf }: { alphas: LayerAlphas | null; band: number; labelOf: (n: string) => string }) {
   if (!alphas) return null;
   const list = (names: string[]) => names.slice(0, 3).map(labelOf).join(', ') + (names.length > 3 ? ', …' : '');

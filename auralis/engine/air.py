@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Atmospheric absorption (ISO 9613-1): air attenuation coefficient in
-dB/m per band, for a given temperature, relative humidity and static
-pressure."""
+"""Air absorption (ISO 9613-1), speed of sound, and their use on impulse responses."""
 
 from __future__ import annotations
 
@@ -20,8 +18,9 @@ def air_attenuation_db_per_m(
     humidity_percent: float = 50.0,
     pressure_kpa: float = 101.325,
 ) -> np.ndarray:
-    """ISO 9613-1 attenuation coefficient in dB/m at the given
-    frequencies (Hz), band centres by default; humidity 0..100 %."""
+    """ISO 9613-1 attenuation coefficient in dB/m at the given frequencies in Hz.
+
+    Band centres by default. Humidity is relative, in percent."""
     f = np.asarray(CENTERS if frequencies is None else frequencies, dtype=np.float64)
     T = float(temperature_c) + 273.15
     pa = float(pressure_kpa)
@@ -52,8 +51,7 @@ def air_attenuation_db_per_m(
 
 
 def air_energy_factor(distance_m, air_db_per_m) -> np.ndarray:
-    """Per-band ENERGY attenuation factor over a straight path:
-    10 ** (-db_per_m * d / 10)."""
+    """Energy attenuation factor per band over a straight path, 10 ** (-db_per_m * d / 10)."""
     d = np.asarray(distance_m, dtype=np.float64)
     k = (np.log(10.0) / 10.0) * np.asarray(air_db_per_m, dtype=np.float64)
     if d.ndim == 0:
@@ -72,9 +70,10 @@ _CRAMER = (331.5024, 0.603055, -0.000528, 51.471935, 0.1495874, -0.000782, -1.82
 
 def speed_of_sound_cramer(temperature_c: float = 20.0, humidity_percent: float = 50.0,
                           pressure_kpa: float = 101.325, co2_fraction: float = 0.0004) -> float:
-    """Speed of sound in humid air (m/s), Cramer (JASA 93, 1993), the water-vapour mole
-    fraction from Davis's saturation pressure and enhancement factor (1992). BRAS RS6
-    (19.9 C, 40.1 %): 343.80 against 343.36 for the dry formula."""
+    """Speed of sound in humid air in m/s (Cramer, JASA 93, 1993).
+
+    The water-vapour mole fraction uses Davis's saturation pressure and enhancement factor
+    (1992). At 19.9 C and 40.1 % it gives 343.80 m/s, against 343.36 for the dry formula."""
     a = _CRAMER
     T = float(temperature_c)
     TK = T + 273.15
@@ -89,8 +88,10 @@ def speed_of_sound_cramer(temperature_c: float = 20.0, humidity_percent: float =
 
 
 def config_speed_of_sound(cfg) -> float:
-    """The speed of sound of a BakeConfig: with cfg.air_cramer (the BakeConfig default),
-    Cramer's humid-air value at its temperature and humidity, else the dry 331.3 + 0.606 T."""
+    """Speed of sound of a BakeConfig.
+
+    Cramer's humid-air value when cfg.air_cramer is set (the default), else the dry
+    331.3 + 0.606 T."""
     if getattr(cfg, "air_cramer", False):
         return speed_of_sound_cramer(cfg.temperature_c, getattr(cfg, "humidity_percent", 50.0))
     return speed_of_sound(cfg.temperature_c)
@@ -99,13 +100,13 @@ def config_speed_of_sound(cfg) -> float:
 def apply_air_to_ir(ir, fs: int, speed_of_sound_ms: float, temperature_c: float = 20.0,
                     humidity_percent: float = 50.0, pressure_kpa: float = 101.325,
                     frame: int = 1024) -> np.ndarray:
-    """Air absorption applied to an impulse response that has none (the wave band).
+    """Apply air absorption to an impulse response that has none, such as the wave band.
 
-    Sound arriving at time t has travelled c t through the air, so every arrival is
-    attenuated by 10 ** (-a(f) c t / 20), a(f) the ISO 9613-1 coefficient in dB/m. The
-    zero-phase filter of time t is applied to Hann frames (50 % overlap, their sum is 1)
-    and the filtered frames are added with linear convolution: no circular wrap. Time 0 is
-    the emission. ir: (n,) or (n, channels); same shape returned."""
+    Sound arriving at time t has travelled c t, so it is attenuated by
+    10 ** (-a(f) c t / 20), with a(f) the ISO 9613-1 coefficient in dB/m. The zero-phase
+    filter of time t is applied to Hann frames with 50 % overlap, whose sum is 1. The frames
+    are added back with linear convolution, so nothing wraps around. Time 0 is the emission.
+    ir is (n,) or (n, channels), and the same shape is returned."""
     x = np.asarray(ir, dtype=np.float64)
     one = x.ndim == 1
     x2 = x[:, None] if one else x
@@ -139,24 +140,25 @@ def apply_air_to_ir(ir, fs: int, speed_of_sound_ms: float, temperature_c: float 
     return y[:, 0] if one else y
 
 
-#: Sub-band width of the in-band air correction (twelfth octaves)
+#: Sub-bands per octave of the in-band air correction.
 AIR_SUBBANDS_PER_OCTAVE = 12
 
 
 def air_subbands(freqs, mask, center_hz: float, air_model: dict, t_max: float):
-    """In-band air absorption of a late-tail noise band: [(bins, amplitude rate 1/s), ...].
+    """In-band air absorption of a late-tail noise band, as [(bins, amplitude rate 1/s), ...].
 
-    The echogram carries the air absorption of the band centre. Within one octave of a late
-    tail the air absorption still changes about threefold at 8 kHz, and the bins near a band
-    edge belong to two synthesis bands with different decays: the octave of a measured
-    response then decays at the pace of its slowest frequencies. Each twelfth octave of the
-    band's mask gets exp(-(m(f) - m(fc)) c t / 2) on top of the band envelope. air_model:
-    temperature_c, humidity_percent, pressure_kpa, speed_of_sound, and tail_from_hz (optional).
-    With tail_from_hz set, only the bins at or above it get their own decay; the rest of the
-    band keeps the band envelope (one sub-band of rate 0). This is the top band above its
-    centre: the echogram has no band above 8 kHz, so the top band would otherwise decay with
-    the 8 kHz air up to Nyquist. None when the correction stays below 0.1 dB of energy over
-    t_max, or when the band has no bin at or above tail_from_hz."""
+    The echogram carries the air absorption of the band centre only. Within the 8 kHz
+    octave the absorption still changes about threefold. The bins near a band edge also
+    belong to two synthesis bands with different decays, so the octave of a measured
+    response decays at the pace of its slowest frequencies. Each twelfth octave of the band
+    mask therefore gets exp(-(m(f) - m(fc)) c t / 2) on top of the band envelope.
+
+    air_model holds temperature_c, humidity_percent, pressure_kpa, speed_of_sound and an
+    optional tail_from_hz. With tail_from_hz, only the bins at or above it get their own
+    decay, and the rest keeps the band envelope (one sub-band of rate 0). This serves the top
+    band above its centre: the echogram has no band above 8 kHz, so that band would otherwise
+    decay with the 8 kHz air up to Nyquist. Returns None when the correction stays below
+    0.1 dB of energy over t_max, or when no bin reaches tail_from_hz."""
     freqs = np.asarray(freqs, dtype=np.float64)
     support = np.asarray(mask) > 0.0
     if not support.any():
@@ -186,13 +188,12 @@ def air_subbands(freqs, mask, center_hz: float, air_model: dict, t_max: float):
 
 
 def event_air_db_per_s(freqs, air_model: dict):
-    """Air absorption (dB per second of travel) that an event's band amplitudes miss above
-    air_model['events_above_hz'], on the frequency grid freqs; None without it.
+    """Extra air absorption, in dB per second of travel, above air_model['events_above_hz'].
 
-    An event carries the air of its path length at the band centres, and its spectrum is
-    held flat above the top centre. Above it, each frequency loses a(f) - a(events_above_hz) more
-    dB/m (ISO 9613-1) over the path c t, so the factor is 10 ** (-rate t / 20). Zero at and
-    below events_above_hz."""
+    An event carries the air absorption of its path at the band centres, and its spectrum is
+    held flat above the top centre. Above it, each frequency loses a(f) - a(events_above_hz)
+    more dB/m over the path c t, so the amplitude factor is 10 ** (-rate t / 20). Zero at and
+    below events_above_hz. Returns None when the key is not set."""
     above = air_model.get("events_above_hz") if air_model is not None else None
     if above is None:
         return None
@@ -215,8 +216,9 @@ def event_air_factor(rate_db_per_s, t: float):
 
 
 def masked_noise(spec, nfft: int, n: int, fs: float, subbands=None):
-    """(plain, with in-band air) time signals of a masked noise spectrum (inverse rFFT on the
-    last axis, first n samples). Without subbands both are the same array."""
+    """Time signals (plain, with in-band air) of a masked noise spectrum.
+
+    Inverse rFFT on the last axis, first n samples. Without subbands both are the same array."""
     if subbands is None:
         x = np.fft.irfft(spec, nfft, axis=-1)[..., :n]
         return x, x

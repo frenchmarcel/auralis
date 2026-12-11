@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Event placement at a fractional sample: exact delay, flat to Nyquist (two-tap linear
-interpolation loses 7.7 dB at 16 kHz for half a sample), integers unchanged."""
+"""Event placement at a fractional sample: exact delay, flat to Nyquist, integers unchanged."""
 
 import os
 import sys

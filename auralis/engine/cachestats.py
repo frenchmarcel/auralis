@@ -16,7 +16,7 @@ def count(cache: str, hit: bool) -> None:
 
 
 def snapshot() -> dict:
-    """The counters now: {(cache, "hit" | "miss"): n}."""
+    """Current counters: {(cache, "hit" | "miss"): n}."""
     return dict(COUNTS)
 
 

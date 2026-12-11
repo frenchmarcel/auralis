@@ -1,6 +1,6 @@
 import type { Material } from '../api';
 
-/** Look of a room surface in the realistic view, chosen from its material (display only). */
+/** Look of a surface in the realistic view, chosen from its material (display only). */
 export type SurfaceKind =
   | 'plaster'
   | 'render'

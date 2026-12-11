@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Open-plan offices, ISO 3382-3:2022: spatial decay of speech D2,S, speech level at
-4 m Lp,A,S,4m, comfort distance rC and distraction distance rD along a path of
-receivers, from simulated levels (G) and MTFs."""
+"""Open-plan office metrics (ISO 3382-3:2022): D2,S, Lp,A,S,4m, rC and rD along a receiver path."""
 from __future__ import annotations
 
 import numpy as np

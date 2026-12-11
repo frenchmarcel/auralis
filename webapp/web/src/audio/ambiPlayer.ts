@@ -23,8 +23,9 @@ let workletUrl: string | null = null;
  * (decoder FIRs, one stereo pair per channel) -> sum -> master -> output.
  * Browsers cap buffers, splitters and node ports at 32 channels: the signal comes as groups of
  * whole degrees (two at order 5), one buffer and source node each, started together.
- * The rotation is an AudioWorklet; where the context has none (a page that is not a secure
- * context), GainNodes, with a warning: they load the audio thread far more at high orders.
+ * The rotation is an AudioWorklet. Where the context has none (a page that is not a secure
+ * context), it falls back to GainNodes with a warning: they load the audio thread far more at
+ * high orders.
  */
 export class AmbiHeadPlayer {
   readonly ctx: BaseAudioContext;

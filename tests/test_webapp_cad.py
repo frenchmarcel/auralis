@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DXF and Rhino 3DM import: a closed box written with each library is read back as a
-closed room with its layers and its exact volume (skipped if the libraries are absent)."""
+"""DXF and Rhino 3DM import: a closed box read back with its layers and exact volume."""
 
 import os
 import sys

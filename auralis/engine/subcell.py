@@ -1,3 +1,4 @@
+"""Gaps narrower than a wave-grid cell: enclosed pockets joined to the air by sub-cell links."""
 import os
 import time
 

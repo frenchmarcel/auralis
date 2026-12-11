@@ -1,7 +1,4 @@
-"""Blind test of matinfer: from each measured complex impedance (impedance tube, Gaborit et
-al., Zenodo 3967083, CC BY 4.0, in data_materials/), keep only its octave alphas, infer a
-physical model, and compare its normal-incidence R(f) at 125-1000 Hz with the measurement
-and with the engine's alpha-only admittance fit: python tools/material_inference_check.py"""
+"""Blind test of matinfer on impedance-tube data (Gaborit et al., Zenodo 3967083, CC BY 4.0)."""
 import glob
 import os
 import sys
@@ -45,6 +42,9 @@ def r_of_gamma(g):
 
 
 def main():
+    """Keep only the octave alphas of each measured impedance, infer a physical model, and compare
+    its normal-incidence R(f) at 125-1000 Hz with the measurement and with the alpha-only fit.
+    The data live in data_materials/."""
     if not os.path.isdir(GABORIT):
         raise SystemExit("unzip data_materials/gaborit_zenodo3967083/dataset.zip into extracted/ first")
     res = defaultdict(list)

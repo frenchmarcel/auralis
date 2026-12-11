@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS5 through geometric UTD (Kouyoumjian-Pathak, first order) instead
-of FDTD: rigid screen in free field, no grid. Same metric and outputs
-as `rs5_diffraction_edge` (per-pair windowed TF, Pearson).
+"""RS5 with geometric UTD (Kouyoumjian-Pathak, first order) instead of FDTD.
+Rigid screen in free field, no grid. Same metric and outputs as rs5_diffraction_edge.
 """
 import argparse
 import json
@@ -25,8 +23,7 @@ from auralis.engine.ir_synthesis import synthesize_mono  # noqa: E402
 # Hemi-anechoic chamber, scene 05 (= scene 01): T gives c ~ 343.6 m/s.
 TEMP_C = 20.3
 HUMID = 41.5
-FLOOR_HALF = 12.0   # floor half-extent (large -> its edges diffract
-#                     well beyond the analysis window)
+FLOOR_HALF = 12.0   # floor half-extent: its edges diffract well after the analysis window
 
 
 # Source aim axis (elevation in degrees, x-z plane, toward +x):
@@ -76,8 +73,8 @@ def npz_path(args, pair):
 
 
 def do_one(args, meas, pair, scene, dirv=None):
-    """ONE pair -> npz. Geometric bake (UTD) then mono IR.
-    dirv: source directivity (Directivity) or None (omni)."""
+    """One pair -> npz: geometric bake (UTD), then mono IR.
+    dirv: source Directivity, or None for omni."""
     src, mic, ref, fs = meas[pair]
     cfg = BakeConfig(fs=fs, temperature_c=TEMP_C, humidity_percent=HUMID,
                      diffraction=True, fdtd=False, ism_order=args.ism_order,
@@ -90,7 +87,7 @@ def do_one(args, meas, pair, scene, dirv=None):
                cfg)
     ir = np.asarray(synthesize_mono(res.events, res.hist, cfg.bin_dt,
                                     res.fs, seed=cfg.seed), float).ravel()
-    # same windowing/anchoring as the FDTD: each side on its 1st arrival
+    # same windowing and anchoring as the FDTD: each side on its first arrival
     i0s = B.direct_index(ir, fs)
     i0r = B.direct_index(ref, fs)
     frs, S = B.windowed_tf(ir, fs, i0s, t_win=args.win)

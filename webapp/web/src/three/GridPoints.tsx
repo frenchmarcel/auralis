@@ -22,7 +22,7 @@ const VALID = new THREE.Color('#2bb3a3');
 const VALID_SEL = new THREE.Color('#7fe3d7');
 const DISABLED = new THREE.Color('#6e7881');
 
-/** Receiver-grid preview: one small sphere per point (valid: teal; disabled: grey). */
+/** Receiver-grid preview: one small sphere per point, teal when valid, grey when disabled. */
 export function GridPointsPreview({ grids, radius, onHover }: { grids: GridPointsDraw[]; radius: number; onHover?: (h: GridPointHover | null) => void }) {
   return (
     <group>

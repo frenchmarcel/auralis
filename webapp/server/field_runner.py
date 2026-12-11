@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wave-field animation in its own process: the wave solver's impulse response on every
-point of a receiver grid, resampled to the animation frame rate.
-Usage: python -m webapp.server.field_runner <store_root> <simulation_id> <task_id>"""
+"""Wave-field animation of a receiver grid, computed in its own process."""
 from __future__ import annotations
 
 import json
@@ -33,9 +31,10 @@ HP_HZ = 15.0
 
 
 def high_pass(x, fs, f_hp=HP_HZ):
-    """Zero-phase high-pass (raised-cosine ramp up to f_hp) of traces (n, P): a source in a
-    closed room injects a net volume, and the deconvolution spreads that DC term over the
-    whole trace, before the wavefront even arrives (measured: -0.11 everywhere at t = 0)."""
+    """Zero-phase high-pass of traces (n, P), a raised-cosine ramp up to f_hp.
+
+    A source in a closed room injects a net volume, and the deconvolution spreads that DC
+    term over the whole trace, before the wavefront arrives (-0.11 everywhere at t = 0)."""
     n = x.shape[0]
     nfft = 1 << int(np.ceil(np.log2(2 * n)))
     f = np.fft.rfftfreq(nfft, 1.0 / fs)
@@ -45,15 +44,21 @@ def high_pass(x, fs, f_hp=HP_HZ):
 
 
 def causal_fade(t_direct, n, fs, f_max):
-    """(n, P) display window: 0 before t_direct - 2 / f_max, raised-cosine ramp over
-    1 / f_max. The band-limited (zero-phase) wave band rings BEFORE each arrival
-    (measured: 40 % of the peak ahead of the wavefront); nothing physical arrives there."""
+    """(n, P) display window: 0 before t_direct - 2 / f_max, then a raised-cosine ramp over
+    1 / f_max.
+
+    The zero-phase, band-limited wave band rings before each arrival (40 % of the peak ahead
+    of the wavefront). Nothing physical arrives there."""
     t = np.arange(n)[:, None] / fs
     a = (t - (np.asarray(t_direct)[None, :] - 2.0 / f_max)) * f_max
     return 0.5 - 0.5 * np.cos(np.pi * np.clip(a, 0.0, 1.0))
 
 
 def run(store_root, mid, rid):
+    """Wave-band impulse response on every grid point, resampled to the frame rate.
+
+    Command line: python -m webapp.server.field_runner <store_root> <simulation_id> <task_id>
+    """
     store = Store(store_root)
     d = store.task_dir(mid, "field", rid)
     with open(os.path.join(d, "request.json"), encoding="utf-8") as fh:

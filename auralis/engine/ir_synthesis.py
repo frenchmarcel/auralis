@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Impulse-response synthesis: deterministic events as fractional-delay
-band FIRs (binaural or mono), stochastic echogram as a shaped noise tail."""
+"""Impulse-response synthesis: events as fractional-delay FIRs, the echogram as shaped noise."""
 
 from __future__ import annotations
 
@@ -178,8 +177,8 @@ def synthesize_stereo(events, hist, dirs, bin_dt, fs, speed_of_sound,
                       seed: int = 0, normalize: bool = False,
                       adm_table=None, base_deg: float = 30.0, match: str = "window",
                       air_model=None):
-    """LOUDSPEAKER STEREO impulse response: constant-power amplitude
-    panning (base +/-base_deg), no ITD. Returns (ir, info)."""
+    """Stereo loudspeaker impulse response: constant-power amplitude panning
+    (base +/-base_deg), no ITD. Returns (ir, info)."""
     nb, n_bins = hist.shape
     n = _n_samples(n_bins, bin_dt, fs)
     L = np.zeros(n)
@@ -414,11 +413,11 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
         mix_b, mix_l = conditional_mix(ambisonic_covariance(late_coef, min(order, 2)))
         n_aniso = mix_b.shape[1]                  # channels 1 .. n_aniso
     rng = np.random.default_rng(seed)
-    # above order 2, degrees 0-2 are drawn exactly as at order 2 and each higher degree
-    # from a stream of its own: W (so the room parameters) and the lower degrees do not
-    # change with the order, and an order-N response is the first (N + 1)^2 channels of
-    # a higher one. One draw for all the channels gave another realisation per order:
-    # up to 35 % on EDT and 3 dB on C50 at 125-250 Hz.
+    # Above order 2, degrees 0-2 are drawn exactly as at order 2 and each higher degree
+    # from a stream of its own. W, and so the acoustic parameters, then do not change with
+    # the order, and an order-N response is the first (N + 1)^2 channels of a higher one.
+    # A single draw would give another realisation per order (up to 35 % on EDT and 3 dB on
+    # C50 at 125-250 Hz).
     n_lo = min(n_ch, (BASE_NOISE_ORDER + 1) ** 2)
     rng_hi = [np.random.default_rng(s) for s in
               np.random.SeedSequence(seed).spawn(max(order - BASE_NOISE_ORDER, 0))]
@@ -458,10 +457,9 @@ def synthesize_ambisonic(events, hist, dirs, bin_dt, fs, order: int = 2,
             n_p, n_d = noises[0], noises[1]
             w_out = sa * n_p + sd * n_d
         p = np.add.reduceat(w * w, np.minimum(edges[:-1], n - 1)) * (edges[1:] > edges[:-1])
-        # the noise's energy per bin is smoothed before the match: matching every
-        # 1 ms bin to its own (narrow-band, strongly fluctuating) realisation
-        # inflates the other channels by E[1/p] > 1/E[p] (measured: order 1 at
-        # 0.52 of W instead of 1/3)
+        # Smooth the noise energy per bin before the match. Matching each 1 ms bin to its
+        # own narrow-band realisation inflates the other channels by E[1/p] > 1/E[p]
+        # (order 1 at 0.52 of W instead of 1/3).
         p_mean = None if match == "window" else expected_power(w * w, edges, match)
         if p_mean is None:
             win_k = np.ones(max(1, min(NOISE_NORM_BINS, n_bins)))   # 'same' keeps n_bins

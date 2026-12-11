@@ -1,5 +1,4 @@
-"""Wave band of a synthetic street (buildings, side streets, cars): grid size, preparation and
-GPU time, GPU and host memory. python tools/street_bench.py --fc 250 [--length 200 ...]"""
+"""Wave band of a synthetic street: grid size, preparation and GPU time, GPU and host memory."""
 import argparse
 import hashlib
 import json

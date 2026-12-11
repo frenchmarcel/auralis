@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS7 (all-wave FDTD path) -- seat-dip effect from multiple diffraction
-over 15 MDF beams (0.34 m pitch, official BRAS OBJ) laid on a rigid
-floor; one subprocess per pair, npz cache, windowed TF and Pearson."""
+"""RS7 with full-wave FDTD: seat-dip effect over 15 MDF beams (0.34 m pitch) on a rigid floor.
+One subprocess per pair, npz cache, windowed TF and Pearson."""
 import argparse
 import os
 import sys
@@ -19,12 +17,12 @@ import rs5_diffraction_edge as R                         # noqa: E402
 import rs7_seat_dip_utd as U7                             # noqa: E402 (beams)
 from auralis.engine.fdtd import run_low_band              # noqa: E402
 
-# Cramer c (JASA 1993) at 19.2 degC / 40.3 % (BRAS Documentation.pdf) --
-# the dry formula (331.3+0.606T=342.94) underestimates by ~0.4 m/s
+# Cramer c (JASA 1993) at 19.2 degC / 40.3 % (BRAS Documentation.pdf). The
+# dry formula (331.3+0.606T=342.94) underestimates it by ~0.4 m/s.
 C = 343.36
-# MDF12 MEASURED (ISO 10534-2 impedance tube, data_bras/3 Surface
-# descriptions/_csv/initial_estimates/mat_MDF12mm_plane_00deg.csv):
-# full third-octave curve -> the wave band follows the true shape
+# Measured MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
+# descriptions/_csv/initial_estimates/mat_MDF12mm_plane_00deg.csv). The
+# full third-octave curve lets the wave band follow its true shape.
 MDF_FB = np.array([20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250,
                    315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
                    3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000,
@@ -63,15 +61,15 @@ def scene_fdtd(domain):
     s.scattering = np.zeros((2, 7), np.float32)
     s.transmission = np.zeros((2, 7), np.float32)
     if os.environ.get("RS7_NOPANEL", "0") == "0":
-        # DEFAULT: HOLLOW MDF12 boxes as resonant panels -- that is what
-        # the beams ARE (BRAS doc). m'' MEASURED 8.908 kg/m2
-        # (mat_MDF12mm_plane sheet), 96 mm cavity DEDUCED from the OBJ
-        # (0.12 - 2x12 mm), q=2 default: sourced quantities only, zero
-        # tuning. f0~65 Hz sits below the band -- in band it is the
-        # reflection PHASE that differs from rigid, and that is what
-        # matters. Against rigid beams (fc=2000, 8 pairs): raw TF
-        # 0.527 -> 0.577, 1/3 oct IL 0.848 -> 0.864, better on all 8
-        # pairs. RS7_NOPANEL=1 restores the rigid body (A/B).
+        # The beams are hollow MDF12 boxes (BRAS documentation), so they
+        # are resonant panels by default: measured m''=8.908 kg/m2
+        # (mat_MDF12mm_plane sheet), 96 mm cavity from the OBJ
+        # (0.12 - 2x12 mm), default q=2. Nothing is tuned. f0~65 Hz is
+        # below the band. In the band the reflection phase differs from
+        # a rigid beam, and that is what matters. Against rigid beams
+        # (fc=2000, 8 pairs): raw TF 0.527 -> 0.577, 1/3 oct IL
+        # 0.848 -> 0.864, better on all 8 pairs. RS7_NOPANEL=1 makes the
+        # beams rigid.
         s.mat_phys = [None, {"panel": {"m": 8.908, "cavity_mm": 96.0}}]
     else:
         s.mat_phys = None
@@ -93,8 +91,8 @@ def do_one(args, meas, pair):
            max(src[0], mic[0], x_last + U7.BEAM_DX) + m,
            min(src[1], mic[1], by0) - m, max(src[1], mic[1], by1) + m)
     sc = scene_fdtd(dom)
-    # duration: the seat-dip tail (multiple diffraction) is long -> a
-    # wider window is possible; we cover the latest arrival + the window.
+    # The seat-dip tail (multiple diffraction) is long. The duration
+    # covers the latest arrival plus the window.
     S, M = np.asarray(src, float), np.asarray(mic, float)
     Simg = S.copy(); Simg[2] = -Simg[2]
     t_geo = max(np.linalg.norm(M - S), np.linalg.norm(M - Simg)) / args.c

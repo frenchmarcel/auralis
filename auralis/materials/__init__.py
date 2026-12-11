@@ -26,7 +26,7 @@ class LibraryMaterial:
     wave band uses it), else None. scattering: one broadband scattering coefficient.
     transmission: per octave (zero unless the source gives it). physical: the physical model
     behind the curve when there is one (grounds), else None. source and license name where
-    the data comes from; redistributable is False for local-only libraries (Odeon)."""
+    the data comes from. redistributable is False for local-only libraries (Odeon)."""
     id: str
     name: str
     library: str
@@ -104,7 +104,8 @@ def reload():
 
 def all(include_local=True):   # noqa: A001  (the library's natural name)
     """Every built-in material: Auralis presets, outdoor grounds, the pyroomacoustics tables,
-    and with include_local the Odeon library when its local file is present."""
+    and with include_local the local libraries of a source checkout (Odeon when its file is
+    present, the BRAS room materials)."""
     return list(_entries(include_local))
 
 
@@ -126,7 +127,8 @@ def _norm(text):
 def get(name_or_id, include_local=True):
     """One material by id ('auralis:concrete', 'pyroomacoustics:hard_surface'), by preset key
     ('concrete') or by name (case and spaces ignored). KeyError with close names when nothing
-    matches, ValueError listing the ids when a name is ambiguous."""
+    matches, ValueError listing the ids when a name is ambiguous. include_local: also look
+    in the local libraries (see all)."""
     entries = _entries(include_local)
     key = str(name_or_id).strip()
     for m in entries:
@@ -150,8 +152,9 @@ def get(name_or_id, include_local=True):
 
 def search(text="", category=None, library=None, include_local=True):
     """Materials whose id, name, category, description or source contain every word of
-    `text` (case ignored). `category` and `library` filter exactly (case ignored); an
-    unknown one is a ValueError listing the known ones."""
+    `text` (case ignored). `category` and `library` filter exactly (case ignored). An
+    unknown one raises a ValueError listing the known ones. include_local: also search the
+    local libraries (see all)."""
     entries = _entries(include_local)
     if category is not None:
         cats = {m.category.casefold() for m in entries}

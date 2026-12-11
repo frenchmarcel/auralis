@@ -15,7 +15,7 @@ _U8 = ct.POINTER(ct.c_uint8)
 
 
 def lib():
-    """libauralis with the aur_grid_* functions bound, else None with one loud warning.
+    """libauralis with the aur_grid_* functions bound, else None with a warning.
 
     AURALIS_GRID_NATIVE=0 selects the Python reference without a warning. Every function
     gets its argtypes: without them ctypes passes pointers as 32-bit ints on some platforms."""
@@ -163,7 +163,7 @@ def flood(solid, seed):
 
 
 def fine_fraction(tv, org_f, dx_f, shape, factor, air, n_iter):
-    """conformal.fine_air_fractions after its RAM check: TRUE air fraction per coarse cell."""
+    """conformal.fine_air_fractions after its RAM check: true air fraction per coarse cell."""
     L = lib()
     t = _tris(tv)
     o = np.ascontiguousarray(org_f, dtype=np.float64)

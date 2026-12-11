@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""BRAS - generic FDTD + UTD hybrid for the object scenes (rs5, rs6,
-rs7). Fuses the FDTD IR (low band) and the UTD IR (high band) with
-`fuse_low_high` at the given crossover, from the npz the harnesses wrote.
-"""
+"""FDTD + UTD hybrid of the object scenes (rs5, rs6, rs7), from the npz the harnesses wrote."""
 import argparse
 import os
 import sys
@@ -32,8 +28,7 @@ def do_one(args, meas, pair):
     ref = meas[pair][2]
     irf = np.asarray(zf["ir_sim"], float)
     iru = np.asarray(zu["ir_sim"], float)
-    # same time origin (both place the events at the true propagation
-    # time): pad to the same length, then fuse.
+    # both place the events at the true propagation time, so padding to one length is enough
     n = max(len(irf), len(iru))
     irf = np.pad(irf, (0, n - len(irf)))
     iru = np.pad(iru, (0, n - len(iru)))

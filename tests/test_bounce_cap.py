@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Ray bounce cap: it follows the IR length, so reverberant rooms keep their tail."""
 import numpy as np
 
 from auralis.engine.geometry import make_shoebox

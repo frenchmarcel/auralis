@@ -77,7 +77,7 @@ code {
   border-radius: 3px;
 }
 
-/* ---------- utilities ---------- */
+/* Utilities */
 .grow {
   flex: 1 1 auto;
 }
@@ -155,7 +155,7 @@ code {
   margin-top: 4px;
 }
 
-/* ---------- shell ---------- */
+/* Shell */
 .app-shell {
   height: 100vh;
   display: flex;
@@ -276,7 +276,7 @@ code {
   cursor: pointer;
 }
 
-/* ---------- controls ---------- */
+/* Controls */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -647,7 +647,7 @@ input.num.over {
   cursor: not-allowed;
 }
 
-/* ---------- feedback ---------- */
+/* Feedback */
 .toasts {
   position: fixed;
   bottom: 16px;
@@ -903,7 +903,7 @@ input.num.over {
   color: #c7b8ff;
 }
 
-/* ---------- modal & menu ---------- */
+/* Modal & menu */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -1011,7 +1011,7 @@ input.num.over {
   cursor: not-allowed;
 }
 
-/* ---------- tables ---------- */
+/* Tables */
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -1058,7 +1058,7 @@ dl.kv dd {
   word-break: break-word;
 }
 
-/* ---------- home ---------- */
+/* Home */
 .home {
   flex: 1;
   display: flex;
@@ -1203,7 +1203,7 @@ dl.kv dd {
   padding: 2px 0 4px 14px;
 }
 
-/* ---------- import ---------- */
+/* Import */
 .dropzone {
   border: 1.5px dashed var(--border-strong);
   border-radius: 9px;
@@ -1351,7 +1351,7 @@ dl.kv dd {
   flex: none;
 }
 
-/* ---------- 3D ---------- */
+/* 3D */
 .scene {
   position: absolute;
   inset: 0;
@@ -1401,7 +1401,7 @@ dl.kv dd {
   margin-left: 4px;
 }
 
-/* ---------- editor ---------- */
+/* Editor */
 .editor {
   flex: 1;
   display: flex;
@@ -2056,7 +2056,7 @@ dl.kv dd {
   margin-top: 4px;
 }
 
-/* ---------- results ---------- */
+/* Results */
 .results {
   flex: 1;
   display: flex;
@@ -2149,7 +2149,7 @@ dl.kv dd {
   font-size: 12px;
 }
 
-/* ---------- auralizer ---------- */
+/* Auralizer */
 .auralizer {
   flex: 1;
   display: flex;
@@ -2296,7 +2296,7 @@ label.btn {
   cursor: pointer;
 }
 
-/* ---------- objects ---------- */
+/* Objects */
 .group-row td {
   background: var(--surface-3);
   color: var(--text-dim);
@@ -2481,7 +2481,7 @@ label.btn {
   white-space: nowrap;
 }
 
-/* ---------- ensembles ---------- */
+/* Ensembles */
 .tab-toolbar {
   flex-wrap: wrap;
 }
@@ -2706,7 +2706,7 @@ label.btn {
   }
 }
 
-/* ---------- trajectories ---------- */
+/* Trajectories */
 .traj {
   border-top: 1px dashed var(--border-strong);
   padding-top: 5px;
@@ -2910,7 +2910,7 @@ label.btn {
   }
 }
 
-/* ---------- results: toolbar, comparison cards, exports ---------- */
+/* Results: toolbar, comparison cards, exports */
 .results-toolbar {
   flex: none;
   display: flex;
@@ -3155,7 +3155,7 @@ label.btn {
   height: 440px;
 }
 
-/* ---------- reflection tracking ---------- */
+/* Reflection tracking */
 .refl-filters {
   display: flex;
   align-items: center;
@@ -3201,7 +3201,7 @@ tr.clickable.selected {
   max-width: 240px;
 }
 
-/* ---------- report view (printable) ---------- */
+/* Report view (printable) */
 .results.report .results-main {
   align-items: center;
 }
@@ -3367,7 +3367,7 @@ tr.clickable.selected {
   gap: 1px;
 }
 
-/* ---------- auralizer: A/B/C ---------- */
+/* Auralizer: A/B/C */
 .abc {
   display: flex;
   flex-direction: column;
@@ -3426,7 +3426,7 @@ tr.clickable.selected {
   padding-top: 3px;
 }
 
-/* ---------- auralizer: head tracking ---------- */
+/* Auralizer: head tracking */
 .map-toolbar {
   position: absolute;
   left: 10px;
@@ -3536,7 +3536,7 @@ input.head-pitch[type='range'] {
   margin-top: 3px;
 }
 
-/* ---------- receiver grids: editor tab ---------- */
+/* Receiver grids: editor tab */
 .grids-intro {
   margin: 2px 0 8px;
   line-height: 1.35;
@@ -3595,7 +3595,7 @@ input.head-pitch[type='range'] {
   padding-left: 16px;
 }
 
-/* ---------- results: run notices, coherent sum ---------- */
+/* Results: run notices, coherent sum */
 .run-notice details {
   margin-top: 3px;
 }
@@ -3645,7 +3645,7 @@ input.head-pitch[type='range'] {
   padding: 3px 0;
 }
 
-/* ---------- results: grid maps ---------- */
+/* Results: grid maps */
 .grid-maps .results-main {
   gap: 10px;
 }
@@ -3735,7 +3735,7 @@ input.head-pitch[type='range'] {
   font-size: 14px;
 }
 
-/* ---------- sources / receivers: groups, multi-selection ---------- */
+/* Sources / receivers: groups, multi-selection */
 .point-row.multi {
   border-color: var(--accent);
   background: var(--accent-bg);
@@ -3810,7 +3810,7 @@ input.head-pitch[type='range'] {
   width: 160px;
 }
 
-/* ---------- run dialog: estimate, warnings; settings: stop criterion ---------- */
+/* Run dialog: estimate, warnings; settings: stop criterion */
 .estimate-total {
   font-size: 15px;
 }
@@ -3859,7 +3859,7 @@ input.head-pitch[type='range'] {
   }
 }
 
-/* ---------- materials: per-octave scattering, details, complex tables ---------- */
+/* Materials: per-octave scattering, details, complex tables */
 .col-scat {
   width: 82px;
 }
@@ -3958,7 +3958,7 @@ input.head-pitch[type='range'] {
   }
 }
 
-/* ---------- source directivity library ---------- */
+/* Source directivity library */
 .dir-body {
   display: flex;
   gap: 14px;
@@ -3999,7 +3999,7 @@ input.head-pitch[type='range'] {
   }
 }
 
-/* ---------- results: modal maps, ISO 3382-3 ---------- */
+/* Results: modal maps, ISO 3382-3 */
 .modal-freq input[type='range'] {
   min-width: 160px;
 }
@@ -4053,7 +4053,7 @@ input.head-pitch[type='range'] {
   border-right: 1px dashed var(--border-strong);
 }
 
-/* ---------- 3D view tools (particles, reflection density, capture, visual model) ---------- */
+/* 3D view tools (particles, reflection density, capture, visual model) */
 .tool-stack {
   position: absolute;
   top: 46px;
@@ -4295,7 +4295,7 @@ input.head-pitch[type='range'] {
   word-break: break-all;
 }
 
-/* ---------- results: wave-field animation ---------- */
+/* Results: wave-field animation */
 .field-transport input[type='range'] {
   min-width: 160px;
 }
@@ -4332,7 +4332,7 @@ input.head-pitch[type='range'] {
   color: var(--accent-strong);
 }
 
-/* ---------- results: result type, reflection groups and directions ---------- */
+/* Results: result type, reflection groups and directions */
 .part-note {
   margin-top: 4px;
 }
@@ -4374,7 +4374,7 @@ input.head-pitch[type='range'] {
   flex-wrap: wrap;
 }
 
-/* ---------- objects: undo / redo, multi-selection hint ---------- */
+/* Objects: undo / redo, multi-selection hint */
 .undo-buttons {
   display: inline-flex;
   gap: 2px;
@@ -4387,7 +4387,7 @@ input.head-pitch[type='range'] {
   margin: -2px 0 6px;
 }
 
-/* ---------- layer list: sub-surfaces ---------- */
+/* Layer list: sub-surfaces */
 .layer-table .sub-caret {
   font-size: 10px;
   padding: 1px 3px;
@@ -4427,7 +4427,7 @@ input.head-pitch[type='range'] {
   margin-left: auto;
 }
 
-/* ---------- sources: per-octave EQ, reordering ---------- */
+/* Sources: per-octave EQ, reordering */
 .badge-eq {
   background: var(--accent-bg-strong);
   color: var(--accent-strong);
@@ -4521,7 +4521,7 @@ input.eq-slider {
   background: transparent;
 }
 
-/* ---------- porous builder: mineral wool ---------- */
+/* Porous builder: mineral wool */
 .wool-note {
   display: flex;
   flex-direction: column;
@@ -4538,7 +4538,7 @@ input.eq-slider {
   align-self: center;
 }
 
-/* ---------- named configurations (results, auralizer) ---------- */
+/* Named configurations (results, auralizer) */
 .named-configs {
   display: inline-flex;
   align-items: center;
@@ -4605,7 +4605,7 @@ input.eq-slider {
   flex-wrap: wrap;
 }
 
-/* ---------- reflection paths in 3D ---------- */
+/* Reflection paths in 3D */
 .results-3d.tall.refl-3d {
   height: 560px;
 }
@@ -4713,7 +4713,7 @@ input.eq-slider {
   text-align: right;
 }
 
-/* ---------- realistic view: light menu, cut-away slider ---------- */
+/* Realistic view: light menu, cut-away slider */
 .look-menu {
   position: relative;
 }
@@ -4770,7 +4770,7 @@ input.eq-slider {
   display: none;
 }
 
-/* ---------- guided tour, help menu, example notes ---------- */
+/* Guided tour, help menu, example notes */
 .tour-layer {
   position: fixed;
   inset: 0;
@@ -4855,7 +4855,7 @@ input.eq-slider {
   margin-bottom: 6px;
 }
 
-/* ---------- sources and receivers: reorder by drag, right-click menus, directivity balloon ---------- */
+/* Sources and receivers: reorder by drag, right-click menus, directivity balloon */
 .drag-handle {
   cursor: grab;
   color: var(--text-dim);
@@ -4908,7 +4908,7 @@ input.eq-slider {
   flex: 1;
   min-width: 160px;
 }
-/* ---------- realistic view outside the editor, surface looks, auralizer drag and drop ---------- */
+/* Realistic view outside the editor, surface looks, auralizer drag and drop */
 .look-pop .look-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -5080,7 +5080,7 @@ tr.mean-row td {
 .screenshot-stage > :not(.scene):not(.room-view):not(.capture-frame-layer):not(.screenshot-panel) {
   display: none !important;
 }
-/* A flex item keeps its content's height: without this the view stays at its full-window size after the screenshot mode. */
+/* A flex item keeps its content's height: without this the view keeps its full-window size after screenshot mode. */
 .results-3d > .scene,
 .results-3d > .room-view {
   min-height: 0;
@@ -5201,7 +5201,7 @@ tr.mean-row td {
 .abc-row.drop-over {
   box-shadow: inset 0 2px 0 var(--accent);
 }
-/* ---------- end of the realistic view / auralizer block ---------- */
+/* Chart image pop-up */
 .plot-image-pop {
   position: absolute;
   top: 20px;
@@ -5218,7 +5218,7 @@ tr.mean-row td {
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
-/* The look bar of the room view is UI chrome: hidden in the screenshot mode. */
+/* The look bar of the 3D view is UI chrome: hidden in screenshot mode. */
 .screenshot-stage .room-look-bar {
   display: none;
 }

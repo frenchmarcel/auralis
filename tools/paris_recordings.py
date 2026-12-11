@@ -1,3 +1,4 @@
+"""Prepare the Freesound recordings of the Paris street example."""
 import argparse
 import json
 import os

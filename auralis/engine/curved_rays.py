@@ -62,8 +62,9 @@ def _seg_len(rho, xc, x1, y1, x2, y2):
 
 
 def _chain(fr: _Frame, theta_y: float, ys: float, n_max: int):
-    """Circle chain of the ray leaving the source with elevation theta_y (y-frame): radius,
-    centres of the arcs and ground hits."""
+    """Circle chain of the ray leaving the source at elevation theta_y in the y frame.
+
+    Returns the radius, the centres of the arcs and the ground hits."""
     xc1 = ys * np.tan(theta_y)
     rho = ys / np.cos(theta_y)
     hg = _h(rho, fr.yg)
@@ -78,9 +79,11 @@ def _chain(fr: _Frame, theta_y: float, ys: float, n_max: int):
 
 def ray_heights(x, theta_s: float, zs: float, c0: float, gradient: float, n_max: int = 200,
                 unfolded: bool = False):
-    """Height of the ray launched at elevation theta_s (rad) at horizontal ranges x. NaN where
-    it never gets (beyond its turning point in upward refraction). unfolded mirrors the ray
-    below the ground after each bounce, which keeps it smooth across reflections."""
+    """Height of the ray launched at elevation theta_s (rad), at horizontal ranges x.
+
+    NaN where the ray never gets, beyond its turning point in upward refraction. unfolded
+    mirrors the ray below the ground after each bounce, which keeps it smooth across
+    reflections."""
     fr = _Frame(c0, gradient)
     x = np.asarray(x, dtype=np.float64)
     ys = float(fr.y(zs))
@@ -140,18 +143,19 @@ def _make_ray(fr, rho, xc1, n, s2, r, zs, zr, c0, g):
 
 def eigenrays(r: float, zs: float, zr: float, c0: float, gradient: float,
               max_bounces: Optional[int] = None) -> List[Eigenray]:
-    """All rays from a source at height zs to a receiver at height zr, horizontal range r, in
-    the profile c(z) = c0 + gradient z over a flat reflecting ground.
+    """All rays from a source at height zs to a receiver at height zr, at horizontal range r.
 
-    In a linear profile the rays are arcs of circles centred where c would vanish, the
-    classical result (e.g. Salomons, "Computational Atmospheric Acoustics", 2001, and
-    Attenborough, Li and Horoshenkov, "Predicting Outdoor Sound", 2007, ch. 11). The direct ray
-    is the circle through both points; reflected rays chain equal arcs at mirrored angles. In
-    upward refraction (gradient < 0) there is at most one reflection, and no direct ray in the
-    shadow zone; in downward refraction rays may bounce many times. Travel times are closed
-    forms; amplitudes come from the ray tube (p^2 = c_r cos(theta_s) / (c_s r abs(dr/dtheta_s)
-    sin(theta_r)) for a unit source). Rays at a caustic have infinite amplitude; ray theory
-    does not hold there."""
+    The profile is c(z) = c0 + gradient z over a flat reflecting ground. In a linear profile
+    the rays are arcs of circles centred where c would vanish (Salomons, Computational
+    Atmospheric Acoustics, 2001; Attenborough, Li and Horoshenkov, Predicting Outdoor Sound,
+    2007, ch. 11). The direct ray is the circle through both points, and reflected rays chain
+    equal arcs at mirrored angles. In upward refraction (gradient < 0) there is at most one
+    reflection, and no direct ray in the shadow zone. In downward refraction rays may bounce
+    many times.
+
+    Travel times are closed forms. Amplitudes come from the ray tube, with
+    p^2 = c_r cos(theta_s) / (c_s r abs(dr/dtheta_s) sin(theta_r)) for a unit source. Rays at
+    a caustic have infinite amplitude, since ray theory does not hold there."""
     r, zs, zr, c0, g = float(r), float(zs), float(zr), float(c0), float(gradient)
     if r <= 0.0 or zs < 0.0 or zr < 0.0:
         raise ValueError("range must be positive and heights above the ground")
@@ -160,7 +164,7 @@ def eigenrays(r: float, zs: float, zr: float, c0: float, gradient: float,
     fr = _Frame(c0, g)
     ys, yr = float(fr.y(zs)), float(fr.y(zr))
     rays = []
-    # direct ray: the circle through both points with its centre on y = 0
+    # Direct ray: the circle through both points with its centre on y = 0.
     xc = (r * r + yr * yr - ys * ys) / (2.0 * r)
     rho = float(np.hypot(xc, ys))
     top = rho if 0.0 < xc < r else max(ys, yr)
@@ -196,7 +200,7 @@ def eigenrays(r: float, zs: float, zr: float, c0: float, gradient: float,
                 rr = 0.5 * (a + b)
                 rays.append(_make_ray(fr, rr, s1 * _h(rr, ys), n, s2, r, zs, zr, c0, g))
                 found = True
-        # with n bounces the shortest skip is 2 h(y_max); no root once n of them exceed r
+        # With n bounces the shortest skip is 2 h(y_max). No root once n of them exceed r.
         if fr.sig > 0.0 and 2.0 * (n - 1) * _h(lo, fr.yg) > r:
             break
         if fr.sig < 0.0 and not found:
@@ -208,13 +212,13 @@ def eigenrays(r: float, zs: float, zr: float, c0: float, gradient: float,
 
 def pressure(rays: List[Eigenray], frequencies, ground=None, air_db_per_m=0.0,
              c0: float = 343.0, spherical: bool = True):
-    """Complex pressure of a unit point source (1/R in free field) at the receiver, engine
-    convention exp(+j w t), summed over the eigenrays.
+    """Complex pressure at the receiver of a unit point source (1/R in free field), summed
+    over the eigenrays, in the engine convention exp(+j w t).
 
     Each bounce multiplies by the ground's reflection coefficient at the ray's grazing angle:
-    the spherical-wave coefficient with the ray's whole length (spherical=True), or the plane
-    wave one. Each caustic turns the phase by a quarter period. ground: as in
-    pe.ground_admittance; air_db_per_m: a number or one per frequency."""
+    the spherical-wave coefficient over the ray's whole length (spherical=True), or the
+    plane-wave one. Each caustic turns the phase by a quarter period. ground is as in
+    pe.ground_admittance. air_db_per_m is a number or one value per frequency."""
     from .pe import ground_admittance
     f = np.atleast_1d(np.asarray(frequencies, dtype=np.float64))
     beta = ground_admittance(ground, f)

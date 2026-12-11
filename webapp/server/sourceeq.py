@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Per-octave source EQ: a minimum-phase FIR applied to the source's results. The room is
-linear, so filtering its impulse responses is exactly filtering the source's signal."""
+"""Per-octave source EQ: a minimum-phase FIR applied to a source's results."""
 from __future__ import annotations
 
 import numpy as np
@@ -32,9 +31,11 @@ def eq_fir(eq_db, fs, n=N_TAPS, iters=12):
 
 
 def apply_to_result(res, eq_db):
-    """EQ one bake_pair result in place: its IRs (binaural, ambisonic, per-solver omni
-    parts) and its sound pressure levels. G (strength) is a room quantity, normalised by the
-    source's own power: unchanged. Returns the band gains applied."""
+    """EQ one bake_pair result in place: its IRs (binaural, ambisonic, per-solver omni parts)
+    and its SPL. Returns the band gains applied.
+
+    The propagation is linear, so filtering the IRs is filtering the source's signal. G is
+    normalised by the source's own power and does not change."""
     h = eq_fir(eq_db, res.fs)
     res.ir = filter_ir(res.ir, h)
     if getattr(res, "ambi", None) is not None:

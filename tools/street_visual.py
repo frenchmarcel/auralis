@@ -1,9 +1,4 @@
-"""Display-only .glb of an OpenStreetMap street (tools/osm_street.py output): Parisian
-apartment-building facades drawn procedurally (stone courses, tall windows, balconies on the
-2nd and 5th floors, shop fronts, zinc mansards), zinc roofs, asphalt roads and paved sidewalks.
-The solvers never see it; the acoustic model is street.obj.
-python tools/street_visual.py street.json --road asphalt.jpg --sidewalk paving.jpg --out street.glb
-Needs Pillow."""
+"""Display-only .glb of an OpenStreetMap street with procedural Parisian facades (needs Pillow)."""
 import argparse
 import io
 import json
@@ -354,6 +349,8 @@ def build(street, road_jpg, sidewalk_jpg, out, ground_floor=4.0, floor=3.1, roof
 
 
 def main():
+    """Build the .glb from the street.json of tools/osm_street.py. The solvers never see it: the
+    acoustic model is street.obj."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("street_json")
     ap.add_argument("--road", required=True)

@@ -1,4 +1,4 @@
-// Screenshot mode of a 3D view outside the editor: the view fills the window, a frame shows the exported region, a PNG is saved at the chosen size.
+// Screenshot mode of a 3D view outside the editor: full-window view, export frame, PNG at a chosen size.
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { errorMessage } from '../api';
 import { useApp } from '../AppContext';

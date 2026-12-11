@@ -90,10 +90,11 @@ class PairResult:
 
     ir: binaural impulse response (n, 2), left and right ear. omni: omnidirectional response
     (n,), the ambisonic W channel the parameters are measured on. ambisonic: (n, channels)
-    ACN/SN3D, or None. fs: sample rate (Hz). parameters: the app's parameters (T20, T30, EDT
-    in s; C50, C80, G_db, SPL_db, LJ_db in dB; D50, JLF, STI from 0 to 1; Ts_ms in ms; one
-    value per octave 125 Hz - 8 kHz, None where undefined; SPL_dba ... overall). solver_omni:
-    {"geo", "wave"} omni response of each solver before the crossover (hybrid only)."""
+    ACN/SN3D, or None. fs: sample rate (Hz). parameters: the app's parameters, one value per
+    octave 125 Hz - 8 kHz (None where undefined), or one overall value (SPL_dba ...). T20,
+    T30 and EDT are in s, C50, C80, G_db, SPL_db and LJ_db in dB, Ts_ms in ms. D50, JLF and
+    STI go from 0 to 1. solver_omni: {"geo", "wave"} omni response of each solver before the
+    crossover (hybrid only)."""
 
     def __init__(self, source, receiver, ir, fs, parameters, ambisonic=None, omni=None,
                  solver_omni=None, transition_hz=None, engine_used=None, source_id=None,
@@ -152,14 +153,16 @@ class PairResult:
 
     def auralize(self, dry, path=None, which="binaural", dry_fs=None, normalize=True):
         """Convolve a dry mono recording (array, or WAV path) with this pair's response.
-        Returns the wet signal (n, channels); writes it to `path` when given. normalize: peak
-        0.9."""
+
+        path: also write the result there as a WAV. which: the response to use (see
+        response). dry_fs: sample rate of a dry array (Hz). normalize: scale the peak to 0.9.
+        Returns the wet signal (n, channels)."""
         return auralize(self.response(which), dry, self.fs, dry_fs=dry_fs, path=path,
                         normalize=normalize)
 
     def plot(self, kind="T30", ax=None):
         """Plot a per-octave parameter (T30, EDT, C80, G_db ...), "ir" (the omni response in
-        dB) or "decay" (Schroeder curves per octave). Needs matplotlib; returns the axes."""
+        dB) or "decay" (Schroeder curves per octave). Needs matplotlib. Returns the axes."""
         plt = _need_matplotlib()
         if ax is None:
             _fig, ax = plt.subplots()
@@ -209,8 +212,9 @@ def _plot_param(ax, pairs, key):
 class Results:
     """The results of a simulation: one PairResult per source-receiver pair.
 
-    results["S1", "R1"] gives a pair (by name or id), results[0] the first one; iterate for
-    all. meta: fs, mode, settings, transition_hz (Hz), engine_used, duration_s (s)."""
+    results["S1", "R1"] gives a pair (by name or id), results[0] the first one. Iterating
+    gives every pair. meta: fs, mode, settings, transition_hz (Hz), engine_used, duration_s
+    (s)."""
 
     def __init__(self, pairs, meta=None):
         self.pairs = list(pairs)
@@ -264,15 +268,14 @@ class Results:
         return _frame(rows)
 
     def plot(self, parameter="T30", ax=None):
-        """One per-octave parameter of every pair against frequency. Needs matplotlib;
-        returns the axes."""
+        """One per-octave parameter of every pair against frequency. Needs matplotlib.
+        Returns the axes."""
         plt = _need_matplotlib()
         if ax is None:
             _fig, ax = plt.subplots()
         _plot_param(ax, self.pairs, parameter)
         return ax
 
-    # -- files ----------------------------------------------------------------
     def save(self, folder, wav=True):
         """Write results.json (meta and every parameter), parameters.csv and, with wav, each
         pair's responses as 32-bit float WAV files (binaural, omni, ambisonic), at the
@@ -408,10 +411,12 @@ def _read_audio(x, fs, what):
 def parameters(ir, fs=None, channel=None):
     """ISO 3382 parameters of any impulse response, measured or simulated, in true octaves
     125 Hz - 8 kHz, as the app measures them: T20, T30, EDT (s), C50, C80 (dB), D50, Ts_ms (ms)
-    and decay_range_db (dB reached at the end of the IR). ir: an array (n,) or (n, channels),
-    or a WAV path; fs: sample rate (Hz), read from the file for a path. channel: the channel of
-    a multichannel IR; default W (channel 0) of an ambisonic IR (4 channels or more), the mean
-    of a 2-channel one (said: the mean of two ears is not a pressure)."""
+    and decay_range_db (dB reached at the end of the IR).
+
+    ir: an array (n,) or (n, channels), or a WAV path. fs: sample rate (Hz), read from the
+    file for a path. channel: the channel of a multichannel IR. By default, W (channel 0) of
+    an ambisonic IR (4 channels or more), or the mean of a 2-channel one with a note (the
+    mean of two ears is not a pressure)."""
     from .engine.parameters import iso3382, ir_decay_reached, clean
     x, fs = _read_audio(ir, fs, "ir")
     if x.ndim == 2:
@@ -434,10 +439,12 @@ def parameters(ir, fs=None, channel=None):
 
 def auralize(ir, dry, fs=None, dry_fs=None, path=None, normalize=True):
     """Convolve a dry mono recording with an impulse response (binaural (n, 2), omni or
-    ambisonic). ir and dry: arrays or WAV paths; fs: the IR's sample rate (Hz), dry_fs: the
-    recording's (default fs). A recording at another rate is resampled; a multichannel one is
-    mixed to mono (said). Returns the wet signal (n, channels); writes a 32-bit float WAV to
-    `path` when given. normalize: peak at 0.9."""
+    ambisonic).
+
+    ir, dry: arrays or WAV paths. fs: the IR's sample rate (Hz). dry_fs: the recording's
+    (default fs). A recording at another rate is resampled, a multichannel one is mixed to
+    mono with a note. path: also write the result there as a 32-bit float WAV. normalize:
+    scale the peak to 0.9. Returns the wet signal (n, channels)."""
     from .engine.convolve import fft_convolve
     h, fs = _read_audio(ir, fs, "ir")
     x, fx = _read_audio(dry, dry_fs if dry_fs is not None else fs, "dry")

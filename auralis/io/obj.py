@@ -22,7 +22,7 @@ def read_obj(path: str):
             if t[0] == "v":
                 verts.append([float(t[1]), float(t[2]), float(t[3])])
             elif t[0] == "usemtl":
-                # the WHOLE name: "Wall A" and "Wall B" are two layers
+                # the whole name: "Wall A" and "Wall B" are two layers
                 cur = line.split(None, 1)[1].strip() if len(t) > 1 else ""
             elif t[0] == "f":
                 idx = [int(w.split("/")[0]) for w in t[1:]]

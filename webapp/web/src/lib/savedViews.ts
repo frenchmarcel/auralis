@@ -3,7 +3,7 @@ import { api, errorMessage, type UiStateKey } from '../api';
 
 /**
  * Saved views per simulation (GET/PUT /ui-state/{key}): one JSON document per page, made
- * of named slices (e.g. results: main, gridmaps, modal, office). The server is the store;
+ * of named slices (e.g. results: main, gridmaps, modal, office). The server is the store.
  * localStorage only keeps a fallback copy for when the server cannot be reached.
  */
 type Doc = Record<string, unknown>;
@@ -57,7 +57,7 @@ function isObject(v: unknown): v is Doc {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** Per-browser keys used before views were stored on the server: read once, as a fallback. */
+/** Legacy per-browser keys, read once as a fallback. */
 function legacy(simId: string, key: UiStateKey): Doc | null {
   const out: Doc = {};
   if (key === 'results') {

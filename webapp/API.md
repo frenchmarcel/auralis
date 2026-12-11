@@ -58,7 +58,7 @@ Create / edit / delete:
   - `.obj`: layers come from `usemtl`. Faces before any `usemtl` go to layer `"(default)"`.
   - **Odeon `.Par`** room model: layers are the Odeon surface names. Models built with
     Odeon's parametric commands (For loops, Cylinder, RevSurf...) are refused with a
-    clear message. Metres, Z up. `import_notes` reports what was read and any free-text
+    message. Metres, Z up. `import_notes` reports what was read and any free-text
     line that was ignored.
   - **`.dxf`**: 3DFACE, MESH, polyface and polygon meshes, also inside INSERTed blocks.
     Layers are the DXF layers. Other entities are counted in `import_notes`, with the
@@ -68,9 +68,9 @@ Create / edit / delete:
   - **`.ifc`**: see the IFC fields below.
   - **SketchUp `.skp`** (2013-2020 files): converted by `auralis/io/skp.py` with OpenSKP, in
     the server's Python when it has OpenSKP, else in a separate Python environment (see
-    `auralis/io/skp.py`, or set `AURALIS_SKP_PYTHON`). Metres, Z up, one layer per SketchUp material, groups and
-    components flattened. `unit` and `up_axis` are ignored. Without that environment, the
-    import is refused (400) with the install command.
+    `auralis/io/skp.py`, or set `AURALIS_SKP_PYTHON`). Metres, Z up, one layer per
+    SketchUp material, groups and components flattened. `unit` and `up_axis` are ignored.
+    Without that environment, the import is refused (400) with the install command.
 
   The source and receiver markers drawn in a model come in as their own small layers.
 - `name`: string.
@@ -155,8 +155,9 @@ Finding kinds. Each finding carries `layers`, the layers of the faces involved.
 
 `detail` is the threshold for short edges and gaps: λ/4 at the wave band's transition
 (c = 343 m/s), with the wave grid's cell `wave_dx_m` = 343 / (13.5 fc). With no known
-transition, it is a fixed 2 cm (`rule: "fixed"`, and `source` says why). An import is checked with the fixed threshold. `POST
-/api/geometries/{gid}/check` (below) applies a transition.
+transition, it is a fixed 2 cm (`rule: "fixed"`, and `source` says why). An import is
+checked with the fixed threshold. `POST /api/geometries/{gid}/check` (below) applies a
+transition.
 
 `notes` lists the checks that could not run (e.g. "thin air layers NOT checked: ...
 above the budget" for a model too dense for that threshold). `blocking` lists what the
@@ -212,9 +213,9 @@ room plus the object proxies.
 Geometries also carry `objects` (see Objects) and `layers[].kind` (`"room"|"object"`).
 `findings` lists at most 200 active entries per kind (errors first), then every finding
 excluded by id and up to 50 excluded by layer. `counts` and `excluded` are always exact.
-A geometry checked by an older version has no ids, no `detail` and no `overlapping_faces`
-or `small_gap` findings until it is re-checked. `GET /api/geometries/{gid}` returns the
-same object.
+A geometry checked before these fields existed has no ids, no `detail` and no
+`overlapping_faces` or `small_gap` findings until it is re-checked.
+`GET /api/geometries/{gid}` returns the same object.
 
 `GET /api/geometries/{gid}/mesh` → the triangles for the viewer:
 
@@ -274,7 +275,7 @@ into the room, floor corner at the origin.
   angle or four for the walls x0, x1, y0, y1, positive leaning out), `"l"`, `"t"`, `"u"`
   (`lx`, `ly`, `lz`, `cut_x`, `cut_y`: the corner cut of the L, the two corner cuts of the
   T, the notch of the U), `"polygon"` (`points`: `[[x, y], ...]`, `height`).
-- `layers`: `"surfaces"` (floor, ceiling, walls; default), `"single"` (one layer `room`) or
+- `layers`: `"surfaces"` (floor, ceiling, walls, the default), `"single"` (one layer `room`) or
   `"each_wall"` (floor, ceiling and one layer per wall: `wall_x0` ... for boxes, `wall_1` ...
   in point order for plans).
 - Bad dimensions (zero, negative, a cut larger than the room, a polygon that crosses
@@ -298,7 +299,7 @@ Display only: the solvers never see it.
   overcast|studio|custom", "env_intensity": 0-3, "sun_intensity": 0-8, "sun_azimuth_deg":
   0-360 (counter-clockwise from +X), "sun_elevation_deg": -10-90, "sun_color": "#rrggbb",
   "view_lights": bool, "exposure_ev": -3-3}`. Every number is required. Out of range =
-  400. A geometry stored by an older version reads `"lighting": null`.
+  400. A geometry stored before this field existed reads `"lighting": null`.
 - Apply in this order: up-axis conversion (glTF is Y-up: Y→Z), scale, rotation X then Y
   then Z, translation.
 
@@ -342,7 +343,7 @@ Display only: the solvers never see it.
   `physical = {"type": "ground", "class", "sigma" (Pa.s/m2), "model": "delany_bazley"}`:
   Delany-Bazley on a semi-infinite ground, alphas from the model, scattering 0.1.
   A custom ground may add `"alpha_e"` (1/m: the two-parameter variable porosity model,
-  `"model": "variable_porosity"`; negative when the porosity grows with depth),
+  `"model": "variable_porosity"`, negative when the porosity grows with depth),
   `"roughness"` (m: part of each reflection becomes diffuse, Nord2000), `"bosses"` (small
   hemispheres or semi-cylinders that change the admittance below k·spacing = 1:
   `{"shape": "hemisphere" | "semicylinder", "radius" (m), "spacing" (m), "arrangement":
@@ -370,14 +371,14 @@ Custom materials:
 | POST | `/api/materials` | `{"name", "category", "description", "absorption": [7], "scattering", "absorption_63"?}` (`absorption_63` optional, null by default), or `"absorption_thirds": {"f": [Hz], "alpha": [...]}` instead of `absorption` (see below) | Material (`custom:…`) |
 | POST | `/api/materials/parse-alpha` | `{"text"}`: a CSV or text file (200 kB at most) | `{"resolution": "octave" \| "third", "f", "alpha", "scattering" (a third column or row, else null), "absorption": [7] or null (an octave missing), "absorption_63", "notes": [...]}`. Nothing is created. |
 | POST | `/api/materials/physical-preview` | `{"spec"}`: an engine physical model (below) | `{"spec" (checked), "absorption": [7] (raw, may exceed 0.95), "curve": {"f", "alpha"} (1/12 octave, 50 Hz-10 kHz), "layers" (the stack the engine computes), "f0_hz" (resonant panel, else null)}`. 400 with the reason for a bad spec. |
-| POST | `/api/materials/physical` | `{"spec", "name", "category"?, "description"?, "scattering"?}` | Material, `physical = {"type": "spec", "family": "porous" \| "panel" \| "stack", "spec"}`; default category by family |
+| POST | `/api/materials/physical` | `{"spec", "name", "category"?, "description"?, "scattering"?}` | Material, `physical = {"type": "spec", "family": "porous" \| "panel" \| "stack", "spec"}`. Default category by family. |
 | POST | `/api/materials/wool-sigma` | `{"wool": "glass" \| "rock", "density_kg_m3"}` | `{"sigma", "sigma_low", "sigma_high" (1-sigma band of the law against its data), "uncertainty_pct", "extrapolated" (density outside the data the law was checked on: say so), "range_kg_m3", "law", "source", "wool", "density_kg_m3"}`. 400 outside 5-250 kg/m3. |
 | POST | `/api/materials/porous-preview` (raw model output: may exceed 0.95) | `{"model": "miki", "sigma", "thickness_mm", "air_gap_mm"}`, or `"wool"` + `"density_kg_m3"` instead of `"sigma"` | `{"absorption": [7], "sigma"}`. From a wool, also `"wool"` (the wool-sigma answer) and `"absorption_band": [[7], [7]]` (alphas at `sigma_low` and `sigma_high`: show the spread). |
 | POST | `/api/materials/porous` | preview body + `"name", "category", "description", "scattering"` | Material. From a wool, `physical.sigma_from` keeps the wool, density, band and law (shown in the details' `phase_source`). |
 | POST | `/api/materials/perforated-preview` | `{"kind": "perforated" \| "slotted" \| "mpp", "size_mm" (hole diameter or slot width), "t_mm", "open_pct", "plenum_mm", "wool_mm"?, "wool_sigma"?, "fleece_rayl"?}` | `{"absorption": [7]}` |
 | POST | `/api/materials/perforated` | preview body + `"name", "category", "description", "scattering"` | Material, `physical.type = "perforated"` |
 | GET | `/api/materials/ground-presets` | none | `{"presets": [{"key", "label", "group", "model": "variable_porosity" \| "delany_bazley", "sigma" (Pa.s/m2), "alpha_e" (1/m or null), "fit_error_db" (or null), "source"}]}`: published fits by site or ground type |
-| POST | `/api/materials/ground-preview` | `{"preset"}` (a preset key: it sets `sigma` and `alpha_e`), or `{"ground_class": "A".."G"}`, or `{"sigma"}` (Pa.s/m2); optional `"alpha_e"` (1/m), `"roughness"` (`"N"`/`"S"`/`"M"`/`"L"` or m), `"bosses"` (see above). 400 for an unknown preset or impossible bosses (spacing under twice the radius). | `{"absorption": [7], "physical"}` |
+| POST | `/api/materials/ground-preview` | `{"preset"}` (a preset key: it sets `sigma` and `alpha_e`), or `{"ground_class": "A".."G"}`, or `{"sigma"}` (Pa.s/m2). Optional: `"alpha_e"` (1/m), `"roughness"` (`"N"`/`"S"`/`"M"`/`"L"` or m), `"bosses"` (see above). 400 for an unknown preset or impossible bosses (spacing under twice the radius). | `{"absorption": [7], "physical"}` |
 | POST | `/api/materials/ground` | preview body + `"name", "category", "description", "scattering"` | Material, `physical.type = "ground"` |
 | DELETE | `/api/materials/{id}` | none | ok (custom only, else 400). 409 while a simulation uses it (on a layer or a surface): the detail names them. |
 | PATCH | `/api/materials/{id}` | `{"name"}` | Material: renamed, **same id** (custom only, else 400, and 404 if unknown) |
@@ -394,22 +395,22 @@ Custom materials:
   (`BRAS/bras_room_manifest.py`). The table must hold the 21 thirds 100 Hz-10 kHz (400
   names the missing one). `absorption_63` comes from 50, 63 and 80 Hz when present. The
   material keeps the table as `absorption_thirds` and the wave band follows it (engine
-  manifest `absorption_full`). `absorption`, when sent too, must match; `absorption_63`
+  manifest `absorption_full`). `absorption`, when sent too, must match. `absorption_63`
   and a physical model are refused with it.
 - **Physical models** (`spec`, the format of `auralis.engine.poromat`, stored and sent to
-  the engine unchanged; lengths of a stack in metres):
+  the engine unchanged). The lengths of a stack are in metres.
   - porous layer: `{"model": "miki" | "delany_bazley" | "jca", "sigma", "thickness_mm",
-    "air_gap_mm"?}`, JCA adds `"phi", "alpha_inf", "lam_v_um", "lam_t_um"`;
+    "air_gap_mm"?}`. JCA adds `"phi", "alpha_inf", "lam_v_um", "lam_t_um"`.
   - resonant panel (`poromat.panel_spec`): `{"panel": {"m" (kg/m2), "cavity_mm", "q"?,
-    "r"?, "k"?, "fill_sigma"?, "fill_mm"?}}`;
+    "r"?, "k"?, "fill_sigma"?, "fill_mm"?}}`.
   - stack, front to back on a rigid wall: `{"layers": [{"model": "air", "d"}, {"model":
     "miki" | "delany_bazley", "d", "sigma"}, {"model": "jca", "d", "sigma", "phi",
     "alpha_inf", "lam_v", "lam_t"}, {"model": "panel", "m", "r"?, "k"?}, {"model":
     "screen", "r", "m"?}, {"model": "perforated" | "mpp", "d", "t", "phi"}, {"model":
     "slotted", "w_slot", "t", "phi"}]}` (1-12 layers).
   Unknown keys and out-of-range values are refused (400 with the reason). The rays use
-  the random-incidence α of the model; the wave band and the complex reflections use the
-  model.
+  the random-incidence α of the model. The wave band and the complex reflections use the
+  model itself.
 - A duplicate copies absorption, `absorption_63`, scattering, `physical`, `clipped`,
   category, description and `source`, and adds `derived_from` (the original id). When the
   original is not a custom material, it also copies `license` and `redistributable` of
@@ -494,7 +495,7 @@ Placing objects in a geometry: `PUT /api/geometries/{gid}/objects` with
 - `position` = the object origin (floor, footprint centre) in room coordinates.
   `rotation_deg` about +Z, counter-clockwise. `scale` per axis of the object frame
   (applied to visual and proxy alike). Ids are assigned by the client.
-- Returns the updated Geometry (now with `objects`, and `layers[].kind` =
+- Returns the updated Geometry (with `objects`, and `layers[].kind` =
   `"room"|"object"`). The solver mesh, the geometry check and the volume are recomputed.
   Every simulation of the geometry gets the new object layers (catalog default material
   and scattering), loses the removed ones, and is marked `results_stale` if it had
@@ -555,7 +556,7 @@ diffuse, OpenGL normal, roughness) and two 1k HDR environment maps, downloaded o
 (builtin, odeon_local:) "license"}]`.
 - Search fields, on every entry: `"category": "loudspeaker|voice|instrument|dodecahedron|
   generic|other"`, `"maker": str | null`, `"freq_range_hz": [lo, hi]` (the octave centres
-  where the table is valid; 125-8000 unless a computed table says otherwise).
+  where the table is valid: 125-8000 unless a computed table says otherwise).
 - `builtin`: the measured sources of the BRAS bench, read from the repository's `BRAS/`
   folder: `bras-genelec-8020`, `bras-ita-dodecahedron` (its table carries the radiated
   spectrum) and `bras-qsc-k8`. Distributable under CC BY-SA 4.0 with the credit in
@@ -634,16 +635,16 @@ the stored Simulation. `DELETE` removes it.
   "triangles", "material_id", "scattering"}]`: surfaces of the layer (`key`, `label` and
   `triangles` as `GET .../subsurfaces` gives them) with their own material and optional
   scattering (like a layer's). The other triangles keep the layer's material.
-  - `PUT`: a layer entry without `"surfaces"` keeps the stored ones; `[]` clears them. An
-    entry without `material_id` is dropped (the surface takes the layer's material again).
+  - `PUT`: a layer entry without `"surfaces"` keeps the stored ones, and `[]` clears them.
+    An entry without `material_id` is dropped (the surface takes the layer's material again).
     400 when a key repeats, a triangle is outside the layer or in two surfaces.
   - An object instance surface (`"o:<id>"`) follows its object when objects are placed
     again, and is dropped (with a log line) when the object is removed.
   - In the engine manifest, each such surface is one more material, named
     `"<layer> / <label>"`, after the layers' materials, listed in
     `geometry.surface_materials: [{"material", "triangles": [indices into the scene's
-    triangles]}]`. A simulation without them builds exactly the same manifest and scene as
-    before.
+    triangles]}]`. Without them, the manifest and the scene are the same as for a
+    simulation that never had per-surface materials.
   - `validation` blocks the run when a surface names an unknown material or triangles
     outside its layer. The statistical RT estimate then takes the areas from the triangles.
 - Source `eq_db` (optional, absent or all zeros = flat): 7 octave gains in dB, 125 Hz-8
@@ -668,7 +669,7 @@ the stored Simulation. `DELETE` removes it.
   ground effect by up to 10 dB. Diffracting edges also get the paths that reflect on a
   plane before and/or after the edge (a screen on a ground: the four-path model), with the
   complex UTD coefficient. Materials with a physical model (`ground`, `porous`,
-  `table`…) use the model itself; alpha-only ones their fitted admittance.
+  `table`…) use the model itself. Alpha-only ones use their fitted admittance.
 - `weather` (Advanced mode, open scenes only, default `null`): refraction by the weather,
   `{"temperature_gradient": K/m (-0.2 to 0.2), "wind_speed": m/s at 10 m (0-30),
   "wind_toward_deg": azimuth the wind blows towards, CCW from +X}`. Missing keys are 0.
@@ -708,7 +709,7 @@ the stored Simulation. `DELETE` removes it.
 - `sti_mode` (default `"talker"`, anything else but `"source"` is a 400): where the STI
   takes the speech level at the listener. `"talker"`: the `speech_effort` spectrum at 1 m +
   G − 20 dB. `"source"` (public address): the source's own SPL at the listener (`SPL_db`:
-  its power, gain, EQ and directivity), so `speech_effort` is unused; set the source's gain
+  its power, gain, EQ and directivity), so `speech_effort` is unused. Set the source's gain
   and EQ to the level and spectrum the system plays. Pairs, coherent sums and receiver grids
   follow it. Changing it makes the results stale.
 - Source and receiver `id`s are assigned by the client (e.g. `S1`, `R1`) and must be
@@ -760,8 +761,9 @@ the stored Simulation. `DELETE` removes it.
     point (used by normal runs) is its start.
   - `interpolation` (default `linear`): `smooth` = a C1 cubic through every waypoint AT
     its time. It stops at holds, rounds the corners and can leave the polyline near them.
-    The checks sample the TRUE curve (≤ 0.10 m). The validation's `paths[]` then carries `"curve": [[x, y, z]...]` to draw it, with
-    `length_m` and `max_speed_mps` measured along it.
+    The checks sample the TRUE curve (≤ 0.10 m). The validation's `paths[]` then carries
+    `"curve": [[x, y, z]...]` to draw it, with `length_m` and `max_speed_mps` measured
+    along it.
   - `orientation`: `fixed` = the point's azimuth/elevation. `follow` = azimuth along the
     direction of travel (corners smoothed over ±0.25 s, elevation kept). `target` =
     always aims at the source/receiver `target_id`, which may move too.
@@ -803,8 +805,9 @@ Show invalid sources and receivers in red. The Run button is disabled unless `ok
 
 `GET /api/simulations/{id}/estimate` → `{"pairs_s", "wave_s", "grids_s", "total_s",
 "transition_hz", "ir_length_s", "results_mb", "ambisonic_order", "gpu", "note"}`: a rough
-run time from unit costs measured once on a reference GPU or CPU (`gpu` says which). `ir_length_s` is the IR length the run
-will use (fixed, from `stop_decay_db`, or automatic). `pairs_s` includes the synthesis of
+run time from unit costs measured once on a reference GPU or CPU (`gpu` says which).
+`ir_length_s` is the IR length the run will use (fixed, from `stop_decay_db`, or
+automatic). `pairs_s` includes the synthesis of
 the ambisonic channels above order 2. `results_mb` is the disk space of the pairs' IRs
 (float32: binaural, ambisonic, and the omni IR of each solver with the wave band). 409
 while a layer is unassigned. Show it before Run.
@@ -828,17 +831,17 @@ GPU count of the wave runs (several GPUs):
   that hold the run, then the next count while it saves 10 % of the wave time and 5 s. Each
   count takes the GPUs with the most free memory (read by `nvidia-smi`, a subprocess: the
   server opens no CUDA context). `fixed_by` is `"AURALIS_FDTD_GPUS"` when the server's
-  environment fixes the GPUs; the app then does not choose.
+  environment fixes the GPUs. The app then does not choose.
 - `launch_refusal` (top level of the estimate): the 409 message `POST .../run` would give for
-  memory, with what to do (lower the transition, a GPU with more memory, more GPUs); null when
-  the run may start. An automatic transition is never refused: the engine lowers it to
+  memory, with what to do (lower the transition, a GPU with more memory, more GPUs). It is
+  null when the run may start. An automatic transition is never refused: the engine lowers it to
   `fc_fit_hz` (60 Hz at least).
 
 `POST /api/simulations/{id}/run` → `Job` (409 if not `ok_to_run`). Optional body
 `{"gpus": "auto" | 1 | 2 | 4, "force": false}`: 409 with `launch_refusal` when the wave run does
-not fit, unless `force` (the estimate counts an open scene's air as its whole box; the engine
-checks again on the real grid). The job carries `"gpus"`; the runner chooses again when it
-starts, sets `CUDA_VISIBLE_DEVICES` to the chosen GPUs and `AURALIS_FDTD_GPUS` to split over
+not fit, unless `force`. The estimate counts an open scene's air as its whole box, and the
+engine checks again on the real grid. The job carries `"gpus"`. The runner chooses again when
+it starts, sets `CUDA_VISIBLE_DEVICES` to the chosen GPUs and `AURALIS_FDTD_GPUS` to split over
 them, and logs the choice.
 
 ```json
@@ -889,9 +892,10 @@ With the wave band, G and SPL of the bands it reaches (centre ≤ 2 × transitio
 the omni IR delivered. Above, they come from the geometrical solver's echogram.
 
 - `metrics_ir` (meta): `"omni"`: the ISO 3382 parameters (T20 … Ts, STI) are computed on
-  the omnidirectional IR (wave band included). `"binaural mean"` when the run has no Ambisonics response.
-- `ambisonic_order` (meta): the order of the run's ambisonic IRs. Absent before this
-  setting existed: 2.
+  the omnidirectional IR (wave band included). `"binaural mean"` when the run has no
+  Ambisonics response.
+- `ambisonic_order` (meta): the order of the run's ambisonic IRs. Results without it are
+  order 2.
 - **STI** (IEC 60268-16:2020, indirect method): MTF of the full-band IR (wave band
   included). Speech at the listener = `speech_effort` spectrum at 1 m + G − 20 dB.
   Background noise from the settings. `MTI` per band, `STI_signal_db` the speech level
@@ -900,11 +904,11 @@ the omni IR delivered. Above, they come from the geometrical solver's echogram.
 - `STI_band` (string or `null`): the IEC 60268-16 qualification band of the STI, `"A+"`
   (≥ 0.76), then `"A"` … `"J"` 0.04 wide (A: 0.72–0.76, J: 0.36–0.40), `"U"` below 0.36.
   The band is that of the STI rounded half up to two decimals, as reported (0.5995 is
-  0.60, band D), and a value on a limit belongs to the band above it. Absent in runs made
-  before it existed (the UI and the workbook derive it from `STI`). With
+  0.60, band D), and a value on a limit belongs to the band above it. When a stored run
+  lacks it, the UI and the workbook derive it from `STI`. With
   `settings.sti_mode = "source"`, `STI_signal_db` is the source's SPL (see the settings).
 - `source_eq` (meta): `{source_id: [7 dB] | null}`, the EQ each source had for this run
-  (`null` = flat). Absent in runs made before it was recorded.
+  (`null` = flat). Absent from runs that did not record it.
 - **J_LF** (early lateral energy fraction) and **L_J** (late lateral sound level, dB)
   per band (ISO 3382-1), from the geometrical solver. ISO single numbers: mean of
   125 Hz–1 kHz.
@@ -939,8 +943,8 @@ the omni IR delivered. Above, they come from the geometrical solver's echogram.
 `ir.omni` (and `"source": "omni"`) is the omnidirectional IR when the run produced it.
 The EDC and the frequency response are then computed on it (else on the mean of the
 ears). `GET .../results/{source_id}/{receiver_id}/ambi.wav` → the ambisonic IR at the
-run's `ambisonic_order` ((order + 1)² channels: 4, 9, 16, 25 or 36; ACN/SN3D, world axes x,
-y, z, z up, float32, same scale as `ir.wav`; a plain PCM/float WAV header).
+run's `ambisonic_order`: (order + 1)² channels (4, 9, 16, 25 or 36), ACN/SN3D, world axes
+x, y, z with z up, float32, same scale as `ir.wav`, with a plain PCM/float WAV header.
 
 The IR is decimated to at most ~4000 points (min/max per bucket, so peaks survive). EDC
 per band in dB. FR = magnitude (dB) on log-spaced frequencies 20 Hz–20 kHz, smoothed at
@@ -1027,10 +1031,10 @@ From the last run: the octave SPL of the sources at the receiver add in energy, 
 change brings the weighted total to the target (the sources keep their balance). Levels
 scale exactly with the gain, so a new run with `gains_db` gives the target. Nothing is
 saved: the editor writes the gains (results become stale as for any gain edit). The run's
-gains come from `source_gains_db` in the results meta (runs from this version on); without
-it, the current gains are used, with a note when the results are stale. Octaves without a
-level are left out with a note. 404 without results or with an unknown source or receiver;
-400 when a gain would leave -60 to +40 dB.
+gains come from `source_gains_db` in the results meta. Without it, the current gains are
+used, with a note when the results are stale. Octaves without a level are left out with a
+note. 404 without results or with an unknown source or receiver. 400 when a gain would
+leave -60 to +40 dB.
 
 ### Receiver grids (surface receivers)
 
@@ -1076,8 +1080,8 @@ A simulation may carry `receiver_grids`, saved by `PUT /api/simulations/{id}` li
   `{"points", "valid", "area_m2", "reasons", "normals", "u_axes", "bands_hz", "params":
   {"C80": [[7 per point]], "STI": [1 per point], "decay_range_db": [[7 per point]], ...}}`.
   `null` = disabled point or undefined value. `decay_range_db` above −45 dB = T30
-  unreliable there, as for pairs. `reasons`, `normals` and `u_axes` are absent in results
-  from older versions.
+  unreliable there, as for pairs. `reasons`, `normals` and `u_axes` may be absent in older
+  results.
 
 ### Saved views
 
@@ -1145,13 +1149,13 @@ queues every variant.
 | `kind` | `target` | `values` |
 |---|---|---|
 | `material` | layer name | material ids |
-| `thickness` | layer name | mm (0.1–2000); the layer's material must have a porous model |
-| `flow_resistivity` | layer name | Pa s/m² (200–5e6); same rule |
+| `thickness` | layer name | mm (0.1–2000). The layer's material must have a porous model. |
+| `flow_resistivity` | layer name | Pa s/m² (200–5e6). Same rule. |
 | `scattering` | layer name | 0–1 (the layer's scattering override) |
-| `source_position`, `receiver_position` | point id | `axis` `"x"`, `"y"` or `"z"`: coordinates in m; no `axis`: `[x, y, z]` positions |
-| `transition` | – | Hz (20–20000); Advanced mode with the wave solver only |
+| `source_position`, `receiver_position` | point id | `axis` `"x"`, `"y"` or `"z"`: coordinates in m. No `axis`: `[x, y, z]` positions. |
+| `transition` | none | Hz (20–20000). Advanced mode with the wave solver only. |
 
-A thickness and a flow resistivity of one layer may make the grid; each pair gives one
+A thickness and a flow resistivity of one layer may make the grid. Each pair gives one
 custom porous material (`Porous absorbers`), and an identical one is reused. Every variant
 is validated first (as Run): if one cannot run, the answer is 400 and nothing is created. A
 moving point (trajectory) or a vibrating layer cannot move.
@@ -1221,7 +1225,8 @@ with its check (in the air volume, ≥ 0.10 m from surfaces). Draw them, and mar
 invalid ones before the user confirms.
 
 - `center` = where the CONDUCTOR stands, on the floor. The players sit upstage of it
-  (away from the audience), in an orchestra layout (small bands in one arc). `facing_deg` = direction of the audience (azimuth, CCW from +X).
+  (away from the audience), in an orchestra layout (small bands in one arc). `facing_deg` =
+  direction of the audience (azimuth, CCW from +X).
 - The layout shrinks to fit `width_m` × `depth_m`. `scale` < 1 tells by how much (show
   it: "orchestra compressed to 47 %").
 - Each new source carries `sound_id` (its track), `ensemble` (the title), and as
@@ -1274,9 +1279,9 @@ head-tracked player:
 `{"order", "fs", "head", "method", "n_taps",
 "latency_samples", "convention": "ACN/SN3D, x front, y left, z up", "filters":
 [(order + 1)²][2][n_taps]}`.
-- `method`: `magls` fits the filters on the head's magnitudes above the order's cutoff (at
-  order 2, 1.0-2.5 dB of level error from 2 to 8 kHz against FABIAN, 3.5-4.8 dB with `dual`,
-  the virtual-loudspeaker decoder; the low end is the same).
+- `method`: `magls` fits the filters on the head's magnitudes above the order's cutoff.
+  At order 2, against FABIAN, its level error from 2 to 8 kHz is 1.0-2.5 dB, against
+  3.5-4.8 dB with `dual`, the virtual-loudspeaker decoder. The low end is the same.
 - `n_taps` is 256 with the model head, 1024 with a measured one (its HRIRs are longer).
 - Take the order of the mix: its channel count. The JSON is 0.2 MB (model head) to 0.8 MB
   (FABIAN) at order 5. Up to order 2 the decoder uses 50 virtual loudspeakers, above
@@ -1290,8 +1295,7 @@ head-tracked player:
   higher one). The convolvers, one per channel, are most of the audio thread's load.
 - The ambisonic mix does not depend on the head. The player picks the decoder of the
   simulation's `settings.head`, no new run needed.
-- Binaural output: `ear_e = Σ_ch filters[ch][e] ⊛
-  ambi_ch`, after rotating the field, with the head looking along +x. To render a
+- Binaural output: `ear_e = Σ_ch filters[ch][e] ⊛ ambi_ch`, after rotating the field, with the head looking along +x. To render a
   listener whose head has yaw ψ (azimuth CCW from +X) and pitch θ, rotate the FIELD by
   −ψ, −θ (engine: `auralis.engine.ambidecode.rotation_matrix`. For yaw only, the channels
   (l, −m) and (l, m) of each degree rotate by mψ: at order 2, (Y, X) and (T, S) by ψ, (V, U)
@@ -1343,7 +1347,7 @@ scene, materials, settings and paths.
 
 - `duration_s: null` = until the last waypoint of the moving points involved
   (`path_end_s`). Otherwise 0.5–600 s. Tracks are cut or padded with silence to it. The
-  WAV is longer: it keeps the room's whole decay after the last sample (the IR length),
+  WAV is longer: it keeps the whole decay after the last sample (the IR length),
   points staying where their paths end.
 - Blocking: nothing moves, a path leaves the air volume or passes < 0.10 m from a
   surface, a source comes < 0.50 m from the receiver at some time (the message gives the
@@ -1393,8 +1397,8 @@ master gain and the normalisation) and the background-noise bed beside `render.w
 no new render. A done MotionRender then has `"tracks": {"remixable": true, "tracks":
 [{"source_id", "sound_id", "gain_db"}], "master_db", "remix"?: {"master_db", "gains":
 [{"source_id", "gain_db", "muted"}], "normalization_db"}}` and, after a remix,
-`"remix_url": ".../remix.wav?v=<mtime>"`. Renders made before, or whose tracks would
-exceed 2 GB (a loud warning in the log), have `{"remixable": false}`.
+`"remix_url": ".../remix.wav?v=<mtime>"`. Renders that kept no tracks, and renders whose
+tracks would exceed 2 GB (with a warning in the log), have `{"remixable": false}`.
 
 `POST /api/simulations/{id}/motion/{rid}/remix` with `{"strips": [{"source_id", "gain_db",
 "muted", "sound_id"?}], "master_db"}` → MotionRender. It writes `remix.wav` (normalised to
@@ -1402,8 +1406,9 @@ exceed 2 GB (a loud warning in the log), have `{"remixable": false}`.
 absent from `strips` keeps its gain. 400 if a strip names a source that was not rendered
 (and is not muted), a different `sound_id`, if every source is muted, or if the render kept
 no tracks: those need a new render. 409 while the render is not done.
-`GET .../motion/{rid}/remix.wav` serves it. `render_scene_moving(..., keep_tracks=True)`
-returns the tracks in `info["tracks"]`; the default changes nothing.
+`GET .../motion/{rid}/remix.wav` serves it. In the engine,
+`render_scene_moving(..., keep_tracks=True)` returns the tracks in `info["tracks"]`. By
+default it does not.
 
 Rough cost: about 2.5 × real time per source with the GPU, 7 × on the CPU
 (`GET /api/health` → `gpu`). Show the estimate before rendering.
@@ -1417,14 +1422,13 @@ library materials and catalog furniture, survey mode, a few seconds on a CPU), t
 halls** (Musikverein, Gothenburg Konserthus, Royal Festival Hall, only with the local Odeon
 data), the **BRAS rooms** (CR1 with two door openings, CR2, CR3, CR4, built from the files in
 `BRAS/`), and a **Paris street** with real recordings and two finished animated renders
-(nothing queued, `"queue": false`). A store made by an older version gets only the examples
-added after its version. Examples that this version no longer ships stay in a store that has
-them.
+(nothing queued, `"queue": false`). A store made by an earlier version of the app gets only the
+examples added since. Examples that the app no longer ships stay in a store that has them.
 
 Without a GPU (the job manager's engine probe), only the light runs are queued: each under
 60 s and 120 s in all by `estimate_runtime` on the CPU, shortest first. The others get
 `"queue": false`, `"estimate_s"` (CPU seconds) and a `"note"`: the UI shows them with their
-estimate and a Run button. With a GPU, every static example is queued as before.
+estimate and a Run button. With a GPU, every static example is queued.
 
 Examples whose data is missing are not built. They are listed in `skipped` with a reason (and
 a line in the server log).

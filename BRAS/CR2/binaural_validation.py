@@ -48,7 +48,7 @@ SPECTRUM_EARLY_S = 0.050
 LATE_WINDOWS_S = ((0.080, 0.200), (0.200, 0.500), (0.500, 1.000))
 
 
-# ---------------------------------------------------------------- data
+# Measured data
 def measured(room):
     """Measured BRIRs at the neutral head orientation: ({LS: (n, 2) left first},
     {LS: emitter position}, head position, fs)."""
@@ -110,7 +110,7 @@ def head_forward(emitters, head):
     return horizontal(emitters["LS7"] - head)
 
 
-# ---------------------------------------------------------------- simulation
+# Simulation
 def simulate(room, out_dir, emitters, head, dalpha=None, allow=True):
     """Raw simulated responses {LS: (n, 3)} (left, right, omni W): published configuration
     of the room, FABIAN head, QSC-K8 aimed as measured, plus dalpha per octave when given.
@@ -184,9 +184,11 @@ def t20_ears(irs, fs):
 
 
 def session_fit(room, out_dir, emitters, head, meas, fs, eq, scene, allow=True):
-    """LABELLED EXCEPTION, secondary result only: a uniform absorption per octave that
-    brings the simulated T20 of the BRIR set to the measured T20 of the BRIR session
-    (Sabine increment, two passes). Returns (prepared set, added alpha)."""
+    """Uniform absorption per octave that brings the simulated T20 of the BRIR set to the
+    measured T20 of the BRIR session (Sabine increment, two passes).
+
+    A labelled exception to the rule of never fitting against the targets, used for a
+    secondary result only. Returns (prepared set, added alpha)."""
     t_meas = t20_ears(meas, fs)
     sim, _d, _g = prepare(simulate(room, out_dir, emitters, head, allow=allow)[0], meas, fs, eq)
     fit = np.zeros(len(OCT))
@@ -200,7 +202,7 @@ def session_fit(room, out_dir, emitters, head, meas, fs, eq, scene, allow=True):
     return sim, fit
 
 
-# ---------------------------------------------------------------- analysis tools
+# Analysis tools
 def band_split(x, fs, centers, frac):
     """(len(centers), n): x filtered in 1/frac-octave bands, zero-phase raised-cosine masks
     (as rirmetrics.octave_split), with one second of silence in front against the
@@ -345,7 +347,7 @@ def fabian_coherence(fs, centers):
     return third, step, hs.wave_ear_half()
 
 
-# ---------------------------------------------------------------- per-response analysis
+# Per-response analysis
 def analyse(ir, fs, k0):
     """Every binaural quantity of one response (n, 2+), onset k0."""
     ears = ir[:, :2]
@@ -406,7 +408,7 @@ def session_difference(room, meas, fs, scene):
             "extra_area_m2": (0.161 * vol * (1 / mb - 1 / mo)).tolist()}
 
 
-# ---------------------------------------------------------------- one room
+# One room
 def run_room(room, out_dir, fit, allow=True):
     """Measured and simulated sets of one room, analysed: the result dict of report.json."""
     meas, emitters, head, fs = measured(room)
@@ -441,7 +443,7 @@ def run_room(room, out_dir, fit, allow=True):
     return res
 
 
-# ---------------------------------------------------------------- summary
+# Summary
 def errors(res, name):
     """Per-room error arrays of a simulated set against the measured one."""
     M, S = res["measured"], res[name]
@@ -570,7 +572,7 @@ def session_lines(room, res):
     return L
 
 
-# ---------------------------------------------------------------- figures
+# Figures
 def figures(all_res, fig_dir, coh_ref):
     """The figures of the docs page, one PNG each."""
     try:

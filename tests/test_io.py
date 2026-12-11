@@ -26,8 +26,8 @@ PAR = ("### box without trigonometry\nConst L 10\nConst H 1.5*2\nPt 1 0 0 0\nPt 
        "Pt 3 L 3 0\nPt 4 0 3 0\nPt 5 0 0 H\nPt 6 L 0 H\nPt 7 L 3 H\nPt 8 0 3 H\n"
        "LSurf -1 1 Floor\n1 2 3 4\nLSurf -2 1 Ceiling\n5 6 7 8\nLSurf -3 1 Walls\n4 3 7 8\n"
        "LSurf -4 1 Walls\n1 4 8 5\nLSurf -5 1 Walls\n2 3 7 6\n")
-# digests of (verts, faces, face_layer, names, notes) from the app's import code as it was
-# before auralis.io existed: the readers must stay bit for bit identical
+# reference digests of (verts, faces, face_layer, names, notes): the readers must stay bit for
+# bit identical
 GOLDEN = {
     ("m.obj", "m", "z"): "d5ef7aa7ed2568c988f4ce20",
     ("m.obj", "cm", "y"): "345d3ebd169fd67172be4b2f",
@@ -219,7 +219,7 @@ def test_cli_convert_and_check(tmp_path, capsys):
         cli.convert([src, str(tmp_path / "out.stl")])
 
 
-# -- optional formats (each skipped without its reader) -------------------------------------
+# Optional formats (each skipped without its reader)
 
 def _app_path_equals_load_model(path, **kw):
     from webapp.server import meshcheck as app_mc

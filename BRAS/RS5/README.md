@@ -13,8 +13,8 @@ octaves. The stricter absolute TF is also given.
 
 ## Result
 
-Published configuration since 2026-12-02: 4th-order wall closure (engine
-default) and the wave-band source at the Genelec woofer. Raw (narrowband)
+Published configuration: 4th-order wall closure (engine default) and the
+wave-band source at the Genelec woofer. Raw (narrowband)
 insertion loss and absolute TF over 160-1500 Hz, mean of the 16 pairs:
 
 | Method | **Insertion loss** | IL, 1/3 oct | Absolute TF |
@@ -25,7 +25,7 @@ insertion loss and absolute TF over 160-1500 Hz, mean of the 16 pairs:
 
 Previous configurations, same metric:
 
-| Method | published until 2026-12-01 | current engine, source at the BRAS point, no wall closure | same, with the wall closure |
+| Method | earlier published configuration | current engine, source at the BRAS point, no wall closure | same, with the wall closure |
 |---|---|---|---|
 | Wave FDTD | 0.56 / TF 0.39 | 0.543 / TF 0.371 | 0.556 / TF 0.389 |
 | Geometrical UTD | 0.68 / TF 0.31 | 0.775 / TF 0.571 | 0.775 / TF 0.571 |
@@ -36,14 +36,14 @@ Previous configurations, same metric:
   the woofer centre 44 mm below the BRAS reference point, along the
   loudspeaker's own vertical. LS4 is tilted 34.6° up, so its woofer sits
   36.2 mm lower and 25.0 mm in front of the reference point
-  (`GENELEC_WOOFER_DZ` in `rs5_diffraction_edge.py`; `RS5_SRC_DZ=0` restores
-  the BRAS point). Only the FDTD moves: the UTD and the free field of the
+  (`GENELEC_WOOFER_DZ` in `rs5_diffraction_edge.py`). `RS5_SRC_DZ=0` restores
+  the BRAS point. Only the FDTD moves: the UTD and the free field of the
   insertion loss stay at the BRAS point. The position comes from the drawing,
   not from the measurements.
 - The 4th-order wall closure is neutral here.
-- The engine changed since the published numbers. The UTD control alone went
-  from 0.68 to 0.775 (same source position, same harness). With the current
-  engine, the UTD alone (0.775) is slightly ahead of the hybrid (0.760) in
+- The engine changed after the earlier numbers were published. The UTD control
+  alone went from 0.68 to 0.775 (same source position, same harness). With the
+  current engine, the UTD alone (0.775) is slightly ahead of the hybrid (0.760) in
   narrowband, and the hybrid is ahead in third octaves (0.913 against 0.909).
 - The FDTD captures the coupling of direct sound, floor and edge (the comb).
   It runs at fc 1000 Hz, so it is under-resolved above.

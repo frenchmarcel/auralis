@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Fitted FV cells (conformal boundaries): conservation of true areas
-and volumes, 1D end-lumping principle, T20 effect, long-run stability
-and switches."""
+"""Fitted finite-volume cells at conformal walls: areas, volumes, T20, stability, switches."""
 import os
 import sys
 
@@ -55,8 +53,8 @@ def _rotz(scene, deg):
 
 
 def test_conservation():
-    """Mapped areas ~ true areas, discrete + donated volume ~ true
-    volume, phi and weight bounds -- axis-aligned AND 30 deg box."""
+    """Mapped areas and discrete plus donated volume against the true ones, phi and weight
+    bounds, on an aligned box and one turned by 30 deg."""
     for deg in (0.0, 30.0):
         sc = _flat_box(0.12)
         s = np.asarray(L, float) / 2
@@ -123,11 +121,9 @@ def _t20(ir, fs):
 
 
 def test_t20_energy():
-    """True V and A make T20 follow the true V/A. Conformal lengthens T20
-    (~ +7.5 %) and stays rotation-invariant. Second-order wall layers: the
-    lengthening of the default correction is not a converged quantity (1.08
-    here, 1.49 with dx halved), and the 4th-order wall closure moves it too
-    (1.36); test_t20_energy_wall_closure checks the closure."""
+    """Second-order walls: the default correction lengthens T20 by about 7.5 % over the
+    staircase, stays rotation-invariant and lands in a band around Eyring. The lengthening is
+    not converged (1.49 with dx halved), hence the wide bands."""
     fs = 8000
     res = {}
     for deg in (0.0, 30.0):
@@ -159,9 +155,8 @@ def test_t20_energy():
 
 
 def test_t20_energy_wall_closure():
-    """With the 4th-order wall closure, the anisotropic correction makes T20 follow the true
-    V/A: about (V/V_stair) / (A/A_stair) = 1.02 times the staircase (1.03 with dx halved),
-    the same at 30 deg, and the staircase stays where the second-order layers put it."""
+    """With the 4th-order closure the anisotropic T20 follows the true V/A, about 1.02 times the
+    staircase at 0 and 30 deg; the staircase stays where the second-order layers put it."""
     fs = 8000
     res = {}
     t_ey = 0.161 * V_TRUE / (-A_TRUE * np.log(1 - 0.12))
@@ -188,8 +183,8 @@ def test_t20_energy_wall_closure():
 
 
 def test_stability_rotated():
-    """Box rotated 30 deg, near rigid (alpha 0.02), order 4, 1.5 s: the
-    envelope must decay (no growing corner mode)."""
+    """Box rotated 30 deg, near rigid (alpha 0.02), order 4, 1.5 s: the envelope decays (no
+    growing corner mode)."""
     sc = _flat_box(0.02)
     sc, R = _rotz(sc, 30.0)
     s = R @ np.array([0.55, 0.45, 0.40])
@@ -231,8 +226,8 @@ def test_switches_and_info():
 
 
 def test_subgrid_fallback_factor():
-    """The subgrid memory fallback must RETURN the actual factor (the
-    readout slab depends on it: rad_f = 0.866 dx / F)."""
+    """The subgrid memory fallback returns the factor it used: the readout slab depends on it
+    (rad_f = 0.866 dx / F)."""
     import types
     sc = types.SimpleNamespace()
     sc.tri_verts = np.array([[[0, 0, 0], [2, 0, 0], [2, 2, 0]],
@@ -256,7 +251,7 @@ def test_subgrid_fallback_factor():
     check("rad_f slab follows the actual factor (x%.2f)" % (f_hi / f_lo),
           abs((0.5 * np.sqrt(3.0) / f_lo) / (0.5 * np.sqrt(3.0) / f_hi)
               - 1.5) < 1e-12)
-    # and conformal_corrections must REPORT that actual factor
+    # and conformal_corrections reports that factor
     try:
         os.environ["AURALIS_SUBGRID_MAX"] = "50"
         _, _, cst = conformal_corrections(sc, vox)

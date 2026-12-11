@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Convert a BRAS material CSV (3 third-octave rows: frequencies,
-absorption, scattering) to the 7 bands 125 Hz - 8 kHz of bras_bench.
+"""Converts a BRAS material CSV (third octaves) to the 7 bands 125 Hz - 8 kHz of bras_bench.
 
 Usage:
     python3 BRAS/bras_material.py mat_RockFonSonarG.csv

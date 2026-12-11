@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Wave-solver-only runs in the web app: octaves reported, grids refused, vibrating layers."""
 import json
 import os
 import sys

@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Trajectories of sources and receivers: a polyline of timed waypoints, sampled
-for auralis.engine.motion, plus the checks made along the whole path."""
+"""Trajectories of sources and receivers: timed waypoints, sampled for auralis.engine.motion."""
 from __future__ import annotations
 
 import math

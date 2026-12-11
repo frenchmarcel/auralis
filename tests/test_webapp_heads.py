@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Listener head setting of the web app: model by default, a measured head sets the
-engine's hrtf_path, unknown or missing heads are refused, the decoder follows it."""
+"""Listener head setting of the app: the model by default, measured heads, refusals."""
 
 import os
 import sys

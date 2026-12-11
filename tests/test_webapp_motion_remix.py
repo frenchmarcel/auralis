@@ -78,7 +78,7 @@ def test_remix_refuses_what_needs_a_new_render(tmp_path):
         motion_remix.remix(str(tmp_path), [{"source_id": "S9", "sound_id": "gen:sweep"}], 0.0)
     with pytest.raises(ValueError, match="every source"):
         motion_remix.remix(str(tmp_path), [{"source_id": "S1", "muted": True}, {"source_id": "S2", "muted": True}], 0.0)
-    # a muted or silent strip that was not rendered is simply ignored
+    # a muted or silent strip that was not rendered is ignored
     motion_remix.remix(str(tmp_path), [{"source_id": "S9", "muted": True}], 0.0)
     empty = tmp_path / "old"
     empty.mkdir()

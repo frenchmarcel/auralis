@@ -1,7 +1,4 @@
-"""Bit-exact checks of the GPU splits without pytest (HPC nodes): a closed room and an open
-scene, plain and with the anisotropic conformal correction (tangential links, ABI 2.7), run on
-one device, split over the devices given, and as a kept-grid series; every output must equal
-the single-device run. python tools/split_check.py 0,1 0,1,2,3"""
+"""Bit-exact checks of the multi-GPU wave runs, without pytest: python tools/split_check.py 0,1 0,1,2,3"""
 import contextlib
 import os
 import sys
@@ -63,6 +60,9 @@ def series(case, devs, keep, aniso=False):
 
 
 def main():
+    """A closed room and an open scene, plain and with the anisotropic correction (tangential
+    links), run on one device, split over each device list, and as a kept-grid series. Every
+    output must equal the single-device run."""
     splits = sys.argv[1:] or ["0,1", "0,1,2,3"]
     ok = True
     for name, case, aniso in (("closed", closed, False), ("open", opened, False),

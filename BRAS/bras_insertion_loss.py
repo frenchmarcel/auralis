@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""BRAS -- generic insertion loss of the object scenes (rs5, rs6, rs7).
-IL(f) = TF_with_object - TF_free_field (dB), the free field being computed
-(direct + floor, measured directivity, no object) and removed from both.
+"""Insertion loss of the object scenes (rs5, rs6, rs7).
+
+IL(f) = TF_with_object - TF_free_field (dB). The free field is computed (direct and floor,
+measured directivity, no object) and removed from both the simulation and the measurement.
 """
 import argparse
 import json
@@ -40,7 +40,7 @@ def load_geom(name):
 
 
 def floor_scene(xc, yc, half):
-    """Rigid floor alone (large rectangle), NO object -- free field."""
+    """Free field: rigid floor alone (large rectangle), no object."""
     tv = np.asarray([[[xc - half, yc - half, 0], [xc + half, yc - half, 0],
                       [xc + half, yc + half, 0]],
                      [[xc - half, yc - half, 0], [xc + half, yc + half, 0],
@@ -120,7 +120,6 @@ def main():
         fs = int(z["fs"])
         ir_obj = np.asarray(z["ir_sim"], float)
         ref = meas[pair][2]
-        # reference free field: direct + floor, directivity, NO object
         cfg = BakeConfig(fs=fs, temperature_c=U.TEMP_C,
                          humidity_percent=U.HUMID, diffraction=False,
                          fdtd=False, ism_order=1, n_rays=20000,
@@ -144,7 +143,7 @@ def main():
         sb = np.interp(g, frb, db_b)
         sr = np.interp(g, frr, db_r)
         sff = np.interp(g, frf, db_f)
-        il_sim, il_meas = sb - sff, sr - sff       # insertion loss (dB)
+        il_sim, il_meas = sb - sff, sr - sff
         if args.smooth:
             sb = _smooth_oct(g, sb, args.smooth)
             sr = _smooth_oct(g, sr, args.smooth)
@@ -157,7 +156,7 @@ def main():
         print("[bras-il] %s: raw TF %.3f  ->  InsLoss %.3f"
               % (pair, p_raw, p_il))
         if not args.no_plots:
-            # DISPLAY alignment only (Pearson is shift invariant)
+            # display alignment only (Pearson is shift invariant)
             off_r = -float(np.max(il_meas))
             off_s = float(np.median((il_meas + off_r) - il_sim))
             B._plot(os.path.join(args.out, "IL_%s.png" % pair), g,

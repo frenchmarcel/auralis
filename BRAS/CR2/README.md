@@ -29,16 +29,16 @@ within 1 JND. Parameters use the omni response, like the BRAS microphone, in tru
   `tail_match="expected"`), the ISO 9613-1 air absorption of every frequency of the late
   part and of the events (`air_in_band`, `air_above_8k`), and the directional spread of the
   late field (`late_anisotropy`, no effect on the omni response).
-- **Full air absorption:** before, each synthesis band decayed with the air of its centre,
-  and the top band with the 8 kHz air up to 22 kHz. The T30 per third octave at 10 / 12.5 /
-  16 kHz was then 33 / 83 / 146 % too long; it is now within about 10 %. The octave score
-  moves by +0.04 here, −0.04 in CR4 and −0.09 to −0.14 in CR1: the octave levels are relative
-  to their sum, and the 8 kHz octave now loses about 0.5 dB.
+- **Full air absorption:** before this change, each synthesis band decayed with the air of
+  its centre, and the top band with the 8 kHz air up to 22 kHz. The T30 per third octave at
+  10 / 12.5 / 16 kHz was then 33 / 83 / 146 % too long. With the change it is within about
+  10 %. The octave score moves by +0.04 here, −0.04 in CR4 and −0.09 to −0.14 in CR1: the
+  octave levels are relative to their sum, and the 8 kHz octave loses about 0.5 dB.
 - **Previous defaults:** every pair had the same tail noise, matched to the echogram over short
   windows. The EDT then hardly changed from one position to the next: its standard deviation
   over the 10 pairs was 0.011 / 0.010 / 0.005 s at 1 / 2 / 4 kHz, against 0.059 / 0.049 /
-  0.032 s measured. The published run gives 0.133 / 0.045 / 0.053 s (one realisation;
-  `../bras_spread.py report.csv`). The mean score changes by less than its spread over random
+  0.032 s measured. The published run gives 0.133 / 0.045 / 0.053 s (one realisation,
+  from `../bras_spread.py report.csv`). The mean score changes by less than its spread over random
   seeds (about ±0.03).
 - **Source spectrum:** the wave band radiates the power per octave of the source table
   (+0.91 / +0.28 / +0.27 dB at 125 / 250 / 500 Hz), like the geometrical solver. Without it,
@@ -54,7 +54,7 @@ direct sound is 3.7 to 4.7 dB above the measured one. 2 kHz is just above the so
 crossover (1.42 kHz), so the campaigns probably used different crossover settings.
 
 Calibrating on the direct sound would give 0.96 / 1.44 / 1.83 JND (CR2 / CR3 / CR4) instead of
-1.08 / 1.51 / 1.90 (engine of 2026-11-05). That would fit the source to the measurements being
+1.08 / 1.51 / 1.90 (an earlier engine version). That would fit the source to the measurements being
 judged, so the BRAS source data is kept, uncorrected, on purpose. `../bras_dodeca_check.py`
 reproduces the analysis.
 
@@ -103,7 +103,7 @@ python3 <repo>/BRAS/CR2/cr2_run.py my_cr2.json -o out
 
 ```bash
 webapp/.venv/bin/python BRAS/CR2/listening_test.py      # ~15 min on the GPU (needs h5py)
-# --quick: no wave band, 20k rays, to test the chain; --no-session-fit: see below
+# --quick: no wave band, 20k rays, to test the chain. --no-session-fit: see below
 webapp/.venv/bin/python BRAS/CR2/listening_test.py --set voice   # speech and isolated events
 ```
 
@@ -118,7 +118,7 @@ session. For this test only, a uniform absorption per octave corrects the room
 ## Binaural validation
 
 ```bash
-python3 BRAS/CR2/binaural_validation.py --session-fit CR2    # needs h5py; matplotlib for figures
+python3 BRAS/CR2/binaural_validation.py --session-fit CR2    # needs h5py, and matplotlib for figures
 ```
 
 It compares the measured binaural responses of CR2, CR3 and CR4 (FABIAN at MP6, QSC-K8 at
@@ -137,7 +137,7 @@ kept in `run_binaural/`, `--no-simulate` analyses cached responses only.
 - `listening_test.py`, `listening_test_page.html`: the listening test.
 - `binaural_validation.py`, `run_binaural/`: the binaural validation (CR2, CR3, CR4).
 - `binaural_lowband.py`, `binaural_lowband_run/`: binaural low end of the wave band.
-- `reference_run_ears/report_engine_bands.*`: the ears run on the old engine bands.
+- `reference_run_ears/report_engine_bands.*`: the ears run on the earlier engine bands.
 - Earlier runs: `reference_run_2026-11-06/` (dry-air speed of sound),
   `reference_run_2026-11-04/` (no subsonic cut), `run_omni/` (older default), `run_omni_est/`
   and `run_estimator/` (corrected estimator only), `run_ism3/` (image sources of order 3).

@@ -58,7 +58,7 @@ export function insideClosedMesh(mesh: MeshData, p: Vec3): boolean {
 
 /**
  * "Offset from a surface": the clicked point moved `distance` metres along the face normal
- * (min MIN_SURFACE_OFFSET). In a closed model the side inside the room wins (a wall clicked
+ * (min MIN_SURFACE_OFFSET). In a closed model the inner side wins (a wall clicked
  * from outside still gets its point indoors); otherwise the side the camera looks from.
  * With `dir`, the point moves along that free direction instead of the normal.
  */

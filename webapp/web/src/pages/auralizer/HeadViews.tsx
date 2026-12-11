@@ -178,7 +178,7 @@ function HeadCamera({ head, position }: { head: HeadStore; position: Vec3 }) {
   return null;
 }
 
-/** The room seen from the receiver; drag to look around (the world follows the pointer). */
+/** The scene seen from the receiver; drag to look around (the world follows the pointer). */
 export function FirstPersonView({
   mesh,
   objects,

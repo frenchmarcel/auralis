@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Auralis kernel benchmark: python / native CPU / CUDA. Traces the same
-scene with every available backend and prints throughput in
-Msegments/s.  Usage: python3 examples/bench_native.py [n_rays]
-"""
+"""Ray tracer throughput (Msegments/s) of each backend: python3 examples/bench_native.py [n_rays]."""
 
 import os
 import sys

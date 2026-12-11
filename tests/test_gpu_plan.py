@@ -1,5 +1,4 @@
-"""GPU count of the wave runs: the rule, the split time model against measured runs, the app's
-estimate, refusal and run endpoints, and the environment of a run on several GPUs."""
+"""GPU count of the wave runs: the rule, the split time model, the app's estimate and endpoints."""
 import json
 import os
 import shutil

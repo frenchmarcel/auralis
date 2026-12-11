@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""G and SPL of the hybrid: the wave band below the transition, the echogram above."""
 import numpy as np
 
 from auralis.engine.level import level_stats

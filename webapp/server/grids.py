@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Surface receivers: grids of points on a layer (offset along its normal, into the
-air) or on a free rectangle, with the same validity rules as point receivers."""
+"""Surface receivers: grids of points on a layer or on a free rectangle."""
 from __future__ import annotations
 
 import math
@@ -114,7 +113,10 @@ def _plane_points(grid):
 
 
 def points(grid, sim, geometry, mesh, closure, axes=False):
-    """(points (P, 3), valid (P,), reasons per point index -> str, area per point m2),
+    """Points of a grid, offset along the layer's normal into the air and checked like
+    point receivers.
+
+    Returns (points (P, 3), valid (P,), reasons per point index -> str, area per point m2),
     plus (normals, lattice u axes) (P, 3) each when `axes`."""
     def inside_fn(p):
         return simlib.point_inside(p, geometry, mesh, closure, sim["settings"])

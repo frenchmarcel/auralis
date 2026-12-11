@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Simulation document -> engine manifest (the BRAS manifest format, so the
-app and the harnesses share auralis.engine.project), plus pre-run validation."""
+"""Simulation document to engine manifest, and the checks made before a run."""
 from __future__ import annotations
 
 import numpy as np
@@ -16,7 +15,7 @@ from . import heads
 from . import meshcheck
 from . import trajectory as trajlib
 
-MIN_SURFACE_DIST = 0.10    # m, provisional rule (to be derived from the FDTD grid)
+MIN_SURFACE_DIST = 0.10    # m; the wave band also asks for one cell (see validate)
 MIN_SRC_RCV_DIST = 0.50    # m
 
 
@@ -105,8 +104,11 @@ def absorption_groups(sim, mesh, library):
 
 
 def build_manifest(sim, mesh, library, open_scene=False):
-    """One manifest material per layer (layer-level scattering overrides), plus one per
-    surface that has its own material."""
+    """Engine manifest of a simulation, in the BRAS bench format, so that the app and the
+    bench share auralis.engine.project.
+
+    One manifest material per layer (layer-level scattering overrides), plus one per surface
+    that has its own material."""
     from .library import perforated_spec
     verts, faces, face_layer, _closed, names = mesh
     mats, scat = {}, {}
@@ -253,7 +255,7 @@ def validate_motion(sim, geometry, mesh, library, closure, receiver_id, source_i
 
 def validate(sim, geometry, mesh, library, closure=None):
     """Checks shown before Run; ok_to_run gates the run endpoint. `closure`: the
-    room's voxel closure when its edges do not close topologically."""
+    model's voxel closure when its edges do not close topologically."""
     verts, faces, face_layer, closed, names = mesh
     tri = verts[faces]
     blocking = []
@@ -394,7 +396,7 @@ def validate(sim, geometry, mesh, library, closure=None):
 
 
 def suggested_transition(sim, mesh, library, open_scene=False):
-    """Same rule as pipeline.precompute_low_bands (budget + Schroeder) - display only."""
+    """Same rule as pipeline.precompute_low_bands (budget + Schroeder), for display only."""
     from auralis.engine.air import speed_of_sound, config_speed_of_sound
     from auralis.engine.fdtd import auto_crossover
     from auralis.engine.ir_synthesis import _n_samples
@@ -514,7 +516,7 @@ def wave_memory_estimate(mesh, fc, c, duration, eng, open_scene, volume_m3, gpu,
 def launch_refusal(est, settings):
     """Why a run must not start for its memory (None: it may start), with what to do.
 
-    The engine lowers an AUTOMATIC transition to the largest one that fits (60 Hz at least)
+    The engine lowers an automatic transition to the largest one that fits (60 Hz at least)
     and runs; a fixed transition, or one that cannot come down far enough, would lose its wave
     band: that is refused here, before the run."""
     mem = est.get("memory") or {}

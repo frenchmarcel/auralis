@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Download the CC0 surface textures and environment maps of the realistic 3D view
-from Poly Haven into webapp/assets/textures/. Usage: python -m webapp.server.fetch_textures [--force]"""
+"""Download the CC0 surface textures and HDRIs of the realistic view from Poly Haven."""
 from __future__ import annotations
 
 import argparse
@@ -42,7 +41,7 @@ TEXTURES = {
     "gravel": "gravel_floor_02",
     "render": "beige_wall_001",
 }
-# Poly Haven map name -> file stem in our folder (1k JPG; normal map in the OpenGL convention).
+# Poly Haven map name -> local file stem (1k JPG; normal map in the OpenGL convention).
 MAPS = {"Diffuse": "diff", "nor_gl": "nor", "Rough": "rough"}
 # Image-based lighting: a soft interior and an overcast sky (1k Radiance .hdr).
 HDRIS = {"interior": "photo_studio_london_hall", "exterior": "kloofendal_overcast_puresky"}

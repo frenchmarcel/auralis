@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ambisonic IR (order 2, ACN/SN3D): exact direction of the deterministic arrivals,
-diffuse late field with the SN3D energy ratios, W energy-matched to the echogram,
-and the wave band fused into W without changing the binaural output."""
+"""Ambisonic IR (order 2, ACN/SN3D): arrival directions, diffuse late field, wave band in W."""
 
 import os
 import sys
@@ -98,8 +96,7 @@ def test_rotation_matrices_and_decoder():
 @pytest.mark.parametrize("az", [90.0, 45.0, -30.0])
 def test_head_model_decoder_keeps_the_models_level_differences(order, hi, az):
     """A plane wave decoded through the analytic head keeps the model's interaural level
-    difference within 0.25 dB, octave by octave, from 100 Hz to the order's limit. This needs
-    the model's delays referred to the head centre."""
+    difference within 0.25 dB per octave up to the order's limit (delays from the head centre)."""
     from auralis.engine.ambidecode import decode, decoder_filters, hrirs
     fs = 48000
     d = np.array([np.cos(np.radians(az)), np.sin(np.radians(az)), 0.0])

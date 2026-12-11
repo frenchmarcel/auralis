@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""BRAS bench tests: IR metrics and full CLI round trip.
-Without the BRAS database the validation is SYNTHETIC (simulated box)."""
+"""BRAS bench: IR metrics and the CLI round trip (on a simulated box without the BRAS data)."""
 import csv
 import json
 import os
@@ -35,9 +34,7 @@ def check(label, cond):
             raise AssertionError(label)
 
 
-# ---------------------------------------------------------------------------
 # Metrics
-# ---------------------------------------------------------------------------
 
 def test_rt_synthetic():
     """Exponential decay T=0.6 s: T20/T30/EDT must recover it.
@@ -66,7 +63,7 @@ def test_rt_synthetic():
         if key == "EDT":
             # positive bias at low frequency: the zero-phase filter
             # spread (~1/bandwidth, two-sided) flattens the first 10
-            # dB -- exactly the EDT window
+            # dB, exactly the EDT window
             return 0.45 if b == 0 else (0.30 if b == 1 else 0.12)
         if key == "T20":
             return 0.15 if b == 0 else 0.08
@@ -98,8 +95,8 @@ def test_rt_synthetic():
 
 
 def test_level_delta():
-    """A 1 kHz band boost is seen by dLevel, the other bands barely
-    move (broadband renormalization effect only)."""
+    """A 1 kHz band boost is seen by dLevel; the other bands only move by the broadband
+    renormalisation."""
     fs = 24000
     rng = np.random.default_rng(5)
     t = np.arange(int(0.8 * fs)) / fs
@@ -192,7 +189,7 @@ def test_sofa_pairs():
         check("SOFA extractor: per-measurement fields", ok)
 
         # real BRAS layout: dummy Source/ListenerPosition at zero,
-        # Emitter/ReceiverPosition as (1, 3, M) -- axis 1 = coordinate,
+        # Emitter/ReceiverPosition as (1, 3, M), axis 1 = coordinate,
         # axis 2 = measurement (checked on RS1_RIRs_Rigid.sofa)
         p2 = os.path.join(tmp, "t2.sofa")
         xyz_e = np.array([[1.0, 3.0, 3.0],       # x of the measurements
@@ -274,9 +271,7 @@ def test_sofa_pairs():
               and man["pairs"][2]["label"] == "LS2-MP2")
 
 
-# ---------------------------------------------------------------------------
 # Bench round trip
-# ---------------------------------------------------------------------------
 
 def _box_scene(alpha):
     X, Y, Z = 4.0, 3.0, 2.5
@@ -358,8 +353,8 @@ def test_hybrid_box_c50():
 
 
 def test_bench_roundtrip():
-    """Reference = direct bake; with the same seed the bench must find
-    itself back (dT30 ~ 0), then detect a perturbed absorption."""
+    """Against a direct bake: with the same seed the bench finds dT30 ~ 0, then it detects a
+    perturbed absorption."""
     scene, tv = _box_scene(0.20)
     cfg = BakeConfig(normalize=False, max_time=0.4, **_ENGINE)
     src = SourceDef(name="s", position=np.array([1.0, 1.0, 1.2]))

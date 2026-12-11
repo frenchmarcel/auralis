@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Forced-response (modal) maps from the wave solver: the transfer function at chosen
-frequencies equals the spectrum of the usual low-band IR, and its peaks sit on the
-room modes of a box."""
+"""Forced-response maps of the wave solver against the low-band IR spectrum and box modes."""
 
 import os
 import sys

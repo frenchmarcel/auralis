@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""RS6 (all-wave FDTD path) - diffraction around a finite MDF body
-(0.72 x 4.14 x 0.72, official BRAS OBJ) on a rigid floor; one
-subprocess per pair, npz cache, windowed TF and Pearson."""
+"""RS6 with full-wave FDTD: diffraction around a finite MDF body on a rigid floor.
+Body 0.72 x 4.14 x 0.72 m. One subprocess per pair, npz cache, windowed TF and Pearson."""
 import argparse
 import os
 import sys
@@ -18,12 +16,12 @@ import bras_simple as B                                   # noqa: E402
 import rs5_diffraction_edge as R                         # noqa: E402 (load_sofa5)
 from auralis.engine.fdtd import run_low_band              # noqa: E402
 
-# Cramer c (JASA 1993) at 19.9 C / 40.1 % (BRAS Documentation.pdf) -
-# the dry formula (331.3+0.606T=343.36) underestimates by ~0.4 m/s
+# Cramer c (JASA 1993) at 19.9 C / 40.1 % (BRAS Documentation.pdf). The
+# dry formula (331.3+0.606T=343.36) underestimates it by ~0.4 m/s.
 C = 343.79
-# MEASURED MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
-# descriptions/_csv/initial_estimates/mat_MDF12mm_plane_00deg.csv):
-# full third-octave curve -> the wave band follows the true shape
+# Measured MDF12 (ISO 10534-2 impedance tube, data_bras/3 Surface
+# descriptions/_csv/initial_estimates/mat_MDF12mm_plane_00deg.csv). The
+# full third-octave curve lets the wave band follow its true shape.
 MDF_FB = np.array([20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250,
                    315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
                    3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000,
@@ -38,11 +36,11 @@ BODY_C = (5.4964, 2.9849)
 BODY_DX, BODY_LY, BODY_H = 0.72, 4.141, 0.72
 
 
-# Source experiments (OFF by default; the published config is the point source):
+# Source experiments, off by default (the published configuration is the point source):
 # RS6_DIRSRC=1: the first-order wave-band pattern of the measured Genelec directivity
 #   (Directivity.first_order_weights), aimed at +x like every RS6 LS.
 # RS6_CABINET=1: the rigid Genelec 8020C cabinet behind the source (datasheet: 242 mm high,
-#   151 mm wide, 142 mm deep); ASSUMED: the BRAS source position is the centre of the front
+#   151 mm wide, 142 mm deep). Assumed: the BRAS source position is the centre of the front
 #   baffle, which stands 1 cell in front of it (a source cell must stay in the air).
 # RS6_CABINET=drawing: the 230 mm cabinet placed from the maker's line drawing of the 8020: the
 #   reference point (on the acoustic axis, between the drivers) is 95.8 mm below its top.
@@ -120,10 +118,10 @@ def scene_fdtd(domain, extra_rigid=()):
     s.scattering = np.zeros((2, 7), np.float32)
     s.transmission = np.zeros((2, 7), np.float32)
     if os.environ.get("RS6_PANEL", "0") != "0":
-        # body = 18 HOLLOW MDF12 blocks (BRAS Documentation.pdf): limp
-        # skin m''=8.908 kg/m2 MEASURED (mat_MDF12mm_plane sheet) over
-        # the inner cavity, depth DEDUCED from the OBJ geometry
-        # (0.72 - 2x12 mm = 696 mm), q=2 default. No tuning on target.
+        # The body is 18 hollow MDF12 blocks (BRAS Documentation.pdf):
+        # limp skin of measured m''=8.908 kg/m2 (mat_MDF12mm_plane sheet)
+        # over the inner cavity, depth from the OBJ geometry
+        # (0.72 - 2x12 mm = 696 mm), default q=2. Nothing is tuned.
         s.mat_phys = [None, {"panel": {"m": 8.908, "cavity_mm": 696.0}}]
     else:
         s.mat_phys = None
@@ -146,8 +144,8 @@ def do_one(args, meas, pair):
            min(src[1], mic[1], by0) - m, max(src[1], mic[1], by1) + m)
     dx0 = args.c / (9.0 * 1.5 * args.fc)
     sc = scene_fdtd(dom, cabinet_tris(src, dx0))
-    # duration: max geometric arrival time (direct / floor bounce /
-    # diffraction at the body apex) + window (else truncation).
+    # duration: latest geometric arrival (direct, floor bounce,
+    # diffraction at the body apex) plus the window, else truncation
     S, M = np.asarray(src, float), np.asarray(mic, float)
     Simg = S.copy(); Simg[2] = -Simg[2]
     apex = np.array([xc, M[1], BODY_H])

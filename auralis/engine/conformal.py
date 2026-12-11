@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Conformal voxel face weights: exact triangle clipping against the
-grid planes (Sutherland-Hodgman), area deposited on the dominant-axis
-face. Provides phi and face_w (areas / dx^2) to FdtdGrid."""
+"""Conformal corrections of the wave grid: cell volumes (phi) and wall face areas (face_w)."""
 from __future__ import annotations
 
 import os
@@ -17,9 +15,8 @@ def _clip_poly(poly, axis, value, keep_below):
         a, b = poly[i], poly[(i + 1) % n]
         da = a[axis] - value
         db = b[axis] - value
-        # half-open convention [c0, c0+dx): the upper bound is STRICT,
-        # so a piece lying exactly on a grid plane belongs to a single
-        # cell (otherwise it would be counted twice).
+        # Half-open cells [c0, c0 + dx): a piece lying exactly on a grid
+        # plane belongs to one cell only, so it is not counted twice.
         ina = (da <= 0) if keep_below else (da >= 0)
         inb = (db <= 0) if keep_below else (db >= 0)
         if ina:
@@ -77,13 +74,14 @@ def _poly_area_f(poly):
 
 
 def face_weights(tri_verts, origin, dx, shape):
-    """dict {(i,j,k,axis,side): true_area} per crossed cell; side = +1
-    if the piece normal points toward +axis, -1 otherwise."""
+    """Clipped triangle area per crossed cell, {(i, j, k, axis, side): area}.
+
+    The area goes to the dominant axis of the triangle normal. side is +1 when the normal
+    points toward +axis, -1 otherwise."""
     acc = {}
     tv = np.asarray(tri_verts, float)
-    # deterministic sub-nanometer shift: removes every exact vertex /
-    # grid plane coincidence (the source of all degenerate clipping
-    # cases), areas unchanged to within 1e-9.
+    # A tiny deterministic shift removes exact vertex / grid plane coincidences, the source
+    # of the degenerate clipping cases. Areas change by less than 1e-9.
     tv = tv + dx * 1e-9 * np.array([1.0, 1.6180339887, 2.6180339887])
     for t in range(tv.shape[0]):
         tri = tv[t]
@@ -95,10 +93,8 @@ def face_weights(tri_verts, origin, dx, shape):
         nrm = nrm / a2
         ax = int(np.argmax(np.abs(nrm)))
         side = 1 if nrm[ax] > 0 else -1
-        # window widened by +/-1 cell: a float floor() can miss by one
-        # cell a piece lying exactly on a plane; the half-open rule
-        # guarantees each piece is counted once among the visited
-        # cells.
+        # Window widened by one cell: floor() can miss a piece lying on a
+        # plane by one cell. The half-open rule still counts it once.
         lo = np.floor((tri.min(0) - origin) / dx).astype(int) - 1
         hi = np.floor((tri.max(0) - origin) / dx).astype(int) + 1
         lo = np.maximum(lo, 0)
@@ -128,25 +124,19 @@ def face_weights(tri_verts, origin, dx, shape):
     return acc
 
 
-# ---------------------------------------------------------------------------
-# Finite-volume fitted-cell corrections (Bilbao) for the FDTD grid.
-#
-# The conservative voxelization (0.87 dx, the half diagonal) keeps every
-# triangle away from the air cells, so the missing air lives in the solid
-# cells between the last air face and the true wall. Two corrections are
-# folded into the per-cell and per-face coefficients, so the kernels do
-# not change and python/native/CUDA stay in parity:
-#   * volume (phi >= 1): each solid cell gives its fine air fraction to its
-#     6-neighbour air cells. Added mass only relaxes the CFL condition.
-#   * face areas: the exact clipped pieces replace the |n_axis| estimate
-#     of the nearest triangle (nrmq) on the facing air face.
-# ---------------------------------------------------------------------------
-
+# Finite-volume fitted-cell corrections (Bilbao). The conservative voxelization (0.87 dx, the
+# half diagonal) keeps every triangle away from the air cells, so the missing air lives in the
+# solid cells between the last air face and the wall. Two corrections go into the per-cell and
+# per-face coefficients, so the kernels stay the same in Python, C++ and CUDA:
+# - volume (phi >= 1): each solid cell gives its fine air fraction to its 6-neighbour air
+#   cells. The added volume only relaxes the CFL condition.
+# - face areas: the exact clipped pieces replace the |n_axis| estimate of the nearest triangle
+#   (nrmq) on the facing air face.
 
 
 def _fine_solid_mask(tri_verts, origin, dx_f, shape_f):
-    """Conservative rasterization at dx/F: True if the center lies
-    <= 0.87 dx_f from a triangle. origin = center of cell (0,0,0)."""
+    """Conservative rasterization of the fine grid: True where the cell center lies within
+    0.87 dx_f of a triangle. origin is the center of cell (0, 0, 0)."""
     from .fdtd import _dot3, _point_tri_dist   # late import (avoids a cycle)
     tv = np.asarray(tri_verts, dtype=np.float64)
     n = np.asarray(shape_f, int)
@@ -183,9 +173,10 @@ def _fine_solid_mask(tri_verts, origin, dx_f, shape_f):
 
 
 def subgrid_cap() -> int:
-    """Largest subgrid of fine_air_fractions, in subcells: ~4 boolean masks of it are alive at
-    the same time (~4 bytes/subcell). 450 M (~1.8 GB) is safe everywhere; AURALIS_SUBGRID_MAX
-    (in millions) raises it on a machine with the RAM."""
+    """Largest subgrid of fine_air_fractions, in subcells.
+
+    About 4 boolean masks of it live at once (~4 bytes per subcell). 450 M (~1.8 GB) is safe
+    on any machine. AURALIS_SUBGRID_MAX (in millions) raises it where the RAM allows."""
     cap = 450_000_000
     env = os.environ.get("AURALIS_SUBGRID_MAX")
     if env:
@@ -198,8 +189,8 @@ def subgrid_cap() -> int:
 
 
 def fine_air_fractions(scene, vox, factor: int = 3):
-    """(TRUE air fraction per coarse cell, factor ACTUALLY used), from a
-    dx/factor subgrid flooded from the coarse air."""
+    """(true air fraction per coarse cell, factor used), from a dx/factor subgrid flooded
+    from the coarse air. The factor drops to 2 when the subgrid would exceed subgrid_cap()."""
     F = int(max(2, factor))
     shape_f = tuple(int(s) * F for s in vox.shape)
     n_fine = int(np.prod(shape_f))
@@ -212,12 +203,12 @@ def fine_air_fractions(scene, vox, factor: int = 3):
               % (shape_f, n_fine / 1e6, cap / 1e6))
         return fine_air_fractions(scene, vox, factor=2)
     dx_f = vox.dx / F
-    # fine centers: coarse grid corner + (i+0.5) dx_f; the corner is
-    # origin - dx/2 (voxelize puts the CENTERS at origin + i*dx).
+    # Fine centers sit at the coarse grid corner + (i + 0.5) dx_f. The corner is
+    # origin - dx/2, since voxelize puts the cell centers at origin + i dx.
     org_f = np.asarray(vox.origin, float) - 0.5 * vox.dx + 0.5 * dx_f
     from . import gridnative
     if gridnative.lib() is not None:
-        # same raster, same bounded growth, same counts; 2 bytes per subcell
+        # same raster, growth and counts as below, with 2 bytes per subcell
         return gridnative.fine_fraction(scene.tri_verts, org_f, dx_f, vox.shape, F,
                                         vox.air, 3 * F + 8), F
     fine_solid = _fine_solid_mask(scene.tri_verts, org_f, dx_f, shape_f)
@@ -248,8 +239,9 @@ def fine_air_fractions(scene, vox, factor: int = 3):
 
 
 def face_projections(tri_verts, origin_center, dx, shape, solid=None):
-    """Exact area projections per SOLID cell: returns the dict
-    {(i,j,k,axis,side): sum A*n_axis^2}. origin_center = center (0,0,0)."""
+    """Exact area projections per solid cell, {(i, j, k, axis, side): sum of A n_axis^2}.
+
+    origin_center is the center of cell (0, 0, 0)."""
     from .fdtd import _dot3
     acc = {}
     tv = np.asarray(tri_verts, float)
@@ -284,7 +276,7 @@ def face_projections(tri_verts, origin_center, dx, shape, solid=None):
         cand = np.argwhere(near)
         if cand.size == 0:
             continue
-        w_ax = nrm * nrm                       # (n_x^2, n_y^2, n_z^2)
+        w_ax = nrm * nrm
         sides = tuple(1 if nrm[a] > 0 else -1 for a in range(3))
         tri_f = [tuple(float(v) for v in tri[q]) for q in range(3)]
         org = [float(v) for v in origin]
@@ -322,8 +314,9 @@ _OFFS6 = ((1, 0, 0), (-1, 0, 0), (0, 1, 0),
 
 
 def _nearest_air_face(air, i, j, k, ax, side, max_depth: int = 4):
-    """6-connected BFS from a solid cell to the nearest AIR cell; returns
-    ((i,j,k), f = 2*axis + 0 for -axis, 1 for +axis) or None."""
+    """Nearest air cell of a solid cell by 6-connected search: ((i, j, k), f) or None.
+
+    f = 2 axis for the -axis face, 2 axis + 1 for the +axis face."""
     shape = air.shape
     seen = {(i, j, k)}
     queue = [(i, j, k)]
@@ -339,7 +332,6 @@ def _nearest_air_face(air, i, j, k, ax, side, max_depth: int = 4):
                 if not air[p]:
                     nxt.append(p)
                     continue
-                # air cell found: preferred wall face
                 prefs = [2 * ax + (1 if side < 0 else 0)]
                 prefs += [f for f in range(6) if f not in prefs]
                 for f in prefs:
@@ -356,8 +348,8 @@ def _nearest_air_face(air, i, j, k, ax, side, max_depth: int = 4):
 
 
 def wall_face_areas(scene, vox):
-    """Weighted areas per (AIR cell, face f=2*axis+side), in m^2: returns
-    (W (n_air,6), grid->air idx, stats, area per cell)."""
+    """Wall area per air cell face, in m^2: (W (n_air, 6), grid -> air index, stats, area
+    per cell). Face f = 2 axis + side."""
     air = vox.air
     nx, ny, nz = air.shape
     idx = np.full(air.shape, -1, dtype=np.int64)
@@ -385,7 +377,7 @@ def wall_face_areas(scene, vox):
                 if not (0 <= p[ax] < air.shape[ax]):
                     break
                 if air[p[0], p[1], p[2]]:
-                    # air cell face oriented TOWARD the wall
+                    # the air cell face that looks toward the wall
                     f_air = 2 * ax + (1 if s < 0 else 0)
                     W[idx[p[0], p[1], p[2]], f_air] += A
                     found += 1
@@ -396,11 +388,10 @@ def wall_face_areas(scene, vox):
         a_tot += A
         found = _walk_deposit(i, j, k, ax, side, A, _MAX_WALK)
         if found == 0:
-            # EDGE column: the solid bands of TWO walls cross, so every
-            # axial walk stays solid; the nearest air is diagonal. Short
-            # 6-connected BFS, deposit on a true wall face of the cell
-            # found (the piece axis first - same split as nrmq at a
-            # corner).
+            # Edge column: the solid bands of two walls cross, so every
+            # axial walk stays solid and the nearest air is diagonal. A short
+            # search finds it, and the area goes on a wall face of that cell,
+            # the piece axis first, as nrmq splits a corner.
             hit = _nearest_air_face(air, i, j, k, ax, side)
             if hit is not None:
                 ci, f_air = hit
@@ -423,8 +414,8 @@ def wall_face_areas(scene, vox):
 
 
 def _excess_by_axis(vox, air, direct, frac, cnt_air, give, idx):
-    """The donated excess split by axis, on the receiving air cells only:
-    (air indices, (3, m)), exactly the dense deposit of conformal_corrections."""
+    """The donated excess split by axis, on the receiving air cells only: (air indices,
+    (3, m)). The same values as the dense deposit of conformal_corrections."""
     shape = vox.shape
     lim = np.asarray(shape)
     D = np.flatnonzero(direct)
@@ -474,9 +465,10 @@ def _shift_grid(a, s, fill=False):
 
 
 def _axis_inputs(air, frac, shifts):
-    """(direct donors, air neighbour count, relay gift or None) of the donation, with integer
-    passes only: the same masks and values as the numpy path of conformal_corrections, for
-    _excess_by_axis when phi itself comes from gridnative.donate."""
+    """(direct donors, air neighbour count, relay gift or None) of the donation.
+
+    Integer passes only, with the same masks and values as the numpy path of
+    conformal_corrections. Used by _excess_by_axis when phi comes from gridnative.donate."""
     donors = (~air) & (frac > 1e-9)
     cnt_air = np.zeros(air.shape, dtype=np.int8)
     for s in shifts:
@@ -496,8 +488,10 @@ def _axis_inputs(air, frac, shifts):
 
 def _corrections_native(scene, vox, dx, n_air, factor, w_floor, w_cap, phi_cap, smooth_sweeps,
                         per_axis):
-    """conformal_corrections in a few threaded native calls, with the same floats: no index,
-    cell-area or face-area grid besides face_w, and without diffusion no donation grid."""
+    """conformal_corrections in a few threaded native calls, with the same floats.
+
+    It allocates no index, cell-area or face-area grid besides face_w, and no donation grid
+    when there is no diffusion."""
     from . import gridnative
     from .fdtd import _GridTimer
     tm = _GridTimer("conformal")
@@ -567,11 +561,11 @@ def conformal_corrections(scene, vox, factor: int = 3,
                                    int(smooth_sweeps), per_axis)
     W_m2, idx, fstats, cell_area = wall_face_areas(scene, vox)
 
-    # F_used = REAL factor (a memory fallback can lower it): it is the
-    # one that drives the slab AND the stats, never the requested one.
+    # F is the factor actually used (the memory cap can lower it): it sets the
+    # slab and the stats, not the requested factor.
     frac, F = fine_air_fractions(scene, vox, factor=factor)
-    # conservative subgrid slab: a rad_f layer of true air is classed
-    # fine-solid along each wall, and restored analytically
+    # The conservative subgrid classes a rad_f layer of real air as solid
+    # along each wall. It is restored analytically.
     rad_f = 0.5 * np.sqrt(3.0) * dx / F
     solid_c = ~air                            # the slab, as a cell fraction, on solid cells
     frac[solid_c] = frac[solid_c] + cell_area[solid_c] * rad_f / dx ** 3
@@ -596,9 +590,9 @@ def conformal_corrections(scene, vox, factor: int = 3,
     fast_axis = (per_axis and int(smooth_sweeps) == 0 and gridnative.lib() is not None
                  and os.environ.get("AURALIS_CONFORMAL_AXIS_NUMPY", "0") != "1")
     if gridnative.lib() is not None and (not per_axis or fast_axis):
-        # the same donation, relay and diffusion, cell by cell in the same order. With
-        # conformal_aniso the split by axis is then taken sparsely, since the full-grid float
-        # passes below are slow on large grids.
+        # The same donation, relay and diffusion, cell by cell in the same order. With
+        # conformal_aniso the split by axis is taken sparsely: the full-grid float passes
+        # below are slow on large grids.
         phi, orphan = gridnative.donate(air, frac, int(smooth_sweeps), _T_DIFF)
         v_orphan = float(frac[orphan].sum()) * dx ** 3
         donors = None
@@ -609,14 +603,13 @@ def conformal_corrections(scene, vox, factor: int = 3,
     else:
         donors = (~air) & (frac > 1e-9)
     if donors is not None and donors.any():
-        # number of air 6-neighbors per cell
         cnt_air = np.zeros(vox.shape, dtype=np.int8)
         for s in shifts:
             cnt_air += _shift(air, s).astype(np.int8)
         direct = donors & (cnt_air > 0)
         deep = donors & (cnt_air == 0)
-        # relay: deep donors first give (in equal shares) to their
-        # DIRECT 6-neighbor donors
+        # Deep donors (no air neighbour) first give, in equal shares, to
+        # their direct 6-neighbour donors.
         pool = np.where(direct, frac, 0.0)
         if deep.any():
             cnt_dir = np.zeros(vox.shape, dtype=np.int8)
@@ -629,20 +622,20 @@ def conformal_corrections(scene, vox, factor: int = 3,
                 pool += np.where(direct, _shift(give, s), 0.0)
         else:
             v_orphan = 0.0
-        # final deposit: equal shares between the air 6-neighbors
+        # then each direct donor splits its pool equally between its air neighbours
         share = np.where(direct, pool / np.maximum(cnt_air, 1), 0.0)
         excess = np.zeros(vox.shape, dtype=np.float64)
         for s in shifts:
             excess += np.where(air, _shift(share, s), 0.0)
         sparse_axis = per_axis and int(smooth_sweeps) == 0
         if sparse_axis:
-            # no diffusion: only the direct donors and their air neighbours
-            # take part -> computed on those sets (same sums, same order)
+            # Without diffusion only the direct donors and their air neighbours
+            # take part, so the split is computed on those sets (same sums, same order).
             ex_cells, ex_vals = _excess_by_axis(vox, air, direct, frac, cnt_air,
                                                 give if deep.any() else None, idx)
         elif per_axis:
-            # same deposit, by axis: a relayed deep donor stands for a slab
-            # normal to its RELAY axis, a direct one to its deposit axis
+            # The same deposit by axis: a relayed deep donor stands for a slab
+            # normal to its relay axis, a direct one for a slab normal to its deposit axis.
             ex_ax = np.zeros((3,) + vox.shape, dtype=np.float64)
             own = np.where(direct, frac / np.maximum(cnt_air, 1), 0.0)
             relay_ax = np.zeros((3,) + vox.shape, dtype=np.float64)
@@ -656,14 +649,12 @@ def conformal_corrections(scene, vox, factor: int = 3,
                 ex_ax[a] += np.where(air, _shift(own, s), 0.0)
                 for a2 in range(3):
                     ex_ax[a2] += np.where(air, _shift(relay_ax[a2], s), 0.0)
-        # ---- anti-shielding: conservative diffusion in the air -------
-        # Piling everything onto the distance-1 layer doubles its mass
-        # (phi ~ 2). At mid band the heavy layer moves less
-        # ((k dx)^2 (phi-1)), wall pressure drops and the absorber is
-        # shielded (T20 +37 % instead of +14 %). The excess is spread
-        # over ~2-3 layers through symmetric air-air exchanges that
-        # conserve the sum exactly: the total compliance (volume, low
-        # modes) does not change, and shielding falls with the local phi-1.
+        # Anti-shielding diffusion. Piling all the excess onto the first air
+        # layer doubles its volume (phi ~ 2). At mid band that layer lags
+        # ((k dx)^2 (phi - 1)), the wall pressure drops and the absorber is
+        # shielded (T20 +37 % instead of +14 %). Symmetric air-air exchanges
+        # spread the excess over 2-3 layers and conserve its sum exactly, so
+        # the total compliance (volume, low modes) does not change.
         t_diff = _T_DIFF
         for _ in range(int(smooth_sweeps)):
             delta = np.zeros_like(excess)
@@ -716,7 +707,7 @@ def conformal_corrections(scene, vox, factor: int = 3,
     v_donated = float(phi.sum() - n_air) * dx ** 3
     stats = dict(fstats)
     stats.update({
-        "factor": int(F),          # REAL (may be < requested: fallback)
+        "factor": int(F),          # the factor used, may be below the one requested
         "vol_air_disc_m3": v_air,
         "vol_donated_m3": v_donated,
         "vol_orphan_m3": v_orphan,

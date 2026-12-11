@@ -16,8 +16,8 @@ from auralis.materials import library as lib  # noqa: E402
 
 # the only files allowed in auralis/data: redistributable data and its licence
 SHIPPED = {"pyroomacoustics_materials.json", "pyroomacoustics_LICENSE.txt"}
-# digest of the preset and pyroomacoustics entries the app served before auralis.materials
-# existed (pure data, platform independent): the move must not change a single value
+# digest of the preset and pyroomacoustics entries (pure data, platform independent): no
+# value may change
 GOLDEN_DATA = "c6f126c38f708b6b2f0410e2"
 
 

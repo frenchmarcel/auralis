@@ -15,16 +15,16 @@ stricter narrowband and absolute TF are also given.
 
 | Method | **IL, 1/3 oct** | TF, 1/3 oct | IL, narrowband | TF, narrowband |
 |---|---|---|---|---|
-| **FDTD fc=2000, anisotropic conformal, 4th-order wall closure, source at the woofer** (published since 2026-12-02) | **0.888** | 0.880 | 0.762 | 0.671 |
-| FDTD fc=2000, anisotropic conformal (published 2026-11-10 to 2026-12-01) | 0.836 | 0.812 | 0.712 | 0.607 |
-| FDTD fc=2000, conformal off (published until 2026-11-09) | 0.84 | 0.82 | 0.71 | 0.61 |
-| UTD + directivity (current engine, 2026-12-02) | 0.714 | 0.554 | 0.574 | 0.354 |
-| UTD + directivity (as published until 2026-12-01) | 0.68 | 0.62 | 0.58 | 0.49 |
+| **FDTD fc=2000, anisotropic conformal, 4th-order wall closure, source at the woofer** (published configuration) | **0.888** | 0.880 | 0.762 | 0.671 |
+| FDTD fc=2000, anisotropic conformal (previous published configuration) | 0.836 | 0.812 | 0.712 | 0.607 |
+| FDTD fc=2000, conformal off (earlier published configuration) | 0.84 | 0.82 | 0.71 | 0.61 |
+| UTD + directivity (current engine) | 0.714 | 0.554 | 0.574 | 0.354 |
+| UTD + directivity (as published with the earlier engine) | 0.68 | 0.62 | 0.58 | 0.49 |
 | Hybrid FDTD + UTD (700 Hz, not recomputed) | 0.65 | 0.55 | 0.57 | 0.48 |
 
 Per pair, insertion loss in third octaves:
 
-| Pair | 2026-11-10 | 2026-12-02 |
+| Pair | previous configuration | published configuration |
 |---|---|---|
 | LS1-MP1 | 0.973 | 0.946 |
 | LS1-MP2 | 0.907 | 0.931 |
@@ -44,8 +44,8 @@ Per pair, insertion loss in third octaves:
   from its woofer only. The maker's dimensioned drawing (8020D) puts the woofer
   centre 44 mm below the BRAS reference point, which lies on the acoustic axis
   between the two drivers. The wave-band source sits there
-  (`GENELEC_WOOFER_DZ` in `BRAS/RS5/rs5_diffraction_edge.py`; `RS6_SRC_DZ=0`
-  restores the BRAS point). The position comes from the drawing, not from the
+  (`GENELEC_WOOFER_DZ` in `BRAS/RS5/rs5_diffraction_edge.py`). `RS6_SRC_DZ=0`
+  restores the BRAS point. The position comes from the drawing, not from the
   measurements. Every RS6 loudspeaker stands upright, so the offset is along
   world z. This is the change that counts: the woofer alone gives 0.887, the
   wall closure alone 0.838.
@@ -64,8 +64,8 @@ Per pair, insertion loss in third octaves:
 - Nothing is fitted on the target. Geometry and materials come from the BRAS
   dump. The speed of sound uses Cramer's formula (documented temperature and
   humidity).
-- The UTD control changed with the engine since its row was published. The
-  table gives both.
+- The UTD control changed with the engine after its first row was published.
+  The table gives both.
 
 Treble shows 2 pairs (LS3-MP2, LS3-MP3). In TF 1/3 oct we get **0.815**
 against 0.58 ± 0.07 and **0.824** against 0.77 ± 0.05 (0.828 and 0.835 with
@@ -77,8 +77,8 @@ its ranges are read off its figures.
 With the source at the BRAS point, 7 pairs out of 9 averaged 0.92 and the two
 LS2 pairs pulled the total down (LS2-MP2 0.65, LS2-MP3 0.44). The source
 height explains most of it: with the woofer position, they reach 0.77 and
-0.66, and the 7 others 0.94. A rigid cabinet, tried twice (2026-11-10, and
-placed from the drawing on 2026-12-02), makes every pair worse. LS2-MP3 stays
+0.66, and the 7 others 0.94. A rigid cabinet, tried twice (once with an
+assumed placement, once placed from the drawing), makes every pair worse. LS2-MP3 stays
 the weakest pair.
 
 ## Run
@@ -87,7 +87,7 @@ Data: the official BRAS dump in `data_bras/`, scene
 "RS6 diffraction (finite body)". One command replays the published
 configuration (FDTD, UTD control, narrowband and third-octave insertion loss):
 ```bash
-python3 <repo>/BRAS/RS6/run.py            # 9 pairs (~20 s/pair on a B200)
+python3 <repo>/BRAS/RS6/run.py            # 9 pairs (~20 s/pair on a large GPU)
 python3 <repo>/BRAS/RS6/run.py --quick    # 2 pairs, checks the chain
 ```
 GPU recommended. Re-running resumes from the npz cache. Output: `report.txt`,

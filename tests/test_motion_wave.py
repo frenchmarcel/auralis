@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wave band of animated renders: with nothing moving it reproduces the static
-hybrid IR below the crossover; source and receiver both moving go through the receiver's
-key frames."""
+"""Wave band of animated renders: the static IR when nothing moves, and receiver key frames."""
 
 import dataclasses
 import os

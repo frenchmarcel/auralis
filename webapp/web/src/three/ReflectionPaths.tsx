@@ -76,7 +76,7 @@ export function ReflectionPaths({
   focus: ArrivalPath[];
   dim: boolean;
   throughWalls: boolean;
-  /** Opaque room: reflection points seen from behind their surface are hidden (faint through walls). */
+  /** Opaque geometry: reflection points seen from behind their surface are hidden (faint through walls). */
   solidRoom?: boolean;
   anim: PathAnimation;
   /** Animation clock, ms after emission (shared with the playback controls). */

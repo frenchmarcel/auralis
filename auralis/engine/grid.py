@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Many receivers per source (surface / plane grids): room-acoustic parameters from
-the energy-time curve of each point (deterministic events + stochastic echogram),
-without synthesising an IR; G and SPL follow the hybrid IR in the wave band's octaves."""
+"""Receiver grids: acoustic parameters at many points per source, without synthesising IRs."""
 from __future__ import annotations
 
 import time as _time
@@ -31,7 +29,7 @@ SINGLE = ("STI", "SPL_dba")
 
 
 def energy_metrics(hist_total, bin_dt, t_direct):
-    """Per-band T20, T30, EDT, C50, C80, D50, Ts (ms) from band echograms (NB, n)."""
+    """T20, T30, EDT, C50, C80, D50 and Ts (ms) per band from band echograms (NB, n)."""
     nb, n = hist_total.shape
     t = np.arange(n) * bin_dt
     out = {k: np.full(nb, np.nan) for k in ("T20", "T30", "EDT", "C50", "C80", "D50",
@@ -58,8 +56,9 @@ def energy_metrics(hist_total, bin_dt, t_direct):
 
 
 def decay_range(hist_total, bin_dt, t_direct):
-    """Per band: level reached at the end of the echogram (dB re its early peak, 50 ms
-    means); above -45 dB the T30 of that band is unreliable."""
+    """Level per band at the end of the echogram, in dB re its early peak (50 ms means).
+
+    Above -45 dB the T30 of that band is unreliable."""
     k = np.ones(50) / 50.0
     k0 = int(t_direct / bin_dt)
     out = np.full(hist_total.shape[0], np.nan)
@@ -76,15 +75,17 @@ WAVE_FS_MAX = 16000
 
 
 def wave_band_points(scene, source: SourceDef, points, cfg: BakeConfig):
-    """The wave band at every point (omni probes, one FDTD grid, the source's pattern and
-    spectrum as for the point receivers): dict(ir (n, P) float32 at fs, fs, fc, missing (P,)
-    bool: points outside the air), or None (loud) when the wave band cannot run."""
+    """Wave band at every point, from omni probes in one FDTD grid.
+
+    The source's pattern and spectrum are applied as for point receivers. Returns
+    dict(ir (n, P) float32 at fs, fs, fc, missing (P,) bool for points outside the air), or
+    None with a warning when the wave band cannot run."""
     from dataclasses import replace
     from .fdtd import run_low_band
     from .pipeline import _wave_spectrum, low_band_setup, wave_source_pattern
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     c, duration, fc = low_band_setup(scene, cfg)
-    fs = int(min(int(cfg.fs), WAVE_FS_MAX))         # levels only: up to 2 fc, not the full band
+    fs = int(min(int(cfg.fs), WAVE_FS_MAX))         # levels only need up to 2 fc
     axis, a_bands = wave_source_pattern(source, cfg, fc)
     p_lo = source.position_low if source.position_low is not None else source.position
     t0 = _time.time()
@@ -121,15 +122,19 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
                  n_rays: Optional[int] = None, speech_effort="normal", noise_db=None,
                  progress: Optional[Callable[[float, str], Optional[bool]]] = None,
                  rcv_radii=None, wave=None, sti_mode="talker"):
-    """Parameters at every point of `points` (P, 3) for one source; rcv_radii (P,)
-    overrides cfg.rcv_radius per point (a sphere cut by a wall under-counts).
-    sti_mode: speech at the listener from a talker at 1 m ("talker", speech_effort) or from
-    the source's own SPL at the point ("source", a public-address loudspeaker).
-    With cfg.fdtd, G, SPL, SPL(A) and the speech levels of the STI follow the hybrid IR in
-    the octaves the wave band reaches, as for a point receiver (pipeline.hybrid_level_shift_db);
-    `wave` = wave_band_points(...) of these points if already computed, else it is run here.
-    Decay times and clarity stay those of the energy-time curve.
-    Returns {param: (P, NB) array, "STI": (P,), "SPL_dba": (P,)}; NaN = undefined."""
+    """Parameters at every point of points (P, 3) for one source.
+
+    Each point's energy-time curve combines the deterministic events and the stochastic
+    echogram. rcv_radii (P,) overrides cfg.rcv_radius per point, since a sphere cut by a wall
+    under-counts. sti_mode "talker" takes speech from a talker at 1 m (speech_effort), and
+    "source" the source's own SPL at the point (a public-address loudspeaker).
+
+    With cfg.fdtd, G, SPL, SPL(A) and the speech levels of the STI follow the hybrid IR in the
+    octaves the wave band reaches, as for a point receiver (pipeline.hybrid_level_shift_db).
+    wave is the wave_band_points(...) result for these points, or None to run it here. Decay
+    times and clarity stay those of the energy-time curve.
+
+    Returns {param: (P, NB) array, "STI": (P,), "SPL_dba": (P,)}, with NaN where undefined."""
     cfg = cfg or BakeConfig()
     if getattr(source, "surface", ""):
         raise ValueError("receiver grids need the geometrical solver: the vibrating surface "
@@ -180,8 +185,8 @@ def grid_metrics(scene, source: SourceDef, points, cfg: BakeConfig = None,
     wh_on = bool(cfg.waterhouse and wave is None and len(pts))
     wh_db = np.full((len(pts), N_BANDS), np.nan) if wh_on else None
     if wh_on:
-        # geometrical levels only: the diffuse energy of the room and near its walls, as for
-        # the pairs
+        # Geometrical levels only: the diffuse energy of the room and near its walls, as for
+        # the pairs.
         from . import waterhouse as _wh
     t0 = _time.time()
     try:

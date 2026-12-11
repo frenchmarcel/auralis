@@ -1,5 +1,5 @@
-"""Signed mean deviation (simulated - measured) per octave over the pairs, for several runs:
-python BRAS/bras_signed.py report.csv [report.csv ...]"""
+"""Signed mean deviation (simulated - measured) per octave over the pairs, for several runs.
+Usage: python BRAS/bras_signed.py report.csv [report.csv ...]"""
 import csv
 import sys
 

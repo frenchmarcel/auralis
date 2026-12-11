@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Higher-order ambisonics: SN3D harmonics to order 5, head decoding, MagLS, bakes."""
 import os
 import sys
 
@@ -111,9 +112,8 @@ def _errors(F, test, fs=48000):
 
 
 def test_magls_decoder_keeps_the_heads_magnitudes_above_the_cutoff():
-    """MagLS (magnitude least squares above N c / 2 pi a, the latency taken out): the same as the
-    dual-band decoder at 250 Hz, and within 0.6 dB of the head's levels and level differences
-    at 2-8 kHz over 300 test directions, where the dual-band decoder is 2-6 dB off."""
+    """MagLS against the head: as the dual-band decoder at 250 Hz, and within 0.6 dB of the head's
+    levels and level differences at 2-8 kHz over 300 directions (dual-band: 2-6 dB off)."""
     rng = np.random.default_rng(7)
     v = rng.standard_normal((300, 3))
     test = v / np.linalg.norm(v, axis=1, keepdims=True)

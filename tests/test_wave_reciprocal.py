@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wave band of an ensemble by reciprocity: a source at each receiver probe, the instruments
-recorded with their first-order patterns, against one or two runs per source."""
+"""Wave band of an ensemble by reciprocity against one or two direct runs per source."""
 
 import dataclasses
 import os
@@ -102,11 +101,9 @@ def test_second_order_scheme_is_reciprocal_to_float_precision():
                                   dict(fdtd_conformal=False)],
                          ids=["default", "anisotropic", "staircase"])
 def test_fourth_order_scheme_stays_within_its_measured_reciprocity_error(mode):
-    """Order 4 is not exactly reciprocal where order 2 and order 4 cells meet. On this room the
-    reciprocal wave band below the crossover was measured within 0.23 % of the direct one
-    (third octaves 0.05 dB) with the anisotropic correction and the staircase. The default
-    correction leaves no order 4 cell in a room this small, so it is exact here; on a larger
-    room it reaches 5-9 % and 0.9 dB (tools/wave_reciprocity_check.py)."""
+    """Order 4 is not exactly reciprocal where order 2 and 4 cells meet: within 0.23 % (0.05 dB
+    in third octaves) of the direct path with the anisotropic correction and the staircase. The
+    default correction leaves no order-4 cell in a room this small."""
     sc = _scene()
     srcs, rcvs = _ensemble()
     d, r = _both(sc, srcs, rcvs, _cfg(**mode))
@@ -145,10 +142,9 @@ def test_direct_path_is_the_per_source_loop_bit_for_bit():
 
 
 def test_directional_source_against_a_wall_is_omni_in_both_paths(capsys):
-    """A source whose dipole points leave the air is omni below the crossover in both paths
-    (with a warning), so they still agree. Not to float precision: in a cell next to a wall,
-    the kernels add the source after dividing the update by its wall-loss term, which is not
-    quite the transpose of reading the pressure there (0.35 % on this room)."""
+    """A source whose dipole points leave the air is omni in both paths, with a warning. They
+    agree to 0.35 %, not to float precision: next to a wall the source is added after the
+    wall-loss division, which is not quite the transpose of a pressure read."""
     sc = _scene()
     s = SourceDef("wall", np.array([0.25, 1.9, 1.5]), directivity="cardioid",
                   forward=np.array([1.0, 0.0, 0.0]))

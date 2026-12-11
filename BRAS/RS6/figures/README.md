@@ -1,12 +1,11 @@
 # RS6 figures (published configuration, narrowband)
 
-Published configuration since 2026-12-02: fc=2000, ANISOTROPIC conformal
-correction (`AURALIS_FDTD_CONFORMAL=1 AURALIS_FDTD_CONFORMAL_ANISO=1`),
-4th-order wall closure (engine default), wave-band source at the Genelec
-woofer (44 mm below the BRAS point), 30 ms window. The figures come from the
-9-pair run of that day.
+Published configuration: fc=2000, anisotropic conformal correction
+(`AURALIS_FDTD_CONFORMAL=1 AURALIS_FDTD_CONFORMAL_ANISO=1`), 4th-order wall
+closure (engine default), wave-band source at the Genelec woofer (44 mm below
+the BRAS point), 30 ms window. The figures come from the published 9-pair run.
 
-They show the NARROWBAND insertion loss, with no smoothing: the strictest
+They show the narrowband insertion loss, with no smoothing: the strictest
 reading. The third-octave values (the reference metric of the READMEs) are
 higher. Both are published.
 

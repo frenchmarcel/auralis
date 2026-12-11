@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Example project: a small meeting room that runs in seconds on a CPU, concerts in Odeon's
-hall models (local data, skipped with a reason without it), the BRAS rooms built from the
-bench's manifests in BRAS/, and the Paris street with real recordings, delivered with its
-finished renders. Without a GPU only the light runs start on their own."""
+"""Example projects: meeting room, Odeon halls (local data), BRAS rooms, the Paris street."""
 
 import json
 import math

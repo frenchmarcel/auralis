@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Rooms and materials of the public API: a triangle mesh with named layers."""
+"""Scene geometry (`Room`, a triangle mesh with named layers) and materials of the public API."""
 from __future__ import annotations
 
 import json
@@ -47,14 +47,16 @@ class Material:
     absorption: 7 random-incidence alphas (or one value for all bands), 0-1.
     scattering: one value or 7 values, 0-1 (share of the reflected energy scattered).
     transmission: one value or 7 values, 0-1 (share of the energy passing through).
+    name: optional name, shown in tables.
     absorption_63: optional alpha at 63 Hz, used by the wave solver only.
-    physical: optional physical model in the material library's format (for example
-    {"type": "porous", "model": "miki", "sigma": ..., "thickness_mm": ..., "air_gap_mm": ...});
-    the wave solver and the complex reflections use it, the rays keep `absorption`.
-    absorption_thirds: optional {"f", "alpha"} third-octave table behind `absorption`; the
+    physical: optional physical model in the material library's format, for example
+    {"type": "porous", "model": "miki", "sigma": ..., "thickness_mm": ..., "air_gap_mm": ...}.
+    The wave solver and the complex reflections use it, the rays keep `absorption`.
+    absorption_thirds: optional {"f", "alpha"} third-octave table behind `absorption`. The
     wave solver follows it instead of the octaves.
-    A material given by alpha only gets the physical model that reproduces its alphas in the
-    wave solver (the engine's material inference)."""
+
+    In the wave solver, a material given by alpha only gets the physical model that
+    reproduces its alphas (the engine's material inference)."""
 
     def __init__(self, absorption, scattering=0.1, transmission=0.0, name=None,
                  absorption_63=None, physical=None, absorption_thirds=None):
@@ -81,9 +83,9 @@ class Material:
                name=None):
         """A porous layer on a rigid backing, with an optional air gap behind it.
 
-        sigma: flow resistivity (Pa s/m^2, 200 - 5e6); thickness_mm and air_gap_mm in mm;
-        model: "miki" or "jca". The wave solver uses the model's complex impedance, the rays
-        its diffuse-field alphas."""
+        sigma: flow resistivity (Pa s/m^2, 200 - 5e6). thickness_mm, air_gap_mm: in mm.
+        model: "miki" or "jca". scattering, name: as for Material. The wave solver uses the
+        model's complex impedance, the rays its diffuse-field alphas."""
         from .engine import poromat
         model = str(model or "miki").lower()
         if model not in ("miki", "jca"):
@@ -112,7 +114,7 @@ class Material:
         """A material from a library entry: an auralis.materials.LibraryMaterial or the app
         library's dict (absorption, scattering, absorption_63, physical, name). Its
         transmission is not used, as in the app, so a library material gives the app's
-        numbers; set Material(transmission=...) to model transmission."""
+        numbers. Use Material(transmission=...) to model transmission."""
         sc = _field(entry, "scattering", 0.1)
         if isinstance(sc, (np.ndarray, tuple)):
             sc = list(sc)
@@ -126,7 +128,7 @@ class Material:
     @classmethod
     def from_manifest_entry(cls, entry, name=None):
         """A material from an engine manifest entry (absorption, scattering, transmission,
-        phys, absorption_full); the entry is passed to the engine unchanged."""
+        phys, absorption_full). The entry is passed to the engine unchanged."""
         if "absorption" in entry:
             a = entry["absorption"]
         else:
@@ -213,11 +215,12 @@ def _weld_key(verts, tol=1e-6):
 
 
 class Room:
-    """A room: a triangle mesh whose triangles belong to named layers, one material per layer.
+    """A room or open scene: a triangle mesh whose triangles belong to named layers, one
+    material per layer.
 
-    vertices: (n, 3) in metres; faces: (m, 3) vertex indices; face_layer: (m,) layer index of
-    each face; layer_names: one name per layer; materials: {layer name: Material, library name
-    or dict}. Z is up."""
+    vertices: (n, 3) in metres. faces: (m, 3) vertex indices. face_layer: (m,) layer index of
+    each face. layer_names: one name per layer. materials: {layer name: Material, library name
+    or dict}. name: shown in results. Z is up."""
 
     def __init__(self, vertices, faces, face_layer, layer_names, materials=None, name="room"):
         self.vertices = np.ascontiguousarray(np.asarray(vertices, dtype=np.float64).reshape(-1, 3))
@@ -241,14 +244,14 @@ class Room:
     def __repr__(self):
         return "Room(%r, %d triangles, layers=%s)" % (self.name, len(self.faces), self.layer_names)
 
-    # -- construction ------------------------------------------------------
+    # Construction
     @classmethod
     def shoebox(cls, size, materials=None, origin=(0.0, 0.0, 0.0), split_walls=False,
                 name="shoebox"):
         """A rectangular room of `size` (x, y, z) metres from `origin`, faces pointing inside.
 
         Layers: "floor", "ceiling" and "walls", or with split_walls the four walls
-        "wall_x0", "wall_x1", "wall_y0", "wall_y1". `materials` maps layers to materials; one
+        "wall_x0", "wall_x1", "wall_y0", "wall_y1". `materials` maps layers to materials. One
         Material or name sets every layer."""
         lx, ly, lz = (float(x) for x in size)
         if min(lx, ly, lz) <= 0:
@@ -273,9 +276,10 @@ class Room:
 
     @classmethod
     def from_file(cls, path, materials=None, name=None, **options):
-        """A room from a model file. Layers come from the file (OBJ usemtl, DXF and 3DM
-        layers, IFC types ...). Formats other than OBJ need the model readers of auralis.io;
-        `options` go to auralis.io.load_model (for example the unit or the up axis)."""
+        """A room or open scene from a model file. Layers come from the file (OBJ usemtl,
+        DXF and 3DM layers, IFC types ...). Formats other than OBJ need the model readers of
+        auralis.io. `options` go to auralis.io.load_model (for example the unit or the up
+        axis)."""
         ext = os.path.splitext(str(path))[1].lower()
         try:
             from .io import load_model
@@ -314,7 +318,7 @@ class Room:
     def from_model(cls, model, materials=None, name=None):
         """A room from an `auralis.io.Model`: a loaded file or a generated room
         (`auralis.io.generate_room`). Its layers become the room's layers. `materials` maps
-        layers to materials; one Material or name sets every layer."""
+        layers to materials. One Material or name sets every layer."""
         room = cls(model.vertices, model.faces, model.face_layer, model.layer_names,
                    name=name or (os.path.splitext(os.path.basename(model.path))[0]
                                  if getattr(model, "path", None) else "room"))
@@ -351,7 +355,7 @@ class Room:
         mats = {n: Material.from_manifest_entry(man["materials"][n], name=n) for n in names}
         return cls(v, f, fl, names, mats, name=man.get("name", "room"))
 
-    # -- materials ---------------------------------------------------------
+    # Materials
     @property
     def layers(self):
         """Layer names, in layer order."""
@@ -379,7 +383,7 @@ class Room:
         for layer, m in materials.items():
             self.set_material(layer, m)
 
-    # -- geometry ----------------------------------------------------------
+    # Geometry
     @property
     def triangles(self):
         """(m, 3, 3) triangle corners in metres."""
@@ -444,7 +448,7 @@ class Room:
                                V, self.area)
         return {"bands_hz": list(BANDS_HZ), "sabine": sab.tolist(), "eyring": eyr.tolist()}
 
-    # -- engine ------------------------------------------------------------
+    # Engine
     def check_materials(self):
         """Raise a ValueError naming the layers without material."""
         if self.missing_materials:

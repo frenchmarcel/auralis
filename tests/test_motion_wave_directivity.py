@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Directional sources in the animated wave band: probes at +-h/2 along the source's axis
-stand for the static grid dipole (reciprocity). A source that barely moves gives the static
-directional IR below the crossover in every motion branch. An omni wave band does not."""
+"""Directional sources in the animated wave band: axis probes against the static grid dipole."""
 
 import dataclasses
 import os

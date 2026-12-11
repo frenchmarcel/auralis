@@ -16,16 +16,16 @@ stricter narrowband and absolute TF are also given.
 
 | Method | **IL, 1/3 oct** | TF, 1/3 oct | IL, narrowband | TF, narrowband |
 |---|---|---|---|---|
-| **FDTD fc=2000, resonant, anisotropic conformal, 4th-order wall closure, source at the woofer** (published since 2026-12-02) | **0.901** | 0.885 | 0.792 | 0.770 |
-| FDTD fc=2000, resonant, anisotropic conformal (published 2026-11-10 to 2026-12-01) | 0.890 | 0.875 | 0.788 | 0.766 |
-| FDTD fc=2000, resonant, conformal off (published until 2026-11-09) | 0.88 | 0.86 | 0.73 | 0.69 |
-| UTD + directivity (current engine, 2026-12-02) | 0.492 | 0.352 | 0.427 | 0.309 |
-| UTD + directivity (as published until 2026-12-01) | 0.38 | 0.39 | 0.32 | 0.32 |
+| **FDTD fc=2000, resonant, anisotropic conformal, 4th-order wall closure, source at the woofer** (published configuration) | **0.901** | 0.885 | 0.792 | 0.770 |
+| FDTD fc=2000, resonant, anisotropic conformal (previous published configuration) | 0.890 | 0.875 | 0.788 | 0.766 |
+| FDTD fc=2000, resonant, conformal off (earlier published configuration) | 0.88 | 0.86 | 0.73 | 0.69 |
+| UTD + directivity (current engine) | 0.492 | 0.352 | 0.427 | 0.309 |
+| UTD + directivity (as published with the earlier engine) | 0.38 | 0.39 | 0.32 | 0.32 |
 | Hybrid FDTD + UTD (700 Hz, not recomputed) | n/a | n/a | n/a | 0.30 |
 
 Per pair, insertion loss in third octaves:
 
-| Pair | 2026-11-10 | 2026-12-02 |
+| Pair | previous configuration | published configuration |
 |---|---|---|
 | LS1-MP1 | 0.813 | 0.851 |
 | LS1-MP2 | 0.816 | 0.862 |
@@ -39,8 +39,8 @@ Per pair, insertion loss in third octaves:
 
 No pair is below **0.85**. The FDTD wins everywhere, as expected for
 high-order diffraction. The hybrid is a measured negative result: its UTD high
-band makes it worse. The UTD control changed with the engine since its row was
-published. The table gives both.
+band makes it worse. The UTD control changed with the engine after its first
+row was published. The table gives both.
 
 Four choices make the configuration:
 
@@ -55,7 +55,7 @@ Four choices make the configuration:
   the woofer centre 44 mm below the BRAS reference point, along the
   loudspeaker's own vertical. LS2 is tilted 10° down, so its woofer sits
   43.3 mm lower and 7.6 mm behind the reference point (`GENELEC_WOOFER_DZ` in
-  `BRAS/RS5/rs5_diffraction_edge.py`; `RS7_SRC_DZ=0` restores the BRAS point).
+  `BRAS/RS5/rs5_diffraction_edge.py`). `RS7_SRC_DZ=0` restores the BRAS point.
   The position comes from the drawing, not from the measurements. The LS1
   pairs gain most (LS1-MP1 0.813 → 0.851). The 4th-order wall closure (engine
   default) is neutral here on its own (TF narrowband 0.766 → 0.767).
@@ -81,7 +81,7 @@ Data: the official BRAS dump in `data_bras/`, scene
 published configuration (FDTD, UTD control, narrowband and third-octave
 insertion loss):
 ```bash
-python3 <repo>/BRAS/RS7/run.py            # 8 pairs (~15 s/pair on a B200)
+python3 <repo>/BRAS/RS7/run.py            # 8 pairs (~15 s/pair on a large GPU)
 python3 <repo>/BRAS/RS7/run.py --quick    # 2 pairs, checks the chain
 ```
 GPU recommended. Re-running resumes from the npz cache. Output: `report.txt`,

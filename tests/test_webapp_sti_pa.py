@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Public-address STI in the app: the setting is checked, pairs, sums and grids take the
-source's own level, the band is stored with the STI, and a run records the sources' EQ."""
+"""Public-address STI in the app: the setting, the source level in pairs, sums and grids."""
 
 import json
 import os
@@ -69,7 +68,7 @@ def test_coherent_sum_in_pa_mode():
     assert p["metrics"]["STI"] > t["metrics"]["STI"]
     for r in (t, p):
         assert r["metrics"]["STI_band"] == speech.qualification_band(r["metrics"]["STI"])
-    # the talker key is the one the sums always had (cached files stay valid)
+    # the talker key hashes as without sti_mode, so cached sums stay valid
     import hashlib
     clean = [{"source_id": s, "gain_db": 0.0, "delay_ms": 0.0, "polarity": 1} for s in ("A", "B")]
     old = hashlib.sha1(json.dumps(["R1", clean, "normal", "NC-40"]).encode()).hexdigest()[:12]

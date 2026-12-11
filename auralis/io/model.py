@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Room models as triangles with layers: `load_model` reads every supported format into a `Model`."""
+"""Models as triangles on named layers: `load_model` reads every supported format into a `Model`."""
 from __future__ import annotations
 
 import os
@@ -225,10 +225,10 @@ class Model:
 
 
 def load_model(path, unit="m", up_axis="z", ifc_space=None, ifc_exclude=None):
-    """Read a room model into a `Model` (metres, Z up), dispatching on the file extension.
+    """Read a model file into a `Model` (metres, Z up). The extension selects the reader.
 
     unit: "m", "cm" or "mm", the unit of the file's coordinates (OBJ, Par, DXF, 3DM).
-    up_axis: "z" or "y"; a Y-up model is turned Z-up (OBJ, Par, DXF, 3DM).
+    up_axis: "z" or "y". A Y-up model is turned Z-up (OBJ, Par, DXF, 3DM).
     ifc_space: GlobalId of an IfcSpace whose closed shell becomes the room, each face on the
     layer of the nearest building element. Several GlobalIds (a list, or one comma-separated
     string) join their spaces into one room (coupled rooms): faces where two spaces touch

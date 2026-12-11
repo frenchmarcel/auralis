@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Deterministic early part: direct sound (with transmission) and image
-sources (ISM) for low-order specular reflections. The stochastic tracer
-excludes exactly these paths (spec_exclude_order)."""
+"""Direct sound and low-order image sources, the paths the stochastic tracer leaves out."""
 
 from __future__ import annotations
 
@@ -110,12 +108,13 @@ def compute_image_sources(scene: SceneData, planes: List[Plane],
                           adm_table=None,
                           min_amp: float = 1e-5,
                           spherical: bool = False) -> List[AcousticEvent]:
-    """Image sources validated up to `max_order`: every path is retraced
-    from the receiver back to the source (finite patches, occlusions).
-    Same events, in the same order, as compute_image_sources_reference:
-    candidates are enumerated in numpy and a CONSERVATIVE pre-filter drops
-    those whose reflection points miss their patch by more than the cast
-    tolerance; survivors go through the reference validation unchanged.
+    """Image sources validated up to `max_order`: every path is retraced from the receiver
+    back to the source (finite patches, occlusions).
+
+    Returns the same events, in the same order, as compute_image_sources_reference.
+    Candidates are enumerated in numpy, and a conservative pre-filter drops those whose
+    reflection points miss their patch by more than the cast tolerance. The rest go through
+    the reference validation unchanged.
     spherical: point-source (spherical-wave) reflection coefficients, which matter for
     grazing paths over absorbing planes such as an outdoor ground."""
     src = np.asarray(src, dtype=np.float64)
@@ -174,7 +173,7 @@ def compute_image_sources(scene: SceneData, planes: List[Plane],
 
 
 def _prefilter(seqs, chains, rprods, rcv, normals, ds, patches, k_air, min_amp):
-    """Candidates the reference validation MIGHT accept (never drops a valid one)."""
+    """Candidates the reference validation might accept (never drops a valid one)."""
     m, order = seqs.shape
     ok = np.ones(m, dtype=bool)
     L = np.linalg.norm(chains[:, -1] - rcv, axis=1)
@@ -223,8 +222,8 @@ def compute_image_sources_reference(scene: SceneData, planes: List[Plane],
     refl = scene.reflectance()          # (n_mats, NB)
     events: List[AcousticEvent] = []
 
-    # ---- enumerate plausible sequences (BFS, no immediate repeats) -------
-    # Each node: (sequence tuple, image position, reflectance product)
+    # Breadth-first enumeration, no immediate repeats. A node is
+    # (sequence tuple, image position, reflectance product).
     frontier = [((), src, np.ones(N_BANDS))]
     for _order in range(1, max_order + 1):
         nxt = []
@@ -299,7 +298,6 @@ def _validate_path(scene, planes, tri_plane, tracer, src, rcv, seq,
             first_leg_dir = d.copy()
         point = point + d * t_plane
         hits.append(point)
-        # nudge off the surface toward the next target
     # final leg: last reflection point -> real source, unoccluded
     d = src - point
     dist = float(np.linalg.norm(d))

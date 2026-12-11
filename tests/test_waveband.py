@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wave band suite: dispersion, CPML, open-scene stability, ITD, averaged
-borders, budget crossover, fusion, backend parity."""
+"""Wave band: dispersion, CPML, open-scene stability, ITD, borders, crossover, fusion, parity."""
 import os
 import sys
 import types
@@ -108,10 +107,9 @@ def pebble_scene():
                      mat_names=["pebble"])
 
 
-# ---------------------------------------------------------------------------
 def test_dispersion_order4():
-    """Group delay 300-900 Hz over 2 m: order 4 must cut the order 2
-    error; window STRICTLY before the first echo."""
+    """Group delay 300-900 Hz over 2 m: order 4 cuts the order 2 error (window strictly before
+    the first echo)."""
     print("[dispersion] order 2 versus order 4 (2 m, 300-900 Hz)")
     d, c = 2.0, 343.0
     src, rcv = (0.6, 2.0, 2.0), (2.6, 2.0, 2.0)
@@ -136,9 +134,8 @@ def test_dispersion_order4():
         tau = -np.gradient(ph, 2 * np.pi * f[1]) + n0 * g.dt
         m = (f >= 300.0) & (f <= 900.0)
         errs[order] = tau[m] - d / c
-    # The CONSTANT delay (~0.7 dt, of temporal origin) is absorbed by the
-    # free-field calibration; what degrades the sound is the SPREAD of
-    # the delay across the band (true dispersion).
+    # The constant delay (~0.7 dt, from the time scheme) is absorbed by the free-field
+    # calibration. What degrades the sound is the spread of the delay across the band.
     sp2 = float(errs[2].max() - errs[2].min())
     sp4 = float(errs[4].max() - errs[4].min())
     check("order 4 spread < 90 us within 300-900", sp4 < 90e-6,
@@ -152,7 +149,6 @@ def test_dispersion_order4():
           "(max %.0f us)" % (np.abs(errs[4]).max() * 1e6))
 
 
-# ---------------------------------------------------------------------------
 def _echo_db(g, f_peak, n_steps):
     c = 343.0
     p = _run(g, source_pulse(g.dt, f_peak, n_steps),
@@ -183,10 +179,9 @@ def test_cpml_reflection():
           "(%.1e / %.1e)" % (m_c, m_s))
 
 
-# ---------------------------------------------------------------------------
 def test_open_scene_stability():
-    """Solid/PML corner mode regression: the open 'pebble' scene must
-    stay stable and DECAYING over 1200 steps (order 4)."""
+    """Solid/PML corner mode: the open 'pebble' scene stays stable and decays over 1200 steps
+    (order 4)."""
     print("[cpml] long open-scene stability (1200 steps, order 4)")
     sc = pebble_scene()
     src, rcv = np.array([0.0, 0.0, 1.6]), np.array([2.5, 0.0, 1.4])
@@ -207,8 +202,6 @@ def test_open_scene_stability():
     check("reduced grid margin (pml 14+2 << sponge 28+)",
           vox.shape[1] < 60, "(ny=%d)" % vox.shape[1])
 
-
-# ---------------------------------------------------------------------------
 
 def test_ears_in_grid():
     """Two probes 17.5 cm apart in a very absorbing box: the ITD (cross-correlation of the
@@ -238,7 +231,6 @@ def test_ears_in_grid():
               "(geo %+.1f / measured %+.1f us)" % (itd * 1e6, lag * 1e6))
 
 
-# ---------------------------------------------------------------------------
 def _t20(ir, fs):
     e = np.cumsum((ir ** 2)[::-1])[::-1]
     L = 10 * np.log10(np.maximum(e / e[0], 1e-12))
@@ -252,8 +244,8 @@ def _t20(ir, fs):
 
 
 def test_face_weighting_rotation():
-    """Averaged borders: a box rotated 30 degrees about z must give the
-    same low-frequency T20 (within 25 %) and the same level (3 dB)."""
+    """Averaged borders: a box rotated 30 deg about z gives the same low-frequency T20 (within
+    25 %) and level (3 dB)."""
     print("[borders] box rotated 30 degrees versus aligned box")
     fs = 48000
     res = {}
@@ -276,7 +268,6 @@ def test_face_weighting_rotation():
                                         / max(e0, 1e-30))))
 
 
-# ---------------------------------------------------------------------------
 def test_auto_crossover():
     """Budget crossover: rises with the budget, falls with the volume,
     is capped, and respects the Schroeder floor."""
@@ -296,7 +287,6 @@ def test_auto_crossover():
           "(%.0f Hz)" % f5)
 
 
-# ---------------------------------------------------------------------------
 def test_fuse_shapes():
     print("[fusion] duplicated mono and per-channel stereo")
     fs, n = 48000, 4800
@@ -323,10 +313,9 @@ def ir_hi(x, fs):
     return np.convolve(x, hp)[delay:delay + len(x)]
 
 
-# ---------------------------------------------------------------------------
 def test_backend_parity():
-    """python / native / cuda-emulation on an order 4 filtered grid and
-    a CPML grid; emulation must be bit-identical to native."""
+    """Python, native and CUDA emulation on an order-4 filtered grid and a CPML grid; the
+    emulation is bit-identical to native."""
     print("[parity] python versus native versus cuda-emulation")
     lib_n, lib_e = _LIB, _lib_emu()
     if lib_n is None:
@@ -349,7 +338,6 @@ def test_backend_parity():
         print("  --   emulation unavailable, skipped")
 
 
-# ---------------------------------------------------------------------------
 if __name__ == "__main__":
     print("== dispersion ==")
     test_dispersion_order4()

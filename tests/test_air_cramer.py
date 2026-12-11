@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Speed of sound in humid air (Cramer 1993): the BRAS harness constants, and the dry
-formula kept as an option."""
+"""Speed of sound in humid air (Cramer 1993): BRAS harness constants and the dry option."""
 
 import os
 import sys

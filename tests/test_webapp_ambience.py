@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Recorded ambiences in animated renders: loops without clicks, and a diffuse bed at its level
-with the diffuse-field interaural coherence of each octave band."""
+"""Recorded ambiences in animated renders: click-free loops and a diffuse bed at its level."""
 
 import os
 import sys

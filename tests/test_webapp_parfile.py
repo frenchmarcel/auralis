@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Odeon .Par reader and voxel closure: mirror convention, constants and degree
-trigonometry, LSurf layer names, NumbOffSet Auto PtAbsRef, UTF-16 files, loud
-refusal of parametric models, and T-junction rooms recognised as closed."""
+"""Odeon .Par reader and voxel closure check, on synthetic Odeon-style files."""
 
 import os
 import sys
@@ -81,7 +79,7 @@ def test_parametric_models_are_refused_loudly():
 
 def test_t_junction_room_is_closed_at_the_voxel_scale():
     # floor split in two quads whose shared edge ends mid-way on the long walls:
-    # edges no longer match vertex to vertex, but the room is closed
+    # edges do not match vertex to vertex, but the room is closed
     L, W, H = 8.0, 5.0, 3.0
     quads = [
         [(0, 0, 0), (4, 0, 0), (4, W, 0), (0, W, 0)], [(4, 0, 0), (L, 0, 0), (L, W, 0), (4, W, 0)],

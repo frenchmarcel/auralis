@@ -1,4 +1,5 @@
-"""Spatial spread and Treble-format errors of a room bench report: python BRAS/bras_spread.py report.csv [...]"""
+"""Spatial spread and Treble-format errors of a room bench report.
+Usage: python BRAS/bras_spread.py report.csv [...]"""
 import csv
 import sys
 

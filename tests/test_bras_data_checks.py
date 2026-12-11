@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""BRAS supporting evidence turned into unit tests. Each test skips
-when its environment variable (BRAS_ROCKFON_CSV, BRAS_GENELEC_MPS,
-BRAS_SCENE01_DIR, BRAS_DODE_DIR, BRAS_CR2_WAV) is not set."""
+"""BRAS data checks. Each test skips when its BRAS_* data variable is not set."""
 import csv
 import os
 import re
@@ -41,10 +39,10 @@ def _read_wav(p):
     return np.frombuffer(data, dtype="<f4").astype(float), fs
 
 
-# ------------------------------------------------------------- RS1
+# RS1
 def test_rockfon_fit():
-    """Miki fit with rigid backing d=20 mm on the RockFon alphas at
-    0/30/45/60 deg: sigma ~127 k, R phase small and negative."""
+    """Miki fit with rigid backing d = 20 mm on the Rockfon alphas at 0/30/45/60 deg:
+    sigma ~127 k, R phase small and negative."""
     d = os.environ.get("BRAS_ROCKFON_CSV")
     if not d:
         return _skip("test_rockfon_fit", "BRAS_ROCKFON_CSV")
@@ -198,7 +196,7 @@ def test_scene01_erratum():
 
 
 def _scene01_wav(scene, cond, ls, mp):
-    """Path of a scene 01 RIR wav; both the old and the current file names."""
+    """Path of a scene 01 RIR wav, under either of its file names."""
     for root, _, files in os.walk(scene):
         for pre in ("RS1_RIR_", "scene1_RIR_"):
             fn = "%s%s_LS%d_MP%d.wav" % (pre, cond, ls, mp)
@@ -208,10 +206,8 @@ def _scene01_wav(scene, cond, ls, mp):
 
 
 def test_scene01_diffuse_lift():
-    """Diffuse sub-scene: sources and microphones stand 0.24 m higher than in
-    the Rigid one (diagram, skp, obj). The first reflection, off the tops of
-    the high slats, then comes at the Rigid delay after the direct sound; with
-    the Rigid heights it would come 0.6-0.8 ms earlier."""
+    """Diffuse sub-scene: transducers 0.24 m higher than in the Rigid one. The slat-top
+    reflection then comes at the Rigid delay; with the Rigid heights it is 0.6-0.8 ms early."""
     scene = os.environ.get("BRAS_SCENE01_DIR")
     if not scene:
         return _skip("test_scene01_diffuse_lift", "BRAS_SCENE01_DIR")
@@ -247,7 +243,7 @@ def test_scene01_diffuse_lift():
     assert ml < 0.04 and mo > 5 * ml
 
 
-# ------------------------------------------------------------- CR2
+# CR2
 def test_dodeca_source_lvl():
     """The dodecahedron crossovers explain the CR2 dLvl: 3-gain
     model, RMS <=1.2 dB."""

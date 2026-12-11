@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""Grids built slab by slab against the grid of the whole scene, bit for bit."""
 import os
 import sys
 

@@ -56,7 +56,7 @@ def test_signal_levels_talker_and_source():
     g = np.array([3.0, 2.0, 1.0, 0.0, -1.0, -2.0, -3.0])
     spl = np.full(7, 70.0)
     talker = speech.signal_levels("talker", g_db=g, spl_db=spl, effort="raised")
-    # the formula the results always used, bit for bit
+    # talker level at 1 m + G - 20 dB, bit for bit
     assert np.array_equal(talker, speech.speech_levels_1m("raised") + g - 20.0)
     assert np.array_equal(speech.signal_levels("source", g_db=g, spl_db=spl), spl)
     with pytest.raises(ValueError):

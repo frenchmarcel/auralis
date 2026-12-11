@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Restitution tests: stereo loudspeaker back end and measured HRTFs. The HRTF
-fixture is pure numpy. The SOFA converter test needs netCDF4 or h5py.
-"""
+"""Restitution: stereo loudspeaker output and measured HRTFs (SOFA test needs netCDF4 or h5py)."""
 import os
 import sys
 import tempfile
@@ -27,7 +25,7 @@ FS = 48000
 _TMP = tempfile.mkdtemp(prefix="aur_resti_")
 
 
-# --------------------------------------------------------------- helpers
+# Helpers
 def _causal_fir(mag):
     win = np.hanning(FIR_TAPS)
     return np.roll(np.fft.irfft(mag, 512), FIR_TAPS // 2)[:FIR_TAPS] * win
@@ -103,7 +101,7 @@ def _band_e(ir, lo=500.0, hi=4000.0):
     return H[m].sum(axis=0)
 
 
-# ----------------------------------------------------------------- tests
+# Tests
 def test_constant_power_pan():
     for lat in np.linspace(-1.0, 1.0, 41):
         gL, gR = pan_gains_stereo(lat, 30.0)
@@ -137,9 +135,8 @@ def test_tail_stereo_energie():
     L, R = late_tail_stereo(hist, dirs, 0.004, FS, int(0.004 * n_bins * FS),
                             np.array([1.0, 0.0, 0.0]), 30.0, rng)
     tot = (L ** 2).sum() + (R ** 2).sum()
-    # the tail converts INTEGRATED band energy into physical
-    # amplitude via band_energy_fraction (same units as the
-    # events; checked against the exact image lattice):
+    # the tail converts integrated band energy into physical amplitude through
+    # band_energy_fraction (same units as the events, checked against the exact image lattice)
     from auralis.engine.hrtf import band_energy_fraction
     fac = band_energy_fraction(int(0.004 * n_bins * FS), FS)
     ref = 2.0 * float((hist.sum(axis=1) * fac).sum())

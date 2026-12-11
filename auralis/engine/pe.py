@@ -17,12 +17,11 @@ _MAX_FFT = 1 << 22
 
 
 def ground_admittance(ground, f):
-    """Normalised admittance beta = rho c / Zs of a locally reacting ground at frequencies f,
-    engine convention exp(+j w t).
+    """Normalised admittance beta = rho c / Zs of a locally reacting ground at frequencies f.
 
-    ground: None or "rigid"; a Nord2000 class letter or an effective flow resistivity
-    (Pa.s/m2, Delany-Bazley on a semi-infinite ground); a material spec dict (poromat); a
-    complex admittance; or a callable of f."""
+    Engine convention exp(+j w t). ground is None or "rigid", a Nord2000 class letter, an
+    effective flow resistivity in Pa.s/m2 (Delany-Bazley on a semi-infinite ground), a
+    material spec dict (poromat), a complex admittance, or a callable of f."""
     f = np.atleast_1d(np.asarray(f, dtype=np.float64))
     if ground is None or (isinstance(ground, str) and ground.strip().lower() == "rigid"):
         return np.zeros(f.shape, dtype=np.complex128)
@@ -75,8 +74,8 @@ def _interp_weights(heights, dz: float, n: int):
 
 @dataclass
 class PEResult:
-    """Pressure of a unit point source (1/R in free field), engine convention exp(+j w t), at
-    each range (axis 0) and height (axis 1)."""
+    """Pressure of a unit point source (1/R in free field) at each range (axis 0) and height
+    (axis 1), in the engine convention exp(+j w t)."""
     frequency: float
     source_height: float
     ranges: np.ndarray
@@ -93,8 +92,9 @@ class PEResult:
         return 20.0 * np.log10(np.maximum(np.abs(self.pressure) * self.distance(), 1e-300))
 
     def level_re_1m(self):
-        """Level relative to the free field at 1 m from the source, dB (the negative of the
-        transmission loss)."""
+        """Level relative to the free field at 1 m from the source, dB.
+
+        This is the negative of the transmission loss."""
         return 20.0 * np.log10(np.maximum(np.abs(self.pressure), 1e-300))
 
 
@@ -110,27 +110,32 @@ def gfpe(frequency: float, source_height: float, max_range: float, heights,
 
     Two-dimensional in range and height, one frequency, axisymmetric about the source. Each
     range step propagates the field exactly in a uniform atmosphere above the impedance plane
-    (direct and reflected plane waves through FFTs, plus the surface wave pole), then applies
-    the sound speed profile as a phase screen, split half before and half after (Gilbert and Di,
-    "A fast Green's function method for one-way sound propagation in the atmosphere", JASA 94,
-    1993; Salomons, "Computational Atmospheric Acoustics", Kluwer, 2001). The homogeneous step
-    is exact at all angles. The phase screen holds for angles within about 30 degrees of the
-    horizontal. screen="linear" advances each height by k(z) - k_a, exact for a wave that runs
-    horizontally there (turning points); "quadratic" uses (k^2 - k_a^2) / (2 k_a), the
-    classical form, which drifts when the sound speed changes by tens of percent.
+    (direct and reflected plane waves through FFTs, plus the surface wave pole). It then
+    applies the sound speed profile as a phase screen, half before and half after (Gilbert
+    and Di, JASA 94, 1993; Salomons, Computational Atmospheric Acoustics, 2001). The
+    homogeneous step is exact at all angles. The phase screen holds within about 30 degrees of
+    the horizontal. screen="linear" advances each height by k(z) - k_a, which is exact for a
+    wave running horizontally there (turning points). "quadratic" uses the classical
+    (k^2 - k_a^2) / (2 k_a), which drifts when the sound speed changes by tens of percent.
 
-    frequency (Hz); source_height (m); max_range (m); heights: output heights (m), the first
-    one lies on the grid exactly. profile: effective sound speed (uniform 343 m/s by default).
-    ground: see ground_admittance. air_db_per_m: atmospheric absorption. c_ref: reference
-    sound speed (the ground value by default). dz, dr: grid steps (lambda / 10 and 5 lambda by
-    default). z_top: height where the absorbing layer starts (default: 30 wavelengths, at
-    least 200 m and three times the highest point); the layer is layer_wavelengths thick and
-    adds up to layer_strength Np/m of loss, growing as the square of the depth into it.
-    starter: "wide" (Salomons' wide-angle Gaussian) or "gaussian"; both add an image source
-    with the normal-incidence plane-wave reflection factor, which is off when the source is
-    within a fraction of a wavelength of a soft ground (0.4 dB over snow at 100 Hz with the
-    source at 1 m, 0.06 dB at 2 m). Results hold from about three wavelengths of range.
-    record_every: keep every n-th range step (the last one is always kept)."""
+    Parameters:
+
+    - frequency in Hz, source_height and max_range in m.
+    - heights: output heights in m. The first one lies exactly on the grid.
+    - profile: effective sound speed, uniform 343 m/s by default.
+    - ground: see ground_admittance. air_db_per_m: atmospheric absorption.
+    - c_ref: reference sound speed, the ground value by default.
+    - dz, dr: grid steps, lambda / 10 and 5 lambda by default.
+    - z_top: height where the absorbing layer starts. By default 30 wavelengths, at least
+      200 m and three times the highest point. The layer is layer_wavelengths thick and adds
+      up to layer_strength Np/m of loss, growing as the square of the depth into it.
+    - starter: "wide" (Salomons' wide-angle Gaussian) or "gaussian". Both add an image source
+      with the normal-incidence plane-wave reflection factor. That factor is off when the
+      source is within a fraction of a wavelength of a soft ground (0.4 dB over snow at
+      100 Hz with the source at 1 m, 0.06 dB at 2 m).
+    - record_every: keep every n-th range step. The last one is always kept.
+
+    Results hold from about three wavelengths of range."""
     f = float(frequency)
     zs = float(source_height)
     prof = profile if profile is not None else homogeneous(343.0)
@@ -152,7 +157,7 @@ def gfpe(frequency: float, source_height: float, max_range: float, heights,
     depth = float(layer_wavelengths) * lam
     n = int(np.ceil((top + depth) / dz)) + 1
     z = np.arange(n) * dz
-    # ground, in the exp(-i w t) convention of the literature
+    # Ground admittance in the exp(-i w t) convention of the literature.
     beta = complex(np.conj(ground_admittance(ground, f)[0]))
     bs = ka * beta
     # The reflected wave carries the kernel 2 i b exp(-i b z) of the pole of R(k_z); the FFT
@@ -170,7 +175,7 @@ def gfpe(frequency: float, source_height: float, max_range: float, heights,
     nsteps = max(1, int(np.ceil(float(max_range) / (float(dr) if dr is not None else 5.0 * lam))))
     dr = float(max_range) / nsteps
 
-    # medium: k(z) with air absorption and the absorbing layer as imaginary parts
+    # Medium: k(z) with air absorption and the absorbing layer as imaginary parts.
     alpha = float(air_db_per_m) * _NP_PER_DB
     absorb = np.where(z > top, float(layer_strength) * ((z - top) / depth) ** 2, 0.0)
     cz = prof(z)
@@ -206,7 +211,6 @@ def gfpe(frequency: float, source_height: float, max_range: float, heights,
         e_b = np.exp(-1j * bs * z)
         prop_b = np.exp(1j * dr * (np.sqrt(ka * ka - bs * bs) - ka))
 
-    # starter
     def gauss(u):
         if starter == "gaussian":
             return np.sqrt(1j * ka) * np.exp(-0.5 * (ka * u) ** 2)
@@ -246,9 +250,10 @@ def gfpe(frequency: float, source_height: float, max_range: float, heights,
 def transfer_function(frequencies, source_height: float, receiver_range: float,
                       receiver_height: float, profile: Optional[SoundSpeedProfile] = None,
                       ground=None, air_db_per_m=0.0, **kw):
-    """Pressure of a unit point source at one receiver for each frequency (engine convention,
-    1/R in free field), by gfpe. air_db_per_m: a number or one value per frequency. Extra
-    keywords go to gfpe; dr is adjusted so that the receiver range is a step end."""
+    """Pressure of a unit point source at one receiver for each frequency, by gfpe.
+
+    Engine convention, 1/R in free field. air_db_per_m is a number or one value per
+    frequency. Extra keywords go to gfpe, which ends its last range step on the receiver."""
     fr = np.atleast_1d(np.asarray(frequencies, dtype=np.float64))
     air = np.broadcast_to(np.asarray(air_db_per_m, dtype=np.float64), fr.shape)
     out = np.zeros(fr.shape, dtype=np.complex128)

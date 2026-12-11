@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ctypes bridge to the native C++ kernel (libauralis).
-Library search order: AURALIS_NATIVE_LIB, <package>/lib/<platform-tag>/,
-then <repo>/native/build/ and <repo>/native/.
-"""
+"""ctypes bridge to the native C++ library (libauralis) and the CUDA library."""
 
 from __future__ import annotations
 
@@ -97,6 +94,8 @@ def lib_dir() -> str:
 
 
 def _find(fname: str, env_var: str) -> Optional[str]:
+    """Path of a native library: env_var, then <package>/lib/<platform-tag>/, then
+    <repo>/native/build/ and <repo>/native/."""
     env = os.environ.get(env_var)
     if env and os.path.isfile(env):
         return env
@@ -119,8 +118,9 @@ def _find(fname: str, env_var: str) -> Optional[str]:
 
 
 def build_report() -> Optional[dict]:
-    """What ``pip install`` built, skipped or failed to build (``build_report.json``), or None
-    when the libraries were built by the scripts in native/ or not at all."""
+    """What ``pip install`` built, skipped or failed to build (``build_report.json``).
+
+    None when the libraries were built by the scripts in native/, or not at all."""
     p = os.path.join(lib_dir(), "build_report.json")
     if not os.path.isfile(p):
         return None
@@ -201,8 +201,7 @@ _GPU_OK = None
 
 
 def gpu_available() -> bool:
-    """True if a CUDA library is built AND a GPU answers (honors
-    AURALIS_GPU=0 to disable)."""
+    """True if the CUDA library is built and a GPU answers. AURALIS_GPU=0 turns it off."""
     global _GPU_OK
     if os.environ.get("AURALIS_GPU", "") == "0":
         return False
@@ -238,7 +237,7 @@ def _fp(a: np.ndarray) -> _c_float_p:
     return a.ctypes.data_as(_c_float_p)
 
 
-# return codes of the CUDA library's tracer (its fixed-point sums need bounded inputs)
+# Return codes of the CUDA tracer. Its fixed-point sums need bounded inputs.
 _TRACE_ERRORS = {
     4: "directivity table or receiver radius not finite",
     5: "max_bounces beyond the GPU tracer's limit",
@@ -248,7 +247,7 @@ _TRACE_ERRORS = {
 
 
 class NativeEngine:
-    """Owns a native scene handle; exposes trace / permeation / raycast."""
+    """Native scene handle, with the stochastic tracer, transmission and ray casts."""
 
     def __init__(self, scene: SceneData, lib_path: Optional[str] = None):
         self.lib = load_library(lib_path)
@@ -264,7 +263,7 @@ class NativeEngine:
             self._mats.ctypes.data_as(_c_int32_p))
         if not self.handle:
             raise RuntimeError("aur_scene_create failed")
-        # numpy copy of the normals for batched callers (cast() also returns them)
+        # NumPy copy of the normals for batched callers (cast() also returns them).
         e1 = scene.tri_verts[:, 1] - scene.tri_verts[:, 0]
         e2 = scene.tri_verts[:, 2] - scene.tri_verts[:, 0]
         ng = np.cross(e1.astype(np.float64), e2.astype(np.float64))
@@ -297,15 +296,16 @@ class NativeEngine:
         """True if the library returns the degree-4 directional moments (aur_trace3)."""
         return hasattr(self.lib, "aur_trace3")
 
-    # ---- stochastic trace ------------------------------------------------
     def trace(self, src, rcv, n_rays, max_bounces, max_time, bin_dt, n_bins,
               speed_of_sound, air_db_per_m, spec_exclude_order=2,
               energy_cap=1e-6, seed=1234, n_threads=0, rcv_radius=0.3,
               src_forward=None, dir_table=None, rbs=None, dirs4=None):
-        """rbs = (tri_l, tri_w): reflection-based scattering (aur_trace2, ABI 2.2).
-        dirs4: an (n_bins, 15) float64 array that receives the energy-weighted degree-4
-        monomials of the arrival directions (aur_trace3, libauralis 2.9 / CUDA 2.11; order in
-        stochastic.MOMENT4_EXPONENTS). The other outputs do not change."""
+        """Stochastic ray trace: (echogram (NB, n_bins), directional sums (n_bins, 3), stats).
+
+        rbs = (tri_l, tri_w) turns on reflection-based scattering (aur_trace2, ABI 2.2).
+        dirs4, an (n_bins, 15) float64 array, receives the energy-weighted degree-4 monomials
+        of the arrival directions, in the order of stochastic.MOMENT4_EXPONENTS (aur_trace3,
+        libauralis 2.9, CUDA 2.11). The other outputs do not depend on it."""
         p = AurTraceParams()
         p.absorption = _fp(self._alpha)
         p.scattering = _fp(self._scat)
@@ -329,7 +329,7 @@ class NativeEngine:
         p.n_threads = int(n_threads)
         if dir_table is not None and src_forward is not None:
             dtab = np.ascontiguousarray(dir_table, dtype=np.float32)
-            self._dir_keepalive = dtab          # ctypes: keep a reference
+            self._dir_keepalive = dtab          # ctypes does not keep the array alive
             p.dir_table = _fp(dtab)
             p.n_dir_samples = int(dtab.shape[1])
             p.src_forward = (ctypes.c_float * 3)(
@@ -382,8 +382,8 @@ class NativeEngine:
                 {"rays": stats[0], "mean_bounces": stats[1],
                  "escaped": stats[2], "deposits": stats[3]})
 
-    # ---- permeation / raycast --------------------------------------------
     def segment_transmission(self, a, b, transmission_table=None):
+        """Transmission per band along the segment a-b, and the number of surfaces crossed."""
         tab = self._tau if transmission_table is None else \
             np.ascontiguousarray(transmission_table, dtype=np.float32)
         out = np.zeros(N_BANDS, dtype=np.float32)
@@ -395,6 +395,7 @@ class NativeEngine:
         return out.astype(np.float64), int(n)
 
     def cast(self, o, d, t_max=1e30):
+        """First hit of a ray: (triangle or -1, distance, unit normal or None)."""
         t = ctypes.c_float(0.0)
         n = (ctypes.c_float * 3)()
         tri = self.lib.aur_raycast(

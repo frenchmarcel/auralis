@@ -16,7 +16,7 @@ def target_db(gains_db, f):
 
 
 def octave_fir(gains_db, fs, n=N_TAPS, iters=12):
-    """Minimum-phase FIR (n taps) whose ENERGY gain in each octave is the requested one
+    """Minimum-phase FIR (n taps) whose energy gain in each octave is the requested one
     (to 0.05 dB): the curve's values at the octave centres are corrected a few times, since
     a band's energy also takes in its neighbours' slopes."""
     want = np.asarray(gains_db, dtype=np.float64)

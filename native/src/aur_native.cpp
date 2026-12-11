@@ -1,5 +1,4 @@
-/* Auralis native core: CPU ray tracer and FDTD (build with native/build.sh).
- * The tracer's structure follows the Vercidium Audio model (vercidium.com). */
+/* libauralis: CPU ray tracer and FDTD solver (built by native/build.sh). */
 #include "aur_native.h"
 
 #include <algorithm>
@@ -406,6 +405,7 @@ static inline void add_moments4(double* m, double w, double x, double y, double 
     m[12] += w * xx * y * z;  m[13] += w * yy * x * z;  m[14] += w * zz * x * y;
 }
 
+/* The tracer's structure follows the Vercidium Audio model (vercidium.com). */
 static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
                           const AurRbs* rbs,
                           float* out_hist, float* out_dir, float* out_dir4,
@@ -507,7 +507,7 @@ static int32_t trace_impl(const AurScene* scene, const AurTraceParams* p,
                     V3 dj = v3(d.x + 0.008f * g1, d.y + 0.008f * g2,
                                d.z + 0.008f * g3);
                     d = norm(dj);
-                    continue;         /* costs one bounce, as in python   */
+                    continue;         /* costs one bounce, as in Python   */
                 }
 
                 /* sphere detection of the specular energy, final segments only (hit or
@@ -920,7 +920,7 @@ static int32_t fdtd_run4_impl(const int32_t* nb, const int32_t* nb2,
                               int32_t n_steps, int32_t n_threads,
                               float* out) {
     /* 4th-order interior (13-point stencil, mask4), order 2 at the boundary, per-axis CPML.
-       Step order IDENTICAL to run_grid_python: drive D (p1) -> stencil -> links -> CPML (psi
+       Step order identical to run_grid_python: drive D (p1) -> stencil -> links -> CPML (psi
        all axes, then phi/apply) -> ghost -> source -> probes -> wall phi (p2) -> rotation. */
     if (!nb || !nb2 || !mask4 || !c_now || n_air <= 0 || n_steps <= 0
         || !out) return 1;

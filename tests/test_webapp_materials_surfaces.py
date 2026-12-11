@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""A material per sub-surface: the manifest override, the app's simulation schema, and the
-proof that scenes without such overrides are built exactly as before (CR2, an app project)."""
+"""A material per sub-surface: manifest override, app schema, unchanged scenes without it."""
 
 import json
 import os
@@ -35,7 +34,7 @@ def _cpu_only(monkeypatch):
 
 
 def _scene_reference(man, base_dir):
-    """The scene as build_scene made it before per-surface materials existed."""
+    """Reference scene built without the per-surface override code."""
     mats, names, index = project.build_materials(man["materials"])
     geo = man["geometry"]
     if "obj" in geo:

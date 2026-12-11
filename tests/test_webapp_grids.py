@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Receiver grids: lattice on a layer offset into the air, free rectangles, validity
-rules, and energy-based parameters consistent with the point receivers."""
+"""Receiver grids: layer lattices, rectangles, validity, parameters against point receivers."""
 
 import os
 import sys

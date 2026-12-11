@@ -1,15 +1,4 @@
 """Screens on a ground: rays (one edge, four paths, paths over two edges) against the wave solver.
-
-Level re free field in third octaves behind a rigid screen: thin, thick (a box) or two thin
-screens in a row. The wave solver is the reference. By default a finite plate cut by a time
-gate acts as an infinite ground (see ground_effect_check.py); --box M instead runs the ground
-and the screens through the absorbing layer of a domain M metres larger than the source and the
-receiver, which needs far fewer cells (a laptop CPU at 400 Hz). The ray responses get the same
-gate. The paths over two edges are shown as the engine has them, and without those that
-reflect on the ground between the edges.
-Usage: python tools/screen_ground_check.py [--shape thin|thick|double] [--width 1.0] [--gap 3.0]
-       [--ground D|rigid] [--height 2.0] [--height2 H] [--fc 600] [--gate-ms 40] [--ppw 9]
-       [--box 4]
 """
 import argparse
 import os
@@ -108,6 +97,14 @@ def _longest_path(src, rcv, tops):
 
 
 def main():
+    """Level re free field in third octaves behind a rigid screen: thin, thick (a box) or two thin
+    screens in a row, with the wave solver as the reference.
+
+    By default a finite plate cut by a time gate acts as an infinite ground, as in
+    ground_effect_check.py. --box M runs the ground and the screens through the absorbing layer
+    of a domain M metres larger than the source and the receiver, with far fewer cells. The ray
+    responses get the same gate. The paths over two edges are shown as the engine has them, and
+    without those that reflect on the ground between the edges."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--shape", default="thin", choices=("thin", "thick", "double"))
     ap.add_argument("--width", type=float, default=1.0, help="thick screen width, m")

@@ -378,10 +378,10 @@ def main():
 
     t_meas, fit = t20(meas, fs), None
     if not a.no_session_fit:
-        # LABELLED EXCEPTION to "never refit against the targets":
-        # the BRIR session decays ~12 % faster than the RIR session the materials
-        # come from; a uniform absorption from the measured T20 of THIS session puts
-        # the room right, so the test judges the rendering, not the room prediction
+        # Labelled exception to the rule of never fitting against the targets. The BRIR
+        # session decays ~12 % faster than the RIR session the materials come from. A uniform
+        # absorption from the measured T20 of this session puts the room right, so the test
+        # judges the rendering, not the room prediction.
         scene = build_scene(json.load(open(MANIFEST)), HERE)
         fit, t_sim = np.zeros(len(OCTAVES)), t20(sim, fs)
         lines += ["", "=== SESSION FIT (labelled exception, BRAS 'fitted' protocol) ==="]

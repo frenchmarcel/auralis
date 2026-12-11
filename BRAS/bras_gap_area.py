@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Area of a room OBJ hidden in narrow gaps, per material: python BRAS/bras_gap_area.py model.obj [D ...]
+"""Area of a room OBJ hidden in narrow gaps, per material.
 
-A face point is in a gap when the first surface along its normal (the normals of the bench
-models point into the air) is closer than D. A box drawn a few cm from a wall hides its back
-face and the strip of wall behind it: Eyring's formula counts that area at full weight, a ray
-field hardly reaches it. The fitted materials of BRAS are an Eyring calibration over the model's
-whole area, so a large gap share makes the simulated decay slower than that calibration."""
+A face point is in a gap when the first surface along its normal is closer than D (the normals
+of the bench models point into the air). A box drawn a few cm from a wall hides its back face
+and the strip of wall behind it. Eyring's formula counts that area at full weight, but a ray
+field hardly reaches it. The fitted BRAS materials are an Eyring calibration over the whole
+area of the model, so a large gap share makes the simulated decay slower than that calibration.
+Usage: python BRAS/bras_gap_area.py model.obj [D ...]"""
 import argparse
 import sys
 

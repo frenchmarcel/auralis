@@ -1,12 +1,4 @@
-"""Wave-band checks of the physical wall filters (GPU when available):
-  stability  every surface of a 7 x 5.5 x 3.2 m box made of one physical model; wave-band
-             energy per 200 ms window (it must keep decaying);
-  truth      a furnished room whose materials are known physical models (felt floor, tile
-             over a 200 mm plenum, curtain): T30 / EDT / C50 at 63-250 Hz from their alphas
-             alone, alpha-only fit against matinfer inference, errors against the truth.
-             Default IR length 4 s: the first modes (22-28 Hz) ring for 3-5 s behind walls
-             that are rigid at DC, and cutting them at 1.6 s leaks into the 63 Hz band.
-python tools/physical_wall_check.py stability [model ...] | truth [duration_s]"""
+"""Wave-band checks of the physical wall filters: stability [model ...] | truth [duration_s]."""
 import sys
 import os
 
@@ -44,6 +36,8 @@ def _run(man, pair):
 
 
 def stability(only=None):
+    """Every surface of a 7 x 5.5 x 3.2 m box made of one physical model: the wave-band energy per
+    200 ms window must keep decaying."""
     for name, spec in MODELS.items():
         if only and name not in only:
             continue
@@ -55,6 +49,11 @@ def stability(only=None):
 
 
 def truth(duration=4.0):
+    """A furnished room whose materials are known physical models: T30, EDT and C50 at 63-250 Hz
+    from their alphas alone, with the alpha-only fit and with matinfer, against the truth.
+
+    The IR lasts 4 s by default: the first modes (22-28 Hz) ring for 3-5 s behind walls that are
+    rigid at DC, and cutting them at 1.6 s leaks into the 63 Hz band."""
     tris, names = box_triangles(SIZE, inward=True)
     tri_mat = [{"floor": 0, "ceiling": 1}.get(n, 2) for n in names]
     tri_mat[8] = tri_mat[9] = 3                     # two wall triangles: plaster (hard)

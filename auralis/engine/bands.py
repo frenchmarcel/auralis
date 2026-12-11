@@ -1,5 +1,4 @@
-"""Octave bands shared by the whole engine: seven bands from 125 Hz to
-8 kHz (usual room-acoustics resolution, ISO 3382)."""
+"""The engine's seven octave bands, 125 Hz to 8 kHz (ISO 3382 resolution)."""
 from __future__ import annotations
 
 import numpy as np
@@ -28,7 +27,7 @@ def band_edges(fs: float) -> tuple[np.ndarray, np.ndarray]:
 
 
 def band_energy_fraction(n_samples: int, fs: int) -> np.ndarray:
-    """Share of a UNIT delta's energy falling in each band after masking:
+    """Share of a unit delta's energy falling in each band after masking:
     ~ 2*sum(mask_b^2)/n (Parseval, edges neglected)."""
     masks = band_masks(np.fft.rfftfreq(int(n_samples), 1.0 / fs), fs)
     return 2.0 * (masks ** 2).sum(axis=1) / float(n_samples)

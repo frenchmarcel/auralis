@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests for the angle-dependent complex specular reflection: Paris
-formula, passive admittance fit, event amplitudes, interference comb
-and legacy toggle."""
+"""Angle-dependent complex reflection: Paris formula, admittance fit, amplitudes, comb."""
 import os
 import sys
 
@@ -73,8 +71,8 @@ def test_fit_materials():
     anc = tab["anchor"][0]
     check("gentle energy anchors (%.2f..%.2f)" % (anc.min(), anc.max()),
           anc.min() > 0.7 and anc.max() < 1.4)
-    # grazing: |R| -> 1 as mu -> 0, whatever alpha (the minimum of
-    # |R|(mu) sits near mu ~ |gamma|; here we test the asymptote)
+    # grazing: |R| -> 1 as mu -> 0, whatever alpha (the minimum of |R|(mu) sits near
+    # mu ~ |gamma|; only the asymptote is checked)
     R001 = abs(refl_coeff(0.01, 0, tab, np.array([1000.0]))[0])
     Rmin = min(abs(refl_coeff(m, 0, tab, np.array([1000.0]))[0])
                for m in (0.2, 0.35, 0.5))
@@ -119,8 +117,8 @@ def test_event_amplitudes():
 
 
 def test_interference_comb():
-    """|H(f)| of the direct + floor reflection pair against the COMPLEX
-    closed form: the interference dips (phase!) must land right."""
+    """|H(f)| of the direct sound and floor reflection against the complex closed form: the
+    interference dips land on the theory's."""
     sc, src, rcv = _floor_scene()
     res = bake(sc, src, rcv, BakeConfig(fs=48000, n_rays=3000,
                                         normalize=False, seed=2,
@@ -194,8 +192,7 @@ def test_legacy_toggle():
 
 
 def test_diffuse_consistency():
-    """The diffuse-field T20 stays the one of the tables: complex
-    reflection on/off within 6 %."""
+    """The diffuse-field T20 follows the tables: complex reflection on and off within 6 %."""
     mat = {"name": "abs15", "absorption": [0.15] * 7,
            "scattering": [0.30] * 7, "transmission": [0.0] * 7}
     sc = make_shoebox((8.0, 6.0, 3.5), wall_material=mat)
@@ -222,8 +219,8 @@ def test_diffuse_consistency():
 
 
 def test_fit_multiangle():
-    """Round trip: known passive gamma -> synthetic alpha(theta) at 4
-    angles -> fit_admittance_multiangle -> alphas recovered."""
+    """Round trip: a passive gamma, its alpha(theta) at 4 angles, fit_admittance_multiangle,
+    the same alphas."""
     from auralis.engine.reflection import fit_admittance_multiangle
     fb = np.geomspace(125.0, 5000.0, 17)
     jw = 1j * 2 * np.pi * fb

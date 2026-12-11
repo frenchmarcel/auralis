@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Reflection tracking: the deterministic arrivals of one source-receiver pair (direct
-sound, image sources, diffraction) with their paths, levels and directions, computed
-the way bake() computes them. CPU only (the server never opens a CUDA context)."""
+"""Reflection tracking: the deterministic arrivals of one pair, computed as bake() does."""
 from __future__ import annotations
 
 import math
@@ -38,7 +36,10 @@ def _angles(direction, forward):
 
 def track(sim, mesh, library, geometry, source_id, receiver_id, max_order=None,
           look_azimuth_deg=None, look_elevation_deg=None, store_root=None):
-    """List of arrivals sorted by time (see API.md, Reflection tracking)."""
+    """Arrivals of one pair sorted by time: direct sound, image sources and diffraction,
+    with their paths, levels and directions (see API.md, Reflection tracking).
+
+    CPU only, since the server never opens a CUDA context."""
     src = next((s for s in sim["sources"] if s["id"] == source_id), None)
     rcv = next((r for r in sim["receivers"] if r["id"] == receiver_id), None)
     if src is None or rcv is None:

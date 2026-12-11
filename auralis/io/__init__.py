@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Room models: `load_model` for OBJ, Odeon .Par, DXF, Rhino 3DM, IFC and SketchUp; `generate_room`."""
+"""Model readers (OBJ, Odeon .Par, DXF, Rhino 3DM, IFC, SketchUp) and the room generator."""
 from .model import FORMATS, Model, load_model, read_model, supported_formats
 from .obj import UNIT_SCALE, read_obj, write_obj
 from .roomgen import generate as generate_room

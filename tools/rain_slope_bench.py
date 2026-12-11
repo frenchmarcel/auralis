@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Diffuse "rain slope" bench: stochastic tracer against the EXACT
-image lattice of a box (Allen-Berkley), ratio per window.
-
-Usage:
-    python3 tools/rain_slope_bench.py                  # native if any
-    python3 tools/rain_slope_bench.py --engine python  # numpy reference
-    python3 tools/rain_slope_bench.py --rays 800000 --alpha 0.15 --scat 0.15
-"""
+"""Stochastic tracer against the exact image lattice of a box (Allen-Berkley), ratio per window."""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +15,7 @@ from auralis.engine.geometry import SceneData, make_shoebox  # noqa: E402
 
 
 def flat_box(size, alpha, scat):
-    """Single-material box, FLAT absorption/scattering across bands."""
+    """Single-material box, with the same absorption and scattering in every band."""
     mat = {"absorption": np.full(N_BANDS, alpha),
            "scattering": np.full(N_BANDS, scat),
            "transmission": np.zeros(N_BANDS)}

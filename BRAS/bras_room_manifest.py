@@ -21,7 +21,7 @@ DODECA = os.path.join(HERE, "CR2", "ita_dodeca_directivity.json")
 OCTAVES = [125, 250, 500, 1000, 2000, 4000, 8000]
 # air during the measurements, Documentation.pdf (scene pages)
 AIR = {"CR1": (18.2, 47.6), "CR2": (19.5, 41.7), "CR3": (22.4, 40.9), "CR4": (20.9, 37.5)}
-# length of the measured RIRs (s), Documentation.pdf; 3.5 s otherwise
+# length of the measured RIRs (s), Documentation.pdf, else 3.5 s
 DURATION = {"CR1": 4.5}
 
 

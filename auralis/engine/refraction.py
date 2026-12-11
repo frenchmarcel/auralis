@@ -36,13 +36,16 @@ def _say(key, msg):
 def parse_spec(spec) -> dict:
     """BakeConfig.weather as a checked dict.
 
-    A SoundSpeedProfile is used as is in every direction. A dict holds one of:
-    "gradient" (dc/dz in 1/s, a linear profile from the engine's speed of sound),
-    "temperature_gradient" (dT/dz in K/m) with or without a neutral logarithmic wind
-    ("wind_speed" in m/s at "wind_height" m, default 10, blowing towards "wind_toward_deg",
-    the azimuth counterclockwise from +X, over a "roughness" length in m, default 0.1),
-    or "profile" (a SoundSpeedProfile). "pe_hz" sets the crossover to the parabolic
-    equation (0 = rays at every frequency)."""
+    A SoundSpeedProfile is used as is in every direction. A dict holds exactly one of:
+
+    - "gradient": dc/dz in 1/s, a linear profile from the engine's speed of sound;
+    - "temperature_gradient": dT/dz in K/m, with or without a neutral logarithmic wind
+      ("wind_speed" in m/s at "wind_height" m, default 10, blowing towards
+      "wind_toward_deg", the azimuth counterclockwise from +X, over a "roughness" length in
+      m, default 0.1);
+    - "profile": a SoundSpeedProfile.
+
+    "pe_hz" sets the crossover to the parabolic equation. 0 keeps rays at every frequency."""
     if isinstance(spec, _weather.SoundSpeedProfile):
         return {"profile": spec}
     if not isinstance(spec, dict):
@@ -85,8 +88,10 @@ def profile_for(spec: dict, c: float, temperature_c: float,
 
 @dataclass
 class Ground:
-    """The flat ground under a source and a receiver: unit normal towards the air,
-    plane dot(normal, x) = d, and the material the parabolic equation uses."""
+    """Flat ground under a source and a receiver.
+
+    normal is the unit normal towards the air, the plane is dot(normal, x) = d, and material
+    is the one the parabolic equation uses."""
     normal: np.ndarray
     d: float
     material: int
@@ -100,9 +105,10 @@ def _tri_normal(tv, tri):
 
 
 def find_ground(scene, tracer, src, rcv) -> Ground:
-    """The surface straight below the source and the receiver, which must be one horizontal
-    plane (within 5 degrees). Raises ValueError otherwise: the refraction models need a flat
-    ground with one impedance."""
+    """Surface straight below the source and the receiver.
+
+    It must be one horizontal plane, within 5 degrees. Raises ValueError otherwise, since the
+    refraction models need a flat ground with one impedance."""
     tv = np.asarray(scene.tri_verts, dtype=np.float64).reshape(-1, 3, 3)
     down = np.array([0.0, 0.0, -1.0])
     hits = []
@@ -125,8 +131,8 @@ def find_ground(scene, tracer, src, rcv) -> Ground:
     mats = np.asarray(scene.tri_mat)
     mat = int(mats[ts])
     if int(mats[tr]) != mat:
-        # the ground reflection happens around the specular point: its material is the one the
-        # parabolic equation, which needs a single impedance, uses
+        # The ground reflection happens around the specular point. The parabolic equation needs
+        # a single impedance, so it takes the material found there.
         zs = float(np.dot(ns, src)) - ds
         zr = float(np.dot(ns, rcv)) - ds
         w = zs / max(zs + zr, 1e-9)
@@ -143,8 +149,10 @@ def find_ground(scene, tracer, src, rcv) -> Ground:
 
 
 def ray_gradient(prof: _weather.SoundSpeedProfile, zs: float, zr: float, r: float):
-    """(c0, g) of the linear profile the curved rays use: the profile itself when linear,
-    else its least-squares fit from the ground to the top of the direct ray."""
+    """(c0, g) of the linear profile the curved rays use.
+
+    The profile itself when it is linear, else its least-squares fit from the ground to the
+    top of the direct ray."""
     if prof.gradient is not None:
         return prof.c0, float(prof.gradient)
     top = max(zs, zr, 0.5)
@@ -166,17 +174,18 @@ def ray_gradient(prof: _weather.SoundSpeedProfile, zs: float, zr: float, r: floa
 
 
 def shadow_range(c0: float, g: float, zs: float, zr: float) -> float:
-    """Range scale sqrt(2 c0 / |g|) (sqrt(zs) + sqrt(zr)): the shadow boundary in upward
-    refraction, and where several ground bounces and caustics start in downward refraction.
-    Infinite in still air."""
+    """Range scale sqrt(2 c0 / |g|) (sqrt(zs) + sqrt(zr)).
+
+    It is the shadow boundary in upward refraction, and the range where several ground
+    bounces and caustics start in downward refraction. Infinite in still air."""
     if g == 0.0:
         return np.inf
     return float(np.sqrt(2.0 * c0 / abs(g)) * (np.sqrt(max(zs, 0.0)) + np.sqrt(max(zr, 0.0))))
 
 
 def lowpass(f, f_x: float):
-    """Zero-phase crossover low-pass: 1 below f_x / sqrt(2), 0 above f_x sqrt(2), a cos^2 in
-    log frequency between. With 1 - lowpass as the high-pass, the two sum to one exactly."""
+    """Zero-phase crossover low-pass: 1 below f_x / sqrt(2), 0 above f_x sqrt(2), and a cos^2
+    in log frequency between. With 1 - lowpass as the high-pass, the two sum to one exactly."""
     f = np.asarray(f, dtype=np.float64)
     f1 = f_x / np.sqrt(2.0)
     u = np.clip(np.log2(np.maximum(f, 1e-9) / f1), 0.0, 1.0)
@@ -213,7 +222,7 @@ def _polyline(fr: _Frame, ray, c0: float, g: float):
         xs = [0.0] + xb + [fr.r]
         zs = [fr.zs] + [0.0] * len(xb) + [fr.zr]
     else:
-        # chords of at most a 1 cm sagitta on arcs of radius >= c_min / |g|
+        # Chords of at most a 1 cm sagitta on arcs of radius >= c_min / |g|.
         c_min = max(c0 - abs(g) * max(fr.zs, fr.zr), 1.0) if g < 0.0 else c0
         chord = np.sqrt(8.0 * (c_min / abs(g)) * _SAGITTA)
         n = int(np.clip(np.ceil(fr.r / chord), 1, 512))
@@ -245,8 +254,9 @@ def _transmission(tracer, scene, pts):
 
 
 def _reflected_clear(tracer, ground: Ground, tri_plane, mats, pts, bounce_idx):
-    """For a ray with ground bounces: None when an obstacle cuts it or a bounce misses the
-    ground, else (material, patch) of each bounce."""
+    """(material, patch) of each ground bounce of a ray.
+
+    None when an obstacle cuts the ray or a bounce misses the ground."""
     tv_n = ground.normal
     marks = set(bounce_idx)
     out = []
@@ -273,8 +283,10 @@ def _reflected_clear(tracer, ground: Ground, tri_plane, mats, pts, bounce_idx):
 
 
 def _caustic_spectrum(caustics: int, hp: Optional[Callable]):
-    """Extra spectral factor of a curved ray: a quarter period per caustic, times the
-    crossover high-pass when the parabolic equation takes the low band."""
+    """Extra spectral factor of a curved ray.
+
+    A quarter period per caustic, times the crossover high-pass when the parabolic equation
+    takes the low band."""
     if caustics == 0 and hp is None:
         return None
     ph = complex(1j ** int(caustics))
@@ -288,8 +300,9 @@ def _caustic_spectrum(caustics: int, hp: Optional[Callable]):
 
 def curved_events(scene, tracer, adm_table, ground: Ground, fr: _Frame, air, c0: float,
                   g: float, with_reflections: bool, tri_plane=None, hp=None):
-    """Direct and ground-reflected eigenrays of a linear profile as exact acoustic events:
-    (direct event or None in a shadow zone, reflected events, the rays)."""
+    """Direct and ground-reflected eigenrays of a linear profile, as exact acoustic events.
+
+    Returns (direct event, or None in a shadow zone; reflected events; the rays kept)."""
     from .reflection import band_R_mag, incoherent_energy
     rays = curved_rays.eigenrays(fr.r, fr.zs, fr.zr, c0, g,
                                  max_bounces=None if with_reflections else 0)
@@ -345,9 +358,10 @@ def curved_events(scene, tracer, adm_table, ground: Ground, fr: _Frame, air, c0:
 
 
 def ground_admittance(adm_table, mat: int):
-    """Admittance of a material against frequency, as the spherical-wave reflections use it:
-    the exact model of a physical material, else the fitted one (without its per-band
-    anchor, which only a plane-wave energy reflection can carry)."""
+    """Admittance of a material against frequency, as the spherical-wave reflections use it.
+
+    The exact model of a physical material, else the fitted one without its per-band anchor,
+    which only a plane-wave energy reflection can carry."""
     from .reflection import _gamma_of, exact_gamma
     spec = adm_table.get("phys", [None] * (mat + 1))[mat]
     if spec:
@@ -359,15 +373,16 @@ def ground_admittance(adm_table, mat: int):
 
 
 def pe_spectrum(prof, beta, fr: _Frame, t0: float, spread: float, f_x: float):
-    """Low band of the direct sound and the ground together, by the parabolic equation:
-    a function of frequency, lowpass(f) P(f) exp(j 2 pi f t0), P the pressure of a unit
-    source without air absorption, and the number of frequencies solved.
+    """Low band of the direct sound and the ground together, by the parabolic equation.
 
-    P is solved on a grid of step 1 / T, T four times the spread of the arrivals plus
-    50 ms (0.1 to 0.4 s), and turned into a kernel over [-T/4, 3T/4] around t0: its
-    transform interpolates the grid exactly for a response that lasts less than T.
-    Below three wavelengths of range, where the method does not hold, P exp(j 2 pi f t0)
-    keeps its value at that frequency (the field there is close to its still-air form)."""
+    Returns a function of frequency, lowpass(f) P(f) exp(j 2 pi f t0), and the number of
+    frequencies solved. P is the pressure of a unit source without air absorption.
+
+    P is solved on a grid of step 1 / T, with T four times the spread of the arrivals plus
+    50 ms (0.1 to 0.4 s). It is turned into a kernel over [-T/4, 3T/4] around t0, whose
+    transform interpolates the grid exactly for a response shorter than T. Below three
+    wavelengths of range, where the method does not hold, P exp(j 2 pi f t0) keeps its value
+    at that frequency. The field there is close to its still-air form."""
     period = float(np.clip(4.0 * spread + 0.05, 0.1, 0.4))
     df = 1.0 / period
     f2 = f_x * np.sqrt(2.0)
@@ -400,8 +415,9 @@ def pe_spectrum(prof, beta, fr: _Frame, t0: float, spread: float, f_x: float):
 
 def apply(events: List[AcousticEvent], scene, tracer, adm_table, tri_plane, src, rcv, air,
           c: float, cfg, stats: dict) -> List[AcousticEvent]:
-    """Replace the straight direct sound and the image source of the flat ground by curved
-    eigenrays, and add the parabolic-equation low band at long range. Other events stay."""
+    """Replace the straight direct sound and the ground's image source by curved eigenrays.
+
+    At long range the parabolic-equation low band is added too. Other events are kept."""
     spec = parse_spec(cfg.weather)
     if adm_table is None:
         raise ValueError("weather refraction needs the complex reflections "
@@ -429,11 +445,11 @@ def apply(events: List[AcousticEvent], scene, tracer, adm_table, tri_plane, src,
     direct, refl, rays = curved_events(scene, tracer, adm_table, ground, fr, air, c0, g,
                                        with_refl, tri_plane, hp)
     if direct is None:
-        # shadow zone: a silent direct event keeps the time origin of the parameters
+        # Shadow zone: a silent direct event keeps the time origin of the parameters.
         emit = (fr.rcv - fr.src) / max(r1, 1e-9)
         direct = AcousticEvent(time=r1 / c0, amps=np.zeros(len(CENTERS)), direction=-emit,
                                order=0, kind="direct", emit_dir=emit, exact=True)
-    # the image source of the flat ground leaves: its curved rays stand in for it
+    # The curved rays stand in for the image source of the flat ground.
     out, at = [], None
     for k, ev in enumerate(events):
         if k == 0 and ev.kind == "direct":

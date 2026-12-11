@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Octave-band impulse response metrics: band splitting, Schroeder
-decay, T20/T30/EDT, C50/C80/D50/Ts, relative levels and windowed event
-spectra."""
+"""Octave-band metrics of an impulse response: decay times, clarity, levels, event spectra."""
 from __future__ import annotations
 
 import numpy as np
@@ -15,9 +13,8 @@ def band_split(ir, fs: int) -> np.ndarray:
     if x.ndim > 1:
         x = x.mean(axis=1)
     n = len(x)
-    # one-second zero padding: spectral masking is a CIRCULAR
-    # convolution; without margin the narrow filter tail (125 Hz)
-    # wraps around at the end of the buffer and floors the EDC
+    # One second of zero padding: spectral masking is a circular convolution, and without
+    # a margin the long 125 Hz filter tail wraps around and floors the EDC.
     nfft = int(2 ** np.ceil(np.log2(n + fs)))
     X = np.fft.rfft(x, nfft)
     freqs = np.fft.rfftfreq(nfft, 1.0 / fs)
@@ -249,7 +246,7 @@ def format_report(label: str, m_sim: dict, m_ref: dict = None,
 
 def event_spectrum_asym(ir, fs: int, t0: float, pre: float,
                         post: float, n_fft: int = 1 << 14):
-    """Spectrum of an event, ASYMMETRIC window: cosine fade-in over
+    """Spectrum of an event in an asymmetric window: cosine fade-in over
     `pre` ending at t0, fade-out over `post`."""
     x = np.asarray(ir, dtype=np.float64)
     if x.ndim > 1:
@@ -292,7 +289,7 @@ def event_band_mags(ir, fs: int, t_center: float, half_width: float,
 
 def reflection_bands(ir, fs: int, t_direct: float, t_reflect: float,
                      r_direct: float, r_reflect: float):
-    """ABSOLUTE |R| per octave of an isolated reflection, OMNI source:
+    """Absolute |R| per octave of an isolated reflection, omni source:
     |R| = |F_refl / F_direct| * r_reflect / r_direct."""
     gap = float(t_reflect - t_direct)
     hw = max(0.35 * gap, 8.0 / fs)
@@ -306,13 +303,12 @@ def reflection_bands(ir, fs: int, t_direct: float, t_reflect: float,
 
 def reflection_bands_relative(ir, ir_rigid, fs: int, t_direct: float,
                               t_reflect: float, rigid_R: float = 0.99):
-    """|R| per octave RELATIVE to a rigid measurement of the SAME
+    """|R| per octave relative to a rigid measurement of the same
     geometry: |R| = |F_refl / F_refl_rigid| * rigid_R."""
     gap = float(t_reflect - t_direct)
-    # ASYMMETRIC window: short fade-in (bounded by the direct /
-    # reflection gap) to cut the skirt of the direct sound -- far
-    # louder than an absorbed reflection --, 1.8 ms fade-out for the
-    # scattered tail (BRAS protocol)
+    # Asymmetric window (BRAS protocol). The short fade-in, bounded by the gap to the
+    # direct sound, cuts the skirt of that much louder arrival. The 1.8 ms fade-out keeps
+    # the scattered tail.
     pre = min(0.6e-3, max(0.45 * gap, 4.0 / fs))
     post = 1.8e-3
     Fr = event_band_mags(ir, fs, t_reflect, None, pre=pre, post=post)

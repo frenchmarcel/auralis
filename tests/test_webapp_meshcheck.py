@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Web app geometry checks: watertight shell, air volume, inner open
-surfaces, overlapping faces, small gaps and short edges against lambda/4,
-exclusions, point-in-volume, wall distance, unit/axis import."""
+"""Geometry checks of the app: closure, volume, overlaps, gaps and edges, exclusions, units."""
 
 import os
 import sys

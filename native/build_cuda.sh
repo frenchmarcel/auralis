@@ -26,7 +26,7 @@ fi
 
 if ! command -v nvcc >/dev/null 2>&1; then
   echo "nvcc not found: install the CUDA Toolkit (>= 11.8 for Ada" >&2
-  echo "cards such as the RTX 2000 Ada), or use --emulate." >&2
+  echo "cards such as the RTX 40 series), or use --emulate." >&2
   echo "Under conda:  conda install -c nvidia cuda-toolkit=12.4" >&2
   exit 1
 fi
@@ -38,7 +38,7 @@ if [ "${MAJ:-0}" -lt 11 ] || { [ "${MAJ}" = 11 ] && [ "${MIN:-0}" -lt 8 ]; }; th
   if [ -z "${AUR_CUDA_ARCH:-}" ]; then
     echo "" >&2
     echo "ERROR: CUDA ${MAJ}.${MIN} does not know sm_89 (Ada, e.g." >&2
-    echo "RTX 2000 Ada) - CUDA >= 11.8 is required, and old toolkits" >&2
+    echo "RTX 40 series) - CUDA >= 11.8 is required, and old toolkits" >&2
     echo "also reject recent gcc versions." >&2
     echo "Fix (without touching the system, from your conda env):" >&2
     echo "  1) nvidia-smi   # read 'CUDA Version' (driver maximum)" >&2
@@ -81,8 +81,8 @@ elif try_arch "-arch=native"; then
     BUILT="$(cuobjdump --list-elf "$OUT" 2>/dev/null | sed -n 's/.*\.\(sm_[0-9]*\)\.cubin/\1/p' | sort -u | tr '\n' ' ')"
     echo "built for: ${BUILT:-unknown}"
     if ! nvidia-smi >/dev/null 2>&1 || [ "${BUILT}" = "sm_52 " ]; then
-      echo "WARNING: no usable GPU seen by nvcc: -arch=native gave '${BUILT}'. For the RTX 2000" >&2
-      echo "Ada of this machine: AUR_CUDA_ARCH=sm_89 ./build_cuda.sh" >&2
+      echo "WARNING: no usable GPU seen by nvcc: -arch=native gave '${BUILT}'. Set the" >&2
+      echo "architecture by hand, e.g. for an RTX 40 series card: AUR_CUDA_ARCH=sm_89 ./build_cuda.sh" >&2
     fi
   fi
 else
